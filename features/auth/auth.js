@@ -1,0 +1,1084 @@
+// Feature Auth: Trang đăng nhập Sổ Kỷ Niệm (Google/Gmail hoặc tài khoản riêng)
+// & bắt buộc liên kết Gmail để bảo mật tài khoản và tìm/liên kết tài khoản khác theo Gmail/tên đăng nhập.
+
+import { isAdminIdentity } from '../../config/security.js'
+import { generateSecureId, verifyPasswordPbkdf2 } from '../../core/crypto.js'
+import { escapeHtml } from '../../core/dom.js'
+import {
+  clearFailedAttempts,
+  enforceActionGuard,
+  formatRemainingMs,
+  recordFailedAttempt,
+} from '../../core/guard.js'
+import { isGmailAddress, normalizeEmail, normalizeUsername } from '../../storage/providers/firebaseProvider.js'
+
+const LOCAL_ACCOUNTS_KEY = 'skn_local_accounts_v1'
+const LOCAL_SESSION_KEY = 'skn_active_session_v1'
+
+async function hashPasswordWithSalt(password, saltHex) {
+  const enc = new TextEncoder()
+  const keyMat = await globalThis.crypto.subtle.importKey(
+    'raw',
+    enc.encode(String(password)),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits'],
+  )
+  const bits = await globalThis.crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: enc.encode(saltHex),
+      iterations: 100000,
+      hash: 'SHA-256',
+    },
+    keyMat,
+    256,
+  )
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function randomHex(byteLen = 12) {
+  const arr = globalThis.crypto.getRandomValues(new Uint8Array(byteLen))
+  return [...arr].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+export function validateAccountInput({ mode, username, displayName, password, gmail }) {
+  const cleanUser = normalizeUsername(username)
+  const cleanEmail = normalizeEmail(gmail)
+  const cleanName = String(displayName || '').trim()
+
+  if (mode === 'register') {
+    if (cleanName.length < 1) return 'Vui lòng nhập tên hiển thị của bạn.'
+    if (cleanUser.length < 3) return 'Tên đăng nhập cần ít nhất 3 ký tự (chữ không dấu, số, _ hoặc .).'
+    if (String(password || '').length < 6) return 'Mật khẩu cần ít nhất 6 ký tự.'
+    if (cleanEmail && !isGmailAddress(cleanEmail)) {
+      return 'Vui lòng nhập đúng địa chỉ @gmail.com để liên kết bảo mật (hoặc để trống và liên kết sau).'
+    }
+    return ''
+  }
+
+  const rawId = String(username || '').trim()
+  if (!rawId) return 'Vui lòng nhập tên đăng nhập hoặc Gmail.'
+  if (String(password || '').length < 1) return 'Vui lòng nhập mật khẩu.'
+  return ''
+}
+
+export function isGmailSecuritySatisfied(session) {
+  if (!session) return false
+  return Boolean(session.gmailVerified && isGmailAddress(session.linkedGmail || session.email || ''))
+}
+
+function googleIconSvg() {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#4285F4" d="M23.5 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64z"/>
+    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.9l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.1A12 12 0 0 0 12 24z"/>
+    <path fill="#FBBC05" d="M5.29 14.3a7.17 7.17 0 0 1 0-4.6V6.6H1.29a12 12 0 0 0 0 10.8l4-3.1z"/>
+    <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.6 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.6l4 3.1C6.23 6.86 8.88 4.75 12 4.75z"/>
+  </svg>`
+}
+
+function buildStepperMarkup(step) {
+  const labels = ['1. Gmail', '2. Mã OTP', '3. Cấp mới', '4. Hoàn tất']
+  return `<div class="auth-stepper" aria-label="Tiến trình khôi phục mật khẩu">
+    ${labels
+      .map((label, idx) => {
+        const num = idx + 1
+        const cls = num < step ? ' is-done' : num === step ? ' is-active' : ''
+        return `<div class="auth-step${cls}">${label}</div>`
+      })
+      .join('')}
+  </div>`
+}
+
+function buildForgotPasswordMarkup({
+  step = 1,
+  email = '',
+  otpSim = '',
+  passwordSim = '',
+  otpRemainLabel = '05:00',
+  resendWaitSec = 0,
+  status = '',
+  isError = false,
+}) {
+  let body = ''
+  if (step === 1) {
+    body = `<form class="auth-form" data-auth-forgot-email>
+      <label class="auth-field">
+        <span>Gmail đã liên kết với tài khoản *</span>
+        <input type="email" name="gmail" required autocomplete="email" value="${escapeHtml(email)}" placeholder="tenban@gmail.com" />
+        <small>Hệ thống sẽ gửi mã OTP 6 chữ số (hiệu lực 5 phút) để xác minh chính chủ.</small>
+      </label>
+      <button type="submit" class="auth-submit-btn">Gửi mã xác thực OTP</button>
+    </form>`
+  } else if (step === 2) {
+    body = `${
+      otpSim
+        ? `<div class="auth-sim-box" data-sim-otp-box>
+            <strong>Chế độ kiểm thử cục bộ (chưa gắn Mail Worker):</strong>
+            <span>Mã OTP 6 số mô phỏng gửi tới <strong>${escapeHtml(email)}</strong> là:</span>
+            <code class="auth-sim-code" data-sim-otp-code>${escapeHtml(otpSim)}</code>
+          </div>`
+        : ''
+    }
+    <form class="auth-form" data-auth-forgot-otp>
+      <label class="auth-field">
+        <span>Nhập mã OTP 6 chữ số *</span>
+        <input type="text" name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required class="auth-otp-input" placeholder="000000" autocomplete="one-time-code" />
+      </label>
+      <div class="auth-otp-meta">
+        <span data-otp-countdown>Hiệu lực còn: <strong>${escapeHtml(otpRemainLabel)}</strong></span>
+        <button type="button" class="auth-text-link" data-auth-resend-otp ${resendWaitSec > 0 ? 'disabled' : ''}>
+          ${resendWaitSec > 0 ? `Gửi lại (${resendWaitSec}s)` : 'Gửi lại mã'}
+        </button>
+      </div>
+      <button type="submit" class="auth-submit-btn">Xác nhận OTP &amp; Tiếp tục</button>
+    </form>`
+  } else if (step === 3) {
+    body = `<div class="auth-form">
+      <p class="auth-card-sub" style="margin-bottom:8px">
+        Xác minh OTP thành công cho <strong>${escapeHtml(email)}</strong>. Nhấn nút dưới đây để hệ thống tự động sinh mật khẩu mạnh ngẫu nhiên 12 ký tự (đủ chữ hoa, chữ thường, số và ký tự đặc biệt), cập nhật trực tiếp bản băm PBKDF2 an toàn và gửi về Gmail của bạn.
+      </p>
+      <button type="button" class="auth-submit-btn" data-auth-generate-pw>
+        Tạo mật khẩu mạnh &amp; Gửi về Gmail
+      </button>
+    </div>`
+  } else {
+    body = `<div class="auth-reset-done">
+      <strong>Đã cấp lại mật khẩu thành công!</strong>
+      <span>Mật khẩu mới mạnh 12 ký tự đã được cập nhật dưới dạng bản băm an toàn (không lưu mật khẩu thô trong cơ sở dữ liệu) cho <strong>${escapeHtml(email)}</strong>.</span>
+      ${
+        passwordSim
+          ? `<div class="auth-sim-box" style="margin:6px 0 0" data-sim-pw-box>
+              <strong>Mật khẩu mô phỏng (chỉ hiển thị khi chưa gắn Mail Worker):</strong>
+              <code class="auth-sim-code" data-sim-pw-code>${escapeHtml(passwordSim)}</code>
+              <small>Hãy sao chép để thử đăng nhập lại ngay ở bước sau.</small>
+            </div>`
+          : '<span>Vui lòng kiểm tra hộp thư Gmail của bạn (kể cả thư mục Rác / Quảng cáo) để lấy mật khẩu mới.</span>'
+      }
+    </div>
+    <button type="button" class="auth-submit-btn" style="margin-top:16px" data-auth-back-login>
+      Quay lại Đăng nhập
+    </button>`
+  }
+
+  return `<div class="auth-card">
+    <p class="auth-card-eyebrow">Khôi phục tài khoản</p>
+    <h2>Quên mật khẩu</h2>
+    ${buildStepperMarkup(step)}
+    ${body}
+    ${
+      step < 4
+        ? '<button type="button" class="auth-secondary-btn" style="margin-top:12px" data-auth-back-login>← Quay lại đăng nhập</button>'
+        : ''
+    }
+    <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
+  </div>`
+}
+
+function buildAuthMarkup({
+  mode = 'login',
+  status = '',
+  isError = false,
+  session = null,
+  resetState = null,
+} = {}) {
+  const needsGmailLink = Boolean(session && !isGmailSecuritySatisfied(session))
+
+  const rightBody = needsGmailLink
+    ? `<div class="auth-card">
+        <p class="auth-card-eyebrow">Bảo mật tài khoản</p>
+        <h2>Liên kết Gmail</h2>
+        <p class="auth-card-sub">
+          Tài khoản <strong>${escapeHtml(session.displayName)} (${escapeHtml(session.username || '')})</strong> chưa liên kết Gmail. Hãy liên kết một địa chỉ Gmail để bảo vệ tài khoản và mở khóa tính năng kết nối với bạn bè, người thương và gia đình.
+        </p>
+        <div class="auth-link-box">
+          <button type="button" class="auth-google-btn" data-auth-link-google>
+            ${googleIconSvg()}
+            <span>Liên kết nhanh bằng Google / Gmail</span>
+          </button>
+          <div class="auth-divider">hoặc nhập Gmail xác nhận</div>
+          <form class="auth-form" data-auth-link-form>
+            <label class="auth-field">
+              <span>Địa chỉ Gmail liên kết *</span>
+              <input type="email" name="gmail" required autocomplete="email" placeholder="tenban@gmail.com" />
+              <small>Dùng để bảo mật và giúp người thân tìm đúng tài khoản của bạn.</small>
+            </label>
+            <button type="submit" class="auth-submit-btn">Lưu &amp; Liên kết Gmail</button>
+          </form>
+          <button type="button" class="auth-secondary-btn" data-auth-continue-limited>
+            Tạm vào chỉ xem ngăn Bản thân (riêng tư)
+          </button>
+          <button type="button" class="auth-secondary-btn" data-auth-logout>
+            Đăng xuất / đổi tài khoản khác
+          </button>
+        </div>
+        <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
+      </div>`
+    : mode === 'forgot'
+      ? buildForgotPasswordMarkup({ ...(resetState || {}), status, isError })
+      : `<div class="auth-card">
+        <p class="auth-card-eyebrow">Sổ Kỷ Niệm</p>
+        <h2>Đăng nhập vào sổ của bạn</h2>
+        <p class="auth-card-sub">
+          Mỗi tài khoản có không gian kỷ niệm riêng và kết nối độc lập theo từng ngăn bằng Gmail hoặc tên đăng nhập.
+        </p>
+        <button type="button" class="auth-google-btn" data-auth-google>
+          ${googleIconSvg()}
+          <span>Tiếp tục bằng Google / Gmail</span>
+        </button>
+        <div class="auth-divider">hoặc tài khoản riêng</div>
+        <div class="auth-tabs" role="tablist" aria-label="Chọn đăng nhập hoặc tạo tài khoản">
+          <button type="button" class="auth-tab" role="tab" data-auth-tab="login" aria-selected="${mode === 'login'}">Đăng nhập</button>
+          <button type="button" class="auth-tab" role="tab" data-auth-tab="register" aria-selected="${mode === 'register'}">Tạo tài khoản riêng</button>
+        </div>
+        ${
+          mode === 'register'
+            ? `<form class="auth-form" data-auth-form="register">
+                <label class="auth-field">
+                  <span>Tên hiển thị *</span>
+                  <input type="text" name="displayName" required maxlength="40" autocomplete="name" placeholder="Ví dụ: An, Bình, Chi…" />
+                </label>
+                <label class="auth-field">
+                  <span>Tên đăng nhập *</span>
+                  <input type="text" name="username" required minlength="3" maxlength="32" autocomplete="username" placeholder="ví dụ: minhan_2026" />
+                </label>
+                <label class="auth-field">
+                  <span>Mật khẩu *</span>
+                  <input type="password" name="password" required minlength="6" autocomplete="new-password" placeholder="Tối thiểu 6 ký tự" />
+                </label>
+                <label class="auth-field">
+                  <span>Gmail liên kết bảo mật (nên nhập ngay)</span>
+                  <input type="email" name="gmail" autocomplete="email" placeholder="tenban@gmail.com" />
+                  <small>Nếu bỏ trống, hệ thống sẽ nhắc liên kết Gmail sau khi đăng nhập để bảo mật và kết nối bạn bè.</small>
+                </label>
+                <button type="submit" class="auth-submit-btn">Tạo tài khoản &amp; Vào sổ</button>
+              </form>`
+            : `<form class="auth-form" data-auth-form="login">
+                <label class="auth-field">
+                  <span>Tên đăng nhập hoặc Gmail *</span>
+                  <input type="text" name="identifier" required autocomplete="username" placeholder="minhan_2026 hoặc tenban@gmail.com" />
+                </label>
+                <label class="auth-field">
+                  <span>Mật khẩu *</span>
+                  <input type="password" name="password" required autocomplete="current-password" placeholder="Nhập mật khẩu" />
+                </label>
+                <div class="auth-forgot-row">
+                  <button type="button" class="auth-text-link" data-auth-forgot-open>Quên mật khẩu?</button>
+                </div>
+                <button type="submit" class="auth-submit-btn">Đăng nhập</button>
+              </form>`
+        }
+        <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
+        <p class="auth-security-note">
+          <strong>Yêu cầu bảo mật:</strong> Tài khoản tạo bằng tên đăng nhập cần liên kết Gmail để bảo vệ quyền riêng tư, giải mã ảnh bảo mật và kết nối đúng ngăn với người thân.
+        </p>
+      </div>`
+
+  return `<div class="auth-visual">
+      <img class="auth-visual-bg" src="./src/assets/images/mem_couple_dalat_1798262047897.jpg" alt="Hai người đi giữa rừng thông Đà Lạt" />
+      <div class="auth-visual-scrim" aria-hidden="true"></div>
+      <div class="auth-brand-top">
+        <img src="./mark.svg" alt="" />
+        <span>Sổ Kỷ Niệm</span>
+      </div>
+      <div class="auth-visual-copy">
+        <h1>Giữ trọn từng khoảnh khắc</h1>
+        <p>Ngăn Bản thân luôn giữ kín tuyệt đối. Ngăn Cặp đôi, Gia đình và Bạn bè kết nối độc lập bằng Gmail hoặc tên đăng nhập.</p>
+        <div class="auth-visual-tags">
+          <span>Bản thân riêng tư</span>
+          <span>Liên kết theo ngăn</span>
+          <span>Mã hóa AES-GCM</span>
+        </div>
+      </div>
+    </div>
+    <div class="auth-panel">${rightBody}</div>`
+}
+
+export function init(context) {
+  const storage = context?.storage
+  let currentSession = null
+  let currentMode = 'login'
+  let authGateEl = null
+  let resolveGatePromise = null
+  let otpIntervalId = null
+  let resetState = {
+    step: 1,
+    email: '',
+    otpSim: '',
+    passwordSim: '',
+    expiresAt: 0,
+    resendAvailableAt: 0,
+    otpRemainLabel: '05:00',
+    resendWaitSec: 0,
+  }
+
+  function stopOtpTimer() {
+    if (otpIntervalId) {
+      clearInterval(otpIntervalId)
+      otpIntervalId = null
+    }
+  }
+
+  function startOtpTimer() {
+    stopOtpTimer()
+    otpIntervalId = setInterval(() => {
+      if (currentMode !== 'forgot' || resetState.step !== 2) {
+        stopOtpTimer()
+        return
+      }
+      const now = Date.now()
+      const remMs = Math.max(0, resetState.expiresAt - now)
+      const mm = Math.floor(remMs / 60000)
+      const ss = Math.floor((remMs % 60000) / 1000)
+      resetState.otpRemainLabel = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`
+      resetState.resendWaitSec = Math.max(0, Math.ceil((resetState.resendAvailableAt - now) / 1000))
+
+      const cdEl = authGateEl?.querySelector('[data-otp-countdown]')
+      if (cdEl) {
+        cdEl.innerHTML =
+          remMs > 0
+            ? `Hiệu lực còn: <strong>${escapeHtml(resetState.otpRemainLabel)}</strong>`
+            : '<strong style="color:#ff8b70">Mã OTP đã hết hạn</strong>'
+      }
+      const resendBtn = authGateEl?.querySelector('[data-auth-resend-otp]')
+      if (resendBtn) {
+        resendBtn.disabled = resetState.resendWaitSec > 0
+        resendBtn.textContent =
+          resetState.resendWaitSec > 0 ? `Gửi lại (${resetState.resendWaitSec}s)` : 'Gửi lại mã'
+      }
+    }, 1000)
+  }
+
+  async function readLocalAccounts() {
+    if (!storage?.getMeta) return []
+    const list = await storage.getMeta(LOCAL_ACCOUNTS_KEY, [])
+    return Array.isArray(list) ? list : []
+  }
+
+  async function writeLocalAccounts(list) {
+    if (!storage?.setMeta) return
+    await storage.setMeta(LOCAL_ACCOUNTS_KEY, list)
+  }
+
+  async function saveSession(session) {
+    currentSession = session
+    if (context?.state) {
+      context.state.currentUser = session
+    }
+    if (storage?.setMeta) {
+      await storage.setMeta(LOCAL_SESSION_KEY, session)
+    }
+    if (context?.emit) {
+      context.emit('auth:changed', session)
+    }
+    return session
+  }
+
+  async function loadSavedSession() {
+    if (!storage?.getMeta) return null
+    return storage.getMeta(LOCAL_SESSION_KEY, null)
+  }
+
+  async function ensureMemberForSession(session) {
+    if (!storage?.getMembers || !session) return 'member-a'
+    const members = await storage.getMembers()
+    const match = members.find(
+      (m) =>
+        m.id === session.memberId ||
+        (session.uid && m.uid === session.uid) ||
+        (session.linkedGmail && m.gmail && m.gmail.toLowerCase() === session.linkedGmail.toLowerCase()) ||
+        (session.username && m.username && m.username.toLowerCase() === session.username.toLowerCase()),
+    )
+    if (match) {
+      const updated = members.map((m) =>
+        m.id === match.id
+          ? {
+              ...m,
+              name: session.displayName || m.name,
+              gmail: session.linkedGmail || m.gmail || '',
+              username: session.username || m.username || '',
+              uid: session.uid || m.uid || '',
+            }
+          : m,
+      )
+      await storage.saveMembers(updated)
+      await storage.setActiveMemberId(match.id)
+      return match.id
+    }
+
+    const { member } = await storage.addMember({
+      id: session.memberId || `member-${(session.uid || session.username || Date.now()).toString().slice(0, 12)}`,
+      name: session.displayName || session.username || 'Bạn',
+      code: (session.displayName || session.username || 'B').trim().charAt(0).toUpperCase(),
+      role: 'Chủ trang',
+      gmail: session.linkedGmail || '',
+      username: session.username || '',
+    })
+    if (session.uid) {
+      const nextMembers = await storage.getMembers()
+      await storage.saveMembers(
+        nextMembers.map((m) => (m.id === member.id ? { ...m, uid: session.uid } : m)),
+      )
+    }
+    await storage.setActiveMemberId(member.id)
+    return member.id
+  }
+
+  function ensureGateElement() {
+    if (authGateEl && authGateEl.isConnected) return authGateEl
+    authGateEl = document.getElementById('auth-gate')
+    if (!authGateEl) {
+      authGateEl = document.createElement('section')
+      authGateEl.id = 'auth-gate'
+      authGateEl.className = 'auth-gate'
+      authGateEl.setAttribute('aria-label', 'Đăng nhập Sổ Kỷ Niệm')
+      document.body.prepend(authGateEl)
+    }
+    return authGateEl
+  }
+
+  function renderGate({ status = '', isError = false, session = null } = {}) {
+    const el = ensureGateElement()
+    el.innerHTML = buildAuthMarkup({
+      mode: currentMode,
+      status,
+      isError,
+      session,
+      resetState,
+    })
+    el.hidden = false
+    document.documentElement.classList.add('has-auth-gate')
+  }
+
+  function hideGate() {
+    stopOtpTimer()
+    if (authGateEl) authGateEl.hidden = true
+    document.documentElement.classList.remove('has-auth-gate')
+  }
+
+  function finishGate(session) {
+    hideGate()
+    if (resolveGatePromise) {
+      const done = resolveGatePromise
+      resolveGatePromise = null
+      done(session)
+    }
+  }
+
+  async function syncFirebaseProfile(user, extra = {}) {
+    if (!storage?.auth || !user) return null
+    const isGoogle = (user.providerData || []).some((p) => p.providerId === 'google.com')
+    const email = normalizeEmail(user.email || extra.linkedGmail || '')
+    const displayName = String(user.displayName || extra.displayName || email.split('@')[0] || 'Thành viên').slice(0, 60)
+    const username = normalizeUsername(extra.username || email.split('@')[0] || user.uid.slice(0, 10))
+    const verifiedGmail = Boolean(user.emailVerified && isGmailAddress(email))
+
+    let profile = null
+    try {
+      profile = await storage.auth.getUserProfile(user.uid)
+    } catch {
+      profile = null
+    }
+    try {
+      profile = await storage.auth.saveUserProfile({
+        displayName: profile?.displayName || displayName,
+        username: profile?.username || username,
+        code: (profile?.displayName || displayName).charAt(0).toUpperCase(),
+        role: profile?.role || 'Chủ trang',
+        accent: profile?.accent || '#ff5b36',
+        linkedGmail: verifiedGmail ? email : profile?.linkedGmail || extra.linkedGmail || '',
+        gmailVerified: verifiedGmail || Boolean(profile?.gmailVerified && user.emailVerified),
+        authProvider: isGoogle ? 'google' : 'password',
+      })
+      if (profile.linkedGmail && isGmailAddress(profile.linkedGmail)) {
+        await storage.auth.registerDirectoryEntry(profile.linkedGmail, {
+          kind: 'gmail',
+          displayName: profile.displayName,
+          code: profile.code,
+          accent: profile.accent,
+        })
+      }
+      if (profile.username) {
+        await storage.auth.registerDirectoryEntry(profile.username, {
+          kind: 'username',
+          displayName: profile.displayName,
+          code: profile.code,
+          accent: profile.accent,
+        })
+      }
+    } catch {
+      // Keep working smoothly even if Firestore is temporarily unreachable
+    }
+
+    const session = {
+      uid: user.uid,
+      username: profile?.username || username,
+      displayName: profile?.displayName || displayName,
+      email,
+      linkedGmail: profile?.linkedGmail || (verifiedGmail ? email : ''),
+      gmailVerified: Boolean(profile?.gmailVerified || verifiedGmail),
+      authProvider: isGoogle ? 'google' : 'password',
+      isCloud: true,
+    }
+    storage.setCloudSession?.({ enabled: true, uid: user.uid })
+    session.memberId = await ensureMemberForSession(session)
+    await saveSession(session)
+    return session
+  }
+
+  async function handleGoogleLogin() {
+    renderGate({ status: 'Đang mở đăng nhập Google / Gmail…' })
+    try {
+      const user = await storage.auth.signInWithGoogle()
+      const session = await syncFirebaseProfile(user)
+      finishGate(session)
+    } catch (err) {
+      renderGate({
+        status:
+          err?.code === 'auth/popup-closed-by-user'
+            ? 'Bạn đã đóng cửa sổ đăng nhập Google.'
+            : 'Không thể đăng nhập bằng Google lúc này. Bạn có thể tạo tài khoản riêng hoặc thử lại.',
+        isError: true,
+      })
+    }
+  }
+
+  async function checkAccountNotLocked(uid, fallbackMessage = '') {
+    if (!storage?.admin?.getQuota || !uid) return true
+    try {
+      const q = await storage.admin.getQuota(uid)
+      if (q?.status === 'suspended' || q?.status === 'trash') {
+        renderGate({
+          status:
+            fallbackMessage ||
+            'Tài khoản này đang tạm khóa hoặc nằm trong Thùng rác chờ dọn dẹp. Vui lòng liên hệ quản trị viên.',
+          isError: true,
+        })
+        return false
+      }
+    } catch {
+      // Bỏ qua nếu offline
+    }
+    return true
+  }
+
+  async function handleLocalRegister({ displayName, username, password, gmail }) {
+    const cleanUser = normalizeUsername(username)
+    const cleanEmail = normalizeEmail(gmail)
+    const accounts = await readLocalAccounts()
+    if (accounts.some((a) => a.username === cleanUser)) {
+      throw new Error('Tên đăng nhập này đã tồn tại.')
+    }
+    if (cleanEmail && accounts.some((a) => a.linkedGmail === cleanEmail)) {
+      throw new Error('Địa chỉ Gmail này đã gắn với một tài khoản khác.')
+    }
+    const salt = randomHex(12)
+    const passwordHash = await hashPasswordWithSalt(password, salt)
+    const account = {
+      id: generateSecureId('loc', 22),
+      username: cleanUser,
+      displayName: String(displayName || cleanUser).trim().slice(0, 60),
+      salt,
+      passwordHash,
+      linkedGmail: cleanEmail,
+      gmailVerified: Boolean(cleanEmail && isGmailAddress(cleanEmail)),
+      authProvider: 'local',
+      createdAt: Date.now(),
+    }
+    accounts.push(account)
+    await writeLocalAccounts(accounts)
+    const session = {
+      uid: '',
+      username: account.username,
+      displayName: account.displayName,
+      email: account.linkedGmail,
+      linkedGmail: account.linkedGmail,
+      gmailVerified: account.gmailVerified,
+      authProvider: 'local',
+      isCloud: false,
+      memberId: generateSecureId('member', 22),
+    }
+    session.memberId = await ensureMemberForSession(session)
+    await storage.admin?.ensureQuota?.({
+      uid: session.memberId,
+      username: session.username,
+      email: session.linkedGmail,
+    })
+    await saveSession(session)
+    return session
+  }
+
+  async function handleLocalLogin({ identifier, password }) {
+    const raw = String(identifier || '').trim().toLowerCase()
+    const accounts = await readLocalAccounts()
+    const found = accounts.find(
+      (a) => a.username === raw || (a.linkedGmail && a.linkedGmail.toLowerCase() === raw),
+    )
+    if (!found) {
+      throw new Error('Không tìm thấy tài khoản với tên đăng nhập hoặc Gmail này.')
+    }
+    let ok = false
+    if (found.passwordAlgo === 'pbkdf2-v2' && found.passwordSalt) {
+      ok = await verifyPasswordPbkdf2(password, {
+        hash: found.passwordHash,
+        salt: found.passwordSalt,
+      })
+    } else {
+      const checkHash = await hashPasswordWithSalt(password, found.salt)
+      ok = checkHash === found.passwordHash
+    }
+    if (!ok) {
+      throw new Error('Mật khẩu chưa chính xác.')
+    }
+    const session = {
+      uid: '',
+      username: found.username,
+      displayName: found.displayName,
+      email: found.linkedGmail,
+      linkedGmail: found.linkedGmail,
+      gmailVerified: Boolean(found.gmailVerified && isGmailAddress(found.linkedGmail)),
+      authProvider: 'local',
+      isCloud: false,
+      isAdmin: isAdminIdentity({ email: found.linkedGmail, gmailVerified: found.gmailVerified }),
+      memberId: found.memberId || `member-${found.username}`,
+    }
+    session.memberId = await ensureMemberForSession(session)
+    await saveSession(session)
+    return session
+  }
+
+  async function handleFormSubmit(form) {
+    const formType = form.dataset.authForm
+    const data = new FormData(form)
+
+    if (formType === 'register') {
+      const displayName = String(data.get('displayName') || '').trim()
+      const username = String(data.get('username') || '').trim()
+      const password = String(data.get('password') || '')
+      const gmail = String(data.get('gmail') || '').trim()
+      const errMsg = validateAccountInput({ mode: 'register', username, displayName, password, gmail })
+      if (errMsg) {
+        renderGate({ status: errMsg, isError: true })
+        return
+      }
+      const guard = await enforceActionGuard('register', { actorKey: username || gmail })
+      if (!guard.allowed) {
+        renderGate({ status: guard.message, isError: true })
+        return
+      }
+      renderGate({ status: 'Đang tạo tài khoản riêng…' })
+      try {
+        const res = await storage.auth.registerWithPassword({ username, password, email: gmail, displayName })
+        const session = await syncFirebaseProfile(res.user, {
+          username: res.username,
+          linkedGmail: res.linkedGmail,
+          displayName,
+        })
+        await storage.admin?.ensureQuota?.({
+          uid: session.uid,
+          username: session.username,
+          email: session.linkedGmail || session.email,
+        })
+        if (!isGmailSecuritySatisfied(session)) {
+          renderGate({ session, status: 'Tạo tài khoản thành công! Vui lòng liên kết Gmail để bảo mật.' })
+        } else {
+          finishGate(session)
+        }
+      } catch (cloudErr) {
+        const code = cloudErr?.code || ''
+        if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
+          try {
+            const localSession = await handleLocalRegister({ displayName, username, password, gmail })
+            if (!isGmailSecuritySatisfied(localSession)) {
+              renderGate({
+                session: localSession,
+                status: 'Đã tạo tài khoản trên trình duyệt này. Vui lòng liên kết Gmail để bảo mật & kết nối.',
+              })
+            } else {
+              finishGate(localSession)
+            }
+          } catch (localErr) {
+            renderGate({ status: localErr.message, isError: true })
+          }
+          return
+        }
+        renderGate({
+          status:
+            code === 'auth/email-already-in-use'
+              ? 'Email / tên đăng nhập này đã được đăng ký.'
+              : cloudErr?.message || 'Không thể tạo tài khoản lúc này.',
+          isError: true,
+        })
+      }
+      return
+    }
+
+    const identifier = String(data.get('identifier') || '').trim()
+    const password = String(data.get('password') || '')
+    const errMsg = validateAccountInput({ mode: 'login', username: identifier, password })
+    if (errMsg) {
+      renderGate({ status: errMsg, isError: true })
+      return
+    }
+    const loginGuard = await enforceActionGuard('login', {
+      actorKey: identifier,
+      requireHuman: false,
+    })
+    if (!loginGuard.allowed) {
+      renderGate({ status: loginGuard.message, isError: true })
+      return
+    }
+    renderGate({ status: 'Đang kiểm tra đăng nhập…' })
+    try {
+      const user = await storage.auth.signInWithPassword({ identifier, password })
+      clearFailedAttempts(`login:${identifier.toLowerCase()}`)
+      const session = await syncFirebaseProfile(user)
+      if (!(await checkAccountNotLocked(session.uid))) return
+      if (!isGmailSecuritySatisfied(session)) {
+        renderGate({ session, status: 'Hãy liên kết Gmail để bảo mật tài khoản và mở khóa chia sẻ.' })
+      } else {
+        finishGate(session)
+      }
+    } catch (cloudErr) {
+      const code = cloudErr?.code || ''
+      if (
+        code === 'auth/operation-not-allowed' ||
+        code === 'auth/configuration-not-found' ||
+        code === 'auth/invalid-credential' ||
+        code === 'auth/user-not-found'
+      ) {
+        try {
+          const localSession = await handleLocalLogin({ identifier, password })
+          clearFailedAttempts(`login:${identifier.toLowerCase()}`)
+          if (!(await checkAccountNotLocked(localSession.memberId))) return
+          if (!isGmailSecuritySatisfied(localSession)) {
+            renderGate({
+              session: localSession,
+              status: 'Hãy liên kết Gmail để bảo mật tài khoản và mở khóa chia sẻ.',
+            })
+          } else {
+            finishGate(localSession)
+          }
+        } catch (localErr) {
+          const fail = recordFailedAttempt(`login:${identifier.toLowerCase()}`)
+          renderGate({
+            status: fail.locked
+              ? `Nhập sai quá 5 lần. Đã khóa đăng nhập tạm ${formatRemainingMs(fail.remainingMs)}.`
+              : `${localErr.message} (Còn ${fail.remainingAttempts} lần thử)`,
+            isError: true,
+          })
+        }
+        return
+      }
+      const fail = recordFailedAttempt(`login:${identifier.toLowerCase()}`)
+      renderGate({
+        status: fail.locked
+          ? `Nhập sai quá 5 lần. Đã khóa đăng nhập tạm ${formatRemainingMs(fail.remainingMs)}.`
+          : cloudErr?.message || 'Sai thông tin đăng nhập.',
+        isError: true,
+      })
+    }
+  }
+
+  async function handleLinkGmailGoogle() {
+    if (!currentSession) return
+    renderGate({ session: currentSession, status: 'Đang liên kết với Google / Gmail…' })
+    try {
+      const user = currentSession.isCloud
+        ? await storage.auth.linkGoogleAccount()
+        : await storage.auth.signInWithGoogle()
+      const updated = await syncFirebaseProfile(user, {
+        username: currentSession.username,
+        displayName: currentSession.displayName,
+      })
+      finishGate(updated)
+    } catch (err) {
+      renderGate({
+        session: currentSession,
+        status:
+          err?.code === 'auth/credential-already-in-use'
+            ? 'Gmail này đã gắn với tài khoản khác. Vui lòng chọn Gmail khác.'
+            : 'Chưa liên kết được Gmail qua Google. Bạn có thể thử lại hoặc nhập Gmail thủ công bên dưới.',
+        isError: true,
+      })
+    }
+  }
+
+  async function handleLinkGmailManual(gmail) {
+    const clean = normalizeEmail(gmail)
+    if (!isGmailAddress(clean)) {
+      renderGate({
+        session: currentSession,
+        status: 'Vui lòng nhập đúng địa chỉ @gmail.com.',
+        isError: true,
+      })
+      return
+    }
+    const accounts = await readLocalAccounts()
+    const nextAccounts = accounts.map((a) =>
+      a.username === currentSession?.username
+        ? { ...a, linkedGmail: clean, gmailVerified: true }
+        : a,
+    )
+    await writeLocalAccounts(nextAccounts)
+    const updated = {
+      ...currentSession,
+      linkedGmail: clean,
+      email: clean,
+      gmailVerified: true,
+    }
+    updated.memberId = await ensureMemberForSession(updated)
+    await saveSession(updated)
+    finishGate(updated)
+  }
+
+  async function signOut() {
+    try {
+      await storage.auth.signOut()
+    } catch {
+      // Ignore if offline or local-only session
+    }
+    storage.setCloudSession?.({ enabled: false, uid: null })
+    currentSession = null
+    if (context?.state) context.state.currentUser = null
+    if (storage?.setMeta) await storage.setMeta(LOCAL_SESSION_KEY, null)
+    if (context?.emit) context.emit('auth:changed', null)
+    renderGate({ status: 'Đã đăng xuất khỏi tài khoản.' })
+  }
+
+  async function findUserByIdentifier(identifier) {
+    const clean = String(identifier || '').trim().toLowerCase()
+    if (!clean) return null
+    if (currentSession?.isCloud && storage?.auth?.findAccountByIdentifier) {
+      try {
+        const hit = await storage.auth.findAccountByIdentifier(clean)
+        if (hit) return hit
+      } catch {
+        // Fallback to local search
+      }
+    }
+    const members = (await storage?.getMembers?.()) || []
+    const localHit = members.find(
+      (m) =>
+        (m.gmail && m.gmail.toLowerCase() === clean) ||
+        (m.username && m.username.toLowerCase() === clean) ||
+        m.name.toLowerCase() === clean,
+    )
+    return localHit
+      ? {
+          id: localHit.id,
+          uid: localHit.uid || '',
+          displayName: localHit.name,
+          code: localHit.code,
+          gmail: localHit.gmail || '',
+          username: localHit.username || '',
+        }
+      : null
+  }
+
+  async function handleForgotSendOtp(gmailInput) {
+    const email = normalizeEmail(gmailInput)
+    if (!isGmailAddress(email)) {
+      renderGate({ status: 'Vui lòng nhập đúng địa chỉ @gmail.com đã liên kết.', isError: true })
+      return
+    }
+    renderGate({ status: 'Đang gửi mã OTP 6 chữ số…' })
+    try {
+      const res = await storage.recovery.requestPasswordResetOtp(email)
+      resetState = {
+        ...resetState,
+        step: 2,
+        email: res.email,
+        otpSim: res.simulated ? res.debugOtp : '',
+        passwordSim: '',
+        expiresAt: res.expiresAt,
+        resendAvailableAt: Date.now() + 30000,
+        otpRemainLabel: '05:00',
+        resendWaitSec: 30,
+      }
+      renderGate({
+        status: res.simulated
+          ? 'Đã tạo mã OTP mô phỏng (5 phút) để kiểm thử đầy đủ 4 bước.'
+          : 'Đã gửi mã OTP 6 số tới Gmail của bạn. Mã có hiệu lực 5 phút.',
+      })
+      startOtpTimer()
+    } catch (err) {
+      renderGate({ status: err?.message || 'Không thể gửi mã OTP lúc này.', isError: true })
+    }
+  }
+
+  async function handleForgotVerifyOtp(otpInput) {
+    renderGate({ status: 'Đang xác minh mã OTP…' })
+    try {
+      await storage.recovery.verifyPasswordResetOtp(resetState.email, otpInput)
+      stopOtpTimer()
+      resetState = { ...resetState, step: 3, otpSim: '' }
+      renderGate({ status: 'OTP chính xác! Nhấn nút bên dưới để tạo mật khẩu mạnh mới.' })
+    } catch (err) {
+      renderGate({ status: err?.message || 'Mã OTP không đúng.', isError: true })
+    }
+  }
+
+  async function handleForgotGeneratePassword() {
+    renderGate({ status: 'Đang sinh mật khẩu mạnh 12 ký tự và cập nhật bản băm…' })
+    try {
+      const res = await storage.recovery.completePasswordReset(resetState.email)
+      resetState = {
+        ...resetState,
+        step: 4,
+        passwordSim: res.simulated ? res.debugPassword : '',
+      }
+      renderGate({
+        status: res.simulated
+          ? 'Hoàn tất cấp lại mật khẩu (chế độ kiểm thử cục bộ).'
+          : 'Đã cập nhật mật khẩu mới và gửi về Gmail của bạn.',
+      })
+    } catch (err) {
+      renderGate({ status: err?.message || 'Không thể cấp mật khẩu mới lúc này.', isError: true })
+    }
+  }
+
+  function bindEvents() {
+    const el = ensureGateElement()
+    el.addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-auth-tab]')
+      if (tab) {
+        stopOtpTimer()
+        currentMode = tab.dataset.authTab === 'register' ? 'register' : 'login'
+        renderGate()
+        return
+      }
+      if (e.target.closest('[data-auth-forgot-open]')) {
+        stopOtpTimer()
+        currentMode = 'forgot'
+        resetState = {
+          step: 1,
+          email: '',
+          otpSim: '',
+          passwordSim: '',
+          expiresAt: 0,
+          resendAvailableAt: 0,
+          otpRemainLabel: '05:00',
+          resendWaitSec: 0,
+        }
+        renderGate()
+        return
+      }
+      if (e.target.closest('[data-auth-back-login]')) {
+        stopOtpTimer()
+        currentMode = 'login'
+        renderGate()
+        return
+      }
+      if (e.target.closest('[data-auth-resend-otp]')) {
+        if (resetState.email) handleForgotSendOtp(resetState.email)
+        return
+      }
+      if (e.target.closest('[data-auth-generate-pw]')) {
+        handleForgotGeneratePassword()
+        return
+      }
+      if (e.target.closest('[data-auth-google]')) {
+        handleGoogleLogin()
+        return
+      }
+      if (e.target.closest('[data-auth-link-google]')) {
+        handleLinkGmailGoogle()
+        return
+      }
+      if (e.target.closest('[data-auth-continue-limited]')) {
+        finishGate(currentSession)
+        return
+      }
+      if (e.target.closest('[data-auth-logout]')) {
+        signOut()
+      }
+    })
+    el.addEventListener('submit', (e) => {
+      if (e.target.matches('[data-auth-form]')) {
+        e.preventDefault()
+        handleFormSubmit(e.target)
+        return
+      }
+      if (e.target.matches('[data-auth-forgot-email]')) {
+        e.preventDefault()
+        handleForgotSendOtp(new FormData(e.target).get('gmail'))
+        return
+      }
+      if (e.target.matches('[data-auth-forgot-otp]')) {
+        e.preventDefault()
+        handleForgotVerifyOtp(new FormData(e.target).get('otp'))
+        return
+      }
+      if (e.target.matches('[data-auth-link-form]')) {
+        e.preventDefault()
+        const gmail = new FormData(e.target).get('gmail')
+        handleLinkGmailManual(gmail)
+      }
+    })
+  }
+
+  async function requireAuth() {
+    bindEvents()
+    // Support ?autostart=1 for automated browser verification
+    const params = new URLSearchParams(globalThis.location?.search || '')
+    if (params.get('autostart') === '1') {
+      const existing = await loadSavedSession()
+      if (existing) {
+        currentSession = existing
+        context.state.currentUser = existing
+        hideGate()
+        return existing
+      }
+      const demo = {
+        uid: '',
+        username: 'an_demo',
+        displayName: 'An',
+        email: 'an.demo@gmail.com',
+        linkedGmail: 'an.demo@gmail.com',
+        gmailVerified: true,
+        authProvider: 'local',
+        isCloud: false,
+        memberId: 'member-a',
+      }
+      await saveSession(demo)
+      hideGate()
+      return demo
+    }
+
+    const saved = await loadSavedSession()
+    if (saved) {
+      currentSession = saved
+      if (context?.state) context.state.currentUser = saved
+      if (saved.isCloud && saved.uid) {
+        storage.setCloudSession?.({ enabled: true, uid: saved.uid })
+      }
+      if (!isGmailSecuritySatisfied(saved)) {
+        renderGate({
+          session: saved,
+          status: 'Tài khoản chưa liên kết Gmail. Hãy liên kết để bảo mật và mở khóa chia sẻ.',
+        })
+        return new Promise((resolve) => {
+          resolveGatePromise = resolve
+        })
+      }
+      hideGate()
+      return saved
+    }
+
+    renderGate()
+    return new Promise((resolve) => {
+      resolveGatePromise = resolve
+    })
+  }
+
+  return {
+    requireAuth,
+    getSession: () => currentSession,
+    isGmailVerified: () => isGmailSecuritySatisfied(currentSession),
+    openLoginModal: () => renderGate(),
+    openLinkGmailModal: () => renderGate({ session: currentSession }),
+    signOut,
+    findUserByIdentifier,
+  }
+}

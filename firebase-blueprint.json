@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Hồ sơ tài khoản riêng của người dùng Sổ Kỷ Niệm (chứa thông tin Gmail liên kết bảo mật).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 3 },
+        "role": { "type": "string", "maxLength": 40 },
+        "accent": { "type": "string", "maxLength": 16, "pattern": "^#[0-9a-fA-F]{6}$" },
+        "linkedGmail": { "type": "string", "maxLength": 120 },
+        "gmailVerified": { "type": "boolean" },
+        "authProvider": { "type": "string", "enum": ["google", "password", "local"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "displayName", "code", "gmailVerified", "authProvider", "createdAt", "updatedAt"]
+    },
+    "UserDirectoryEntry": {
+      "title": "UserDirectoryEntry",
+      "description": "Mục tra cứu tối thiểu (không lộ email thô) để liên kết tài khoản theo Gmail băm hoặc tên đăng nhập.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 3 },
+        "kind": { "type": "string", "enum": ["gmail", "username"] },
+        "accent": { "type": "string", "maxLength": 16 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "code", "kind", "updatedAt"]
+    },
+    "AlbumRecord": {
+      "title": "AlbumRecord",
+      "description": "Album kỷ niệm với quyền sở hữu, quyền chia sẻ theo ngăn và metadata media đa nền tảng (Cloudinary/R2).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerDisplay": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["solo", "couple", "family", "friends", "pets"] },
+        "shareMode": { "type": "string", "enum": ["private", "linked", "selected"] },
+        "allowedUids": { "type": "array" },
+        "allowPhotoReuse": { "type": "boolean" },
+        "date": { "type": "string", "maxLength": 32 },
+        "year": { "type": "number" },
+        "location": { "type": "string", "maxLength": 120 },
+        "people": { "type": "string", "maxLength": 120 },
+        "surface": { "type": "string", "maxLength": 16 },
+        "color": { "type": "string", "maxLength": 16 },
+        "lead": { "type": "string", "maxLength": 240 },
+        "story": { "type": "string", "maxLength": 4000 },
+        "quote": { "type": "string", "maxLength": 300 },
+        "coverMedia": { "type": "object" },
+        "gallery": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "category", "shareMode", "allowedUids", "allowPhotoReuse", "gallery", "createdAt", "updatedAt"]
+    },
+    "ScopedLink": {
+      "title": "ScopedLink",
+      "description": "Liên kết hai chiều độc lập theo từng ngăn (couple, family, friends, pets).",
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "enum": ["couple", "family", "friends", "pets"] },
+        "participants": { "type": "array" },
+        "requestedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "accepted"] },
+        "aName": { "type": "string", "maxLength": 60 },
+        "bName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scope", "participants", "requestedBy", "status", "createdAt", "updatedAt"]
+    },
+    "MediaEncryptionKey": {
+      "title": "MediaEncryptionKey",
+      "description": "Khóa giải mã AES-GCM cho tệp ảnh/video/nhạc chế độ Riêng tư / Bảo mật.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "provider": { "type": "string", "enum": ["cloudinary", "r2", "local"] },
+        "path": { "type": "string", "maxLength": 512 },
+        "keyBase64": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "iv": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "allowedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "provider", "path", "keyBase64", "iv", "mimeType", "allowedUids", "createdAt", "updatedAt"]
+    },
+    "GuestbookNote": {
+      "title": "GuestbookNote",
+      "description": "Lời nhắn lưu bút của người dùng.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sender": { "type": "string", "minLength": 1, "maxLength": 70 },
+        "relation": { "type": "string", "maxLength": 50 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 850 },
+        "stamp": { "type": "number" },
+        "dateLabel": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sender", "relation", "message", "stamp", "dateLabel", "createdAt"]
+    },
+    "MemberPreferences": {
+      "title": "MemberPreferences",
+      "description": "Thiết lập giao diện, đồng hồ mốc, hạt bay và danh sách album ẩn riêng của từng tài khoản.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "themeId": { "type": "string", "maxLength": 32 },
+        "prefs": { "type": "object" },
+        "hiddenAlbumIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "updatedAt"]
+    },
+    "AdminQuota": {
+      "title": "AdminQuota",
+      "description": "Dữ liệu vận hành Zero-Knowledge cho Admin (không chứa nội dung mã hóa hay mật khẩu khách hàng).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "storageUsedBytes": { "type": "number" },
+        "storageLimitBytes": { "type": "number" },
+        "dailyUploadCount": { "type": "number" },
+        "dailyUploadLimit": { "type": "number" },
+        "dailyUploadDate": { "type": "string", "maxLength": 16 },
+        "trafficViews": { "type": "number" },
+        "allowedModes": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "suspended", "trash"] },
+        "deletedAt": { "type": ["number", "null"] },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "storageUsedBytes", "storageLimitBytes", "dailyUploadCount", "allowedModes", "status", "createdAt", "updatedAt"]
+    },
+    "PrivateAlbum": {
+      "title": "PrivateAlbum",
+      "description": "Phòng và album riêng tư đã mã hóa đầu cuối trên trình duyệt (Admin không thể đọc/giải mã hay list).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ciphertext": { "type": "string", "minLength": 12, "maxLength": 200000 },
+        "iv": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "salt": { "type": "string", "maxLength": 64 },
+        "recoveryWrappedKey": { "type": "object" },
+        "mediaRefs": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "trash"] },
+        "deletedAt": { "type": ["number", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "ciphertext", "iv", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Hồ sơ riêng và trạng thái liên kết Gmail bảo mật (chỉ chủ sở hữu đọc/ghi)."
+    },
+    "/userDirectory/{lookupId}": {
+      "schema": { "$ref": "#/entities/UserDirectoryEntry" },
+      "description": "Ánh xạ tìm kiếm chính xác theo Gmail (đã băm) hoặc tên đăng nhập để liên kết tài khoản."
+    },
+    "/albums/{albumId}": {
+      "schema": { "$ref": "#/entities/AlbumRecord" },
+      "description": "Các bộ ảnh kỷ niệm với phân quyền theo ngăn và metadata media đa nhà cung cấp."
+    },
+    "/private_albums/{albumId}": {
+      "schema": { "$ref": "#/entities/PrivateAlbum" },
+      "description": "Nhánh dữ liệu & khóa đã mã hóa đầu cuối của khách (cấm list, chỉ ownerId đọc/ghi)."
+    },
+    "/admin_quotas/{uid}": {
+      "schema": { "$ref": "#/entities/AdminQuota" },
+      "description": "Nhánh thông tin vận hành, dung lượng, lưu lượng, mode và trạng thái vòng đời (chỉ Admin cập nhật)."
+    },
+    "/links/{linkId}": {
+      "schema": { "$ref": "#/entities/ScopedLink" },
+      "description": "Liên kết hai chiều độc lập theo từng ngăn kỷ niệm."
+    },
+    "/mediaKeys/{mediaKeyId}": {
+      "schema": { "$ref": "#/entities/MediaEncryptionKey" },
+      "description": "Khóa giải mã AES-GCM chỉ cấp cho chủ sở hữu và tài khoản được phép xem."
+    },
+    "/guestbook/{noteId}": {
+      "schema": { "$ref": "#/entities/GuestbookNote" },
+      "description": "Lưu bút riêng của từng tài khoản."
+    },
+    "/memberPrefs/{userId}": {
+      "schema": { "$ref": "#/entities/MemberPreferences" },
+      "description": "Thiết lập giao diện cá nhân và album đang ẩn."
+    }
+  }
+}

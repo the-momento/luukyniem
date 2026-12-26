@@ -1,0 +1,1524 @@
+// Cổng lưu trữ & bảo mật duy nhất của ứng dụng (Adapter Pattern).
+// Giao diện tuyệt đối không gọi trực tiếp API của Firebase, Cloudinary hay Cloudflare R2.
+//
+// API chuẩn hóa cho đa nền tảng (sẵn sàng chuyển sang Cloudflare R2):
+//   - uploadMedia(file, options) -> { provider, path, isEncrypted, iv, mimeType, keyId, resourceType }
+//   - getMediaUrl(mediaRecord)   -> string (URL trực tiếp hoặc Blob URL đã giải mã AES-GCM)
+//   - saveRecord(data)           -> lưu bản ghi dữ liệu
+//   - loadRecord(id)             -> đọc bản ghi dữ liệu
+
+import {
+  isCleanupWorkerConfigured,
+  isMailWorkerConfigured,
+  SECURITY_CONFIG,
+} from '../config/security.js'
+import { resolveActiveMediaProvider, STORAGE_CONFIG } from '../config/storage.js'
+import {
+  decryptMediaPayload,
+  decryptTextPayload,
+  deriveKeyFromPassword,
+  encryptMediaPayload,
+  encryptTextPayload,
+  exportKeyBase64,
+  generateOtpCode,
+  generateRecoveryKey,
+  generateSecureFileName,
+  generateSecureId,
+  generateStrongPassword,
+  hashPasswordPbkdf2,
+  sanitizeImage,
+  sha256Hex,
+} from '../core/crypto.js'
+import { sanitizeUrl } from '../core/dom.js'
+import {
+  checkLockout,
+  checkUploadQuota,
+  clearFailedAttempts,
+  enforceActionGuard,
+  formatRemainingMs,
+  getTodayKey,
+  recordFailedAttempt,
+} from '../core/guard.js'
+import { createMediaRecord, isMediaRecord } from './mediaRecord.js'
+import { createCloudinaryProvider } from './providers/cloudinaryProvider.js'
+import { createFirebaseProvider } from './providers/firebaseProvider.js'
+import {
+  getMeta,
+  idbDelete,
+  idbGetAll,
+  idbPut,
+  setMeta,
+  STORES,
+  createLocalProvider,
+} from './providers/localProvider.js'
+import { createR2Provider } from './providers/r2Provider.js'
+
+const objectUrlCache = new Map()
+
+export function createStorageAdapter(deps = {}) {
+  const local = deps.local ?? createLocalProvider()
+  const cloudinary = deps.cloudinary ?? createCloudinaryProvider(STORAGE_CONFIG.cloudinary)
+  const r2 = deps.r2 ?? createR2Provider(STORAGE_CONFIG.r2)
+  const firebase = deps.firebase ?? createFirebaseProvider()
+  const config = deps.config ?? STORAGE_CONFIG
+
+  let seedData = deps.seedData || {
+    members: [],
+    links: [],
+    albums: [],
+    guestbook: [],
+    sharedScopes: ['couple', 'family', 'friends', 'pets'],
+  }
+
+  let useCloudAuth = false
+  let activeUid = null
+
+  function configureSeeds(nextSeeds) {
+    seedData = { ...seedData, ...nextSeeds }
+  }
+
+  function setCloudSession({ enabled, uid }) {
+    useCloudAuth = Boolean(enabled)
+    activeUid = uid || null
+  }
+
+  function getProviderByName(name) {
+    if (name === 'cloudinary') return cloudinary
+    if (name === 'r2') return r2
+    return local
+  }
+
+  // ==========================================================
+  // 1. API CHUẨN HÓA ĐA NỀN TẢNG (Cloudinary <-> Cloudflare R2)
+  // ==========================================================
+
+  async function uploadMedia(file, options = {}) {
+    if (!file) throw new Error('Chưa chọn tệp media.')
+    const ownerUid = options.ownerUid || activeUid || (await getActiveMemberId())
+    let workFile = file
+    let width = options.width || 0
+    let height = options.height || 0
+    let sanitized = false
+
+    const rawMime = options.mimeType || file.type || 'application/octet-stream'
+    if (
+      !options.skipSanitize &&
+      rawMime.startsWith('image/') &&
+      !rawMime.includes('svg')
+    ) {
+      try {
+        const cleaned = await sanitizeImage(file, {
+          maxDim: options.maxDim || 1920,
+          quality: options.quality || 0.86,
+        })
+        workFile = cleaned.file || file
+        width = cleaned.width || width
+        height = cleaned.height || height
+        sanitized = Boolean(cleaned.sanitized)
+      } catch {
+        // Fallback giữ nguyên file nếu canvas lỗi trong môi trường cũ
+        workFile = file
+      }
+    }
+
+    const mimeType = workFile.type || rawMime
+    const fileSize = Number(workFile.size || file.size || 0)
+
+    if (!options.skipQuotaCheck && ownerUid) {
+      const quota = await getQuota(ownerUid)
+      const qCheck = checkUploadQuota(quota, fileSize)
+      if (!qCheck.allowed) {
+        const err = new Error(qCheck.message)
+        err.code = qCheck.code
+        throw err
+      }
+    }
+
+    const isEncrypted = Boolean(options.encrypt || options.visibility === 'encrypted')
+    const preferredProvider = options.provider || resolveActiveMediaProvider(config)
+    const allowedUids = Array.isArray(options.allowedUids) ? options.allowedUids : []
+
+    let payloadToUpload = workFile
+    let iv = ''
+    let keyId = ''
+    let keyBase64 = ''
+
+    if (isEncrypted) {
+      const encrypted = await encryptMediaPayload(workFile, mimeType)
+      payloadToUpload = encrypted.cipherBlob
+      iv = encrypted.iv
+      keyBase64 = encrypted.keyBase64
+      keyId = generateSecureId('mk', 24)
+    }
+
+    let uploaded
+    if (preferredProvider === 'cloudinary' && cloudinary.isReady()) {
+      uploaded = await cloudinary.upload(payloadToUpload, { isEncrypted, mimeType })
+    } else if (preferredProvider === 'r2' && r2.isReady()) {
+      uploaded = await r2.upload(payloadToUpload, { isEncrypted, mimeType })
+    } else {
+      const ext = isEncrypted
+        ? 'bin'
+        : mimeType === 'image/webp'
+          ? 'webp'
+          : mimeType.startsWith('image/')
+            ? 'jpg'
+            : mimeType.startsWith('audio/')
+              ? 'webm'
+              : 'bin'
+      const localPath = generateSecureFileName(ext)
+      await local.saveMediaBinary(
+        localPath,
+        payloadToUpload,
+        isEncrypted ? 'application/octet-stream' : mimeType,
+      )
+      uploaded = {
+        provider: 'local',
+        path: localPath,
+        resourceType: isEncrypted
+          ? 'raw'
+          : mimeType.startsWith('image/')
+            ? 'image'
+            : mimeType.startsWith('video/') || mimeType.startsWith('audio/')
+              ? 'video'
+              : 'raw',
+      }
+    }
+
+    if (isEncrypted && keyId && keyBase64) {
+      const keyDoc = {
+        id: keyId,
+        provider: uploaded.provider,
+        path: uploaded.path,
+        keyBase64,
+        iv,
+        mimeType,
+        allowedUids,
+      }
+      if (useCloudAuth && activeUid) {
+        try {
+          keyId = await firebase.saveMediaKey(keyDoc)
+        } catch {
+          await local.saveMediaKey(keyDoc)
+        }
+      } else {
+        await local.saveMediaKey(keyDoc)
+      }
+    }
+
+    if (!options.skipQuotaCheck && ownerUid) {
+      await recordUploadUsage(ownerUid, fileSize).catch(() => {})
+    }
+
+    return createMediaRecord({
+      provider: uploaded.provider,
+      path: uploaded.path,
+      isEncrypted,
+      iv,
+      keyId,
+      mimeType,
+      resourceType: uploaded.resourceType,
+      width: uploaded.width || width,
+      height: uploaded.height || height,
+      sizeBytes: fileSize,
+      sanitized,
+    })
+  }
+
+  async function getMediaUrl(mediaRecord) {
+    if (typeof mediaRecord === 'string') {
+      return sanitizeUrl(mediaRecord)
+    }
+    if (!isMediaRecord(mediaRecord)) return ''
+
+    const cacheKey = `${mediaRecord.provider}:${mediaRecord.path}:${mediaRecord.keyId || ''}`
+    if (objectUrlCache.has(cacheKey)) return objectUrlCache.get(cacheKey)
+
+    // Trường hợp tệp CÔNG KHAI (Public)
+    if (!mediaRecord.isEncrypted) {
+      if (mediaRecord.provider === 'cloudinary') {
+        return cloudinary.buildUrl(mediaRecord)
+      }
+      if (mediaRecord.provider === 'r2') {
+        return r2.buildUrl(mediaRecord)
+      }
+      const blob = await local.loadMediaBinary(mediaRecord.path)
+      if (!blob) return ''
+      const url = URL.createObjectURL(blob)
+      objectUrlCache.set(cacheKey, url)
+      return url
+    }
+
+    // Trường hợp tệp RIÊNG TƯ / MÃ HÓA (Private Encrypted - AES-GCM)
+    let keyRec = null
+    if (useCloudAuth && activeUid && mediaRecord.keyId) {
+      try {
+        keyRec = await firebase.loadMediaKey(mediaRecord.keyId)
+      } catch {
+        keyRec = null
+      }
+    }
+    if (!keyRec && mediaRecord.keyId) {
+      keyRec = await local.loadMediaKey(mediaRecord.keyId)
+    }
+    if (!keyRec?.keyBase64) {
+      throw new Error('Không có quyền hoặc không tìm thấy khóa giải mã cho tệp riêng tư này.')
+    }
+
+    const providerImpl = getProviderByName(mediaRecord.provider)
+    const cipherData =
+      mediaRecord.provider === 'local'
+        ? await local.loadMediaBinary(mediaRecord.path)
+        : await providerImpl.fetchBinary(mediaRecord)
+
+    if (!cipherData) {
+      throw new Error('Không tìm thấy dữ liệu tệp đã mã hóa.')
+    }
+
+    const decrypted = await decryptMediaPayload(cipherData, {
+      keyBase64: keyRec.keyBase64,
+      iv: mediaRecord.iv || keyRec.iv,
+      mimeType: mediaRecord.mimeType || keyRec.mimeType,
+    })
+
+    const blobUrl = URL.createObjectURL(decrypted.blob)
+    objectUrlCache.set(cacheKey, blobUrl)
+    return blobUrl
+  }
+
+  async function saveRecord(data, options = {}) {
+    const id = String(options.id || data?.id || generateSecureId('rec', 24))
+    const collection = options.collection || data?.collection || 'records'
+    if (options.remote && useCloudAuth && activeUid) {
+      return firebase.saveRecord(collection, id, data)
+    }
+    return local.saveRecord(id, { ...data, collection })
+  }
+
+  async function loadRecord(id, options = {}) {
+    const collection = options.collection || 'records'
+    if (options.remote && useCloudAuth && activeUid) {
+      return firebase.loadRecord(collection, id)
+    }
+    return local.loadRecord(id, collection)
+  }
+
+  // ==========================================================
+  // 2. XÁC THỰC & LIÊN KẾT GMAIL (ủy quyền qua Firebase Provider)
+  // ==========================================================
+
+  const authApi = {
+    onAuthChange: (cb) => firebase.onAuthChange(cb),
+    getCurrentAuthUser: () => firebase.getCurrentAuthUser(),
+    signInWithGoogle: () => firebase.signInWithGoogle(),
+    registerWithPassword: (args) => firebase.registerWithPassword(args),
+    signInWithPassword: (args) => firebase.signInWithPassword(args),
+    linkGoogleAccount: () => firebase.linkGoogleAccount(),
+    sendPasswordResetEmail: (email) => firebase.sendPasswordResetEmail(email),
+    signOut: () => firebase.signOut(),
+    getUserProfile: (uid) => firebase.getUserProfile(uid),
+    saveUserProfile: (profile) => firebase.saveUserProfile(profile),
+    registerDirectoryEntry: (id, meta) => firebase.registerDirectoryEntry(id, meta),
+    findAccountByIdentifier: (id) => firebase.findAccountByIdentifier(id),
+    listLinksForUser: (uid) => firebase.listLinksForUser(uid),
+    createLinkInvite: (args) => firebase.createLinkInvite(args),
+  }
+
+  // ==========================================================
+  // 2B. ADMIN QUOTAS, VÒNG ĐỜI & DỌN RÁC CÓ KIỂM SOÁT (Lớp 3)
+  // ==========================================================
+
+  const LOCAL_QUOTAS_KEY = 'adminQuotas_v1'
+  const LOCAL_PRIVATE_ROOMS_KEY = 'privateRooms_v1'
+  const LOCAL_OTP_STORE_KEY = 'passwordResetOtp_v1'
+
+  function createDefaultQuotaRecord(uid, meta = {}) {
+    const now = Date.now()
+    return {
+      uid,
+      username: String(meta.username || uid).trim().toLowerCase().slice(0, 40),
+      email: String(meta.email || meta.linkedGmail || '').trim().toLowerCase().slice(0, 120),
+      storageUsedBytes: Math.max(0, Number(meta.storageUsedBytes || 0)),
+      storageLimitBytes:
+        Number(meta.storageLimitBytes) || SECURITY_CONFIG.quotas.defaultStorageLimitBytes,
+      dailyUploadCount: Math.max(0, Number(meta.dailyUploadCount || 0)),
+      dailyUploadLimit:
+        Number(meta.dailyUploadLimit) || SECURITY_CONFIG.quotas.defaultDailyUploadLimit,
+      dailyUploadDate: meta.dailyUploadDate || getTodayKey(now),
+      trafficViews: Math.max(0, Number(meta.trafficViews || 0)),
+      allowedModes: Array.isArray(meta.allowedModes)
+        ? [...meta.allowedModes]
+        : [...SECURITY_CONFIG.manageableModes],
+      status: ['active', 'suspended', 'trash'].includes(meta.status) ? meta.status : 'active',
+      deletedAt: meta.deletedAt ?? null,
+      createdAt: meta.createdAt || now,
+      lastActiveAt: meta.lastActiveAt || now,
+      updatedAt: meta.updatedAt || now,
+    }
+  }
+
+  async function loadLocalQuotasMap() {
+    const saved = await getMeta(LOCAL_QUOTAS_KEY, null)
+    const map = saved && typeof saved === 'object' ? { ...saved } : {}
+    // Tự động đồng bộ danh sách tài khoản local/seed để Admin xem được ngay ở chế độ local fallback
+    const members = await getMembers()
+    let dirty = false
+    for (const m of members) {
+      if (!m?.id) continue
+      if (!map[m.id]) {
+        map[m.id] = createDefaultQuotaRecord(m.id, {
+          username: m.username || m.id,
+          email: m.gmail || '',
+          storageUsedBytes: 0,
+          trafficViews: m.id === 'member-a' ? 12 : 3,
+        })
+        dirty = true
+      }
+    }
+    if (dirty) await setMeta(LOCAL_QUOTAS_KEY, map)
+    return map
+  }
+
+  async function saveLocalQuotasMap(map) {
+    await setMeta(LOCAL_QUOTAS_KEY, map)
+    return map
+  }
+
+  async function getQuota(uid) {
+    const targetUid = String(uid || activeUid || '').trim()
+    if (!targetUid) return createDefaultQuotaRecord('anon')
+    if (useCloudAuth) {
+      try {
+        const remote = await firebase.getAdminQuota(targetUid)
+        if (remote) return remote
+      } catch {
+        // fallback local
+      }
+    }
+    const map = await loadLocalQuotasMap()
+    return map[targetUid] || createDefaultQuotaRecord(targetUid)
+  }
+
+  async function ensureQuota(userMeta = {}) {
+    const targetUid = String(userMeta.uid || activeUid || '').trim()
+    if (!targetUid) return createDefaultQuotaRecord('anon', userMeta)
+    if (useCloudAuth) {
+      try {
+        const remote = await firebase.ensureAdminQuota({ ...userMeta, uid: targetUid })
+        if (remote) return remote
+      } catch {
+        // fallback local
+      }
+    }
+    const map = await loadLocalQuotasMap()
+    if (!map[targetUid]) {
+      map[targetUid] = createDefaultQuotaRecord(targetUid, userMeta)
+      await saveLocalQuotasMap(map)
+    } else if (userMeta.email || userMeta.username) {
+      map[targetUid] = {
+        ...map[targetUid],
+        username: userMeta.username || map[targetUid].username,
+        email: userMeta.email || map[targetUid].email,
+        lastActiveAt: Date.now(),
+      }
+      await saveLocalQuotasMap(map)
+    }
+    return map[targetUid]
+  }
+
+  async function recordUploadUsage(uid, addedBytes) {
+    const current = await getQuota(uid)
+    const today = getTodayKey()
+    const nextDailyCount =
+      current.dailyUploadDate === today ? Number(current.dailyUploadCount || 0) + 1 : 1
+    const nextUsed = Math.max(0, Number(current.storageUsedBytes || 0)) + Math.max(0, Number(addedBytes || 0))
+
+    if (useCloudAuth) {
+      try {
+        await firebase.updateAdminQuota(
+          uid,
+          {
+            storageUsedBytes: nextUsed,
+            dailyUploadCount: nextDailyCount,
+            dailyUploadDate: today,
+          },
+          { asAdmin: false },
+        )
+        return { storageUsedBytes: nextUsed, dailyUploadCount: nextDailyCount, dailyUploadDate: today }
+      } catch {
+        // fallback local
+      }
+    }
+    const map = await loadLocalQuotasMap()
+    map[uid] = {
+      ...(map[uid] || createDefaultQuotaRecord(uid)),
+      storageUsedBytes: nextUsed,
+      dailyUploadCount: nextDailyCount,
+      dailyUploadDate: today,
+      lastActiveAt: Date.now(),
+      updatedAt: Date.now(),
+    }
+    await saveLocalQuotasMap(map)
+    return map[uid]
+  }
+
+  async function listQuotas() {
+    if (useCloudAuth) {
+      try {
+        const list = await firebase.listAdminQuotas()
+        if (Array.isArray(list)) return list
+      } catch {
+        // fallback local
+      }
+    }
+    const map = await loadLocalQuotasMap()
+    return Object.values(map)
+  }
+
+  async function updateQuota(uid, patch = {}, { asAdmin = true } = {}) {
+    const targetUid = String(uid || '').trim()
+    if (!targetUid) throw new Error('Thiếu mã tài khoản.')
+    if (useCloudAuth) {
+      try {
+        await firebase.updateAdminQuota(targetUid, patch, { asAdmin })
+      } catch {
+        // fallback local để không mất thao tác khi offline
+      }
+    }
+    const map = await loadLocalQuotasMap()
+    const existing = map[targetUid] || createDefaultQuotaRecord(targetUid)
+    const next = {
+      ...existing,
+      ...patch,
+      uid: targetUid,
+      updatedAt: Date.now(),
+    }
+    map[targetUid] = next
+    await saveLocalQuotasMap(map)
+    return next
+  }
+
+  async function suspendAccount(uid) {
+    return updateQuota(uid, { status: 'suspended', deletedAt: null }, { asAdmin: true })
+  }
+
+  async function restoreAccount(uid) {
+    return updateQuota(uid, { status: 'active', deletedAt: null }, { asAdmin: true })
+  }
+
+  async function softDeleteAccount(uid, now = Date.now()) {
+    return updateQuota(uid, { status: 'trash', deletedAt: now }, { asAdmin: true })
+  }
+
+  async function recordTrafficView(uid) {
+    const targetUid = String(uid || activeUid || '').trim()
+    if (!targetUid) return 0
+    if (useCloudAuth) {
+      try {
+        const count = await firebase.incrementTrafficViews(targetUid)
+        if (typeof count === 'number') return count
+      } catch {
+        // fallback local
+      }
+    }
+    const map = await loadLocalQuotasMap()
+    const rec = map[targetUid] || createDefaultQuotaRecord(targetUid)
+    rec.trafficViews = Number(rec.trafficViews || 0) + 1
+    rec.lastActiveAt = Date.now()
+    rec.updatedAt = Date.now()
+    map[targetUid] = rec
+    await saveLocalQuotasMap(map)
+    return rec.trafficViews
+  }
+
+  function isTrashExpired(item, now = Date.now()) {
+    if (!item || item.status !== 'trash' || !item.deletedAt) return false
+    const deletedMs =
+      typeof item.deletedAt?.toMillis === 'function'
+        ? item.deletedAt.toMillis()
+        : Number(item.deletedAt)
+    if (!Number.isFinite(deletedMs) || deletedMs <= 0) return false
+    const retentionMs = SECURITY_CONFIG.trashRetentionDays * 24 * 60 * 60 * 1000
+    return now - deletedMs >= retentionMs
+  }
+
+  async function getExpiredTrashItems(now = Date.now()) {
+    const list = await listQuotas()
+    return list.filter((item) => isTrashExpired(item, now))
+  }
+
+  async function runExpiredTrashCleanup(options = {}) {
+    const now = options.now ?? Date.now()
+    const expired = await getExpiredTrashItems(now)
+    if (!expired.length) {
+      return { ok: true, cleanedCount: 0, mode: 'noop', message: 'Chưa có mục rác nào quá hạn 30 ngày.' }
+    }
+
+    if (isCleanupWorkerConfigured()) {
+      const res = await fetch(SECURITY_CONFIG.workers.cleanupEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'cleanup_expired_trash',
+          uids: expired.map((x) => x.uid),
+          retentionDays: SECURITY_CONFIG.trashRetentionDays,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || 'Worker dọn dẹp trả về lỗi.')
+      }
+      return {
+        ok: true,
+        cleanedCount: Number(data.cleanedCount ?? expired.length),
+        mode: 'worker',
+        message: `Đã gửi lệnh dọn dẹp ${expired.length} mục quá hạn 30 ngày qua Worker.`,
+      }
+    }
+
+    if (useCloudAuth && !options.allowLocalCleanup) {
+      return {
+        ok: false,
+        cleanedCount: 0,
+        mode: 'worker_required',
+        expiredUids: expired.map((x) => x.uid),
+        message:
+          'Cloud Firestore đã khóa xóa cứng từ trình duyệt (allow delete: if false). Hãy gắn cleanupEndpoint Worker trong config/security.js để dọn vĩnh viễn.',
+      }
+    }
+
+    // Chế độ localProvider fallback: chỉ dọn mục local đã quá hạn 30 ngày trong thùng rác
+    const map = await loadLocalQuotasMap()
+    const expiredSet = new Set(expired.map((x) => x.uid))
+    let cleaned = 0
+    for (const uid of expiredSet) {
+      if (map[uid] && isTrashExpired(map[uid], now)) {
+        delete map[uid]
+        cleaned += 1
+      }
+    }
+    await saveLocalQuotasMap(map)
+    return {
+      ok: true,
+      cleanedCount: cleaned,
+      mode: 'local',
+      message: `Đã dọn sạch ${cleaned} tài khoản rác cục bộ quá hạn 30 ngày.`,
+    }
+  }
+
+  const adminApi = {
+    getQuota,
+    ensureQuota,
+    listQuotas,
+    updateQuota,
+    suspendAccount,
+    restoreAccount,
+    softDeleteAccount,
+    recordTrafficView,
+    isTrashExpired,
+    getExpiredTrashItems,
+    runExpiredTrashCleanup,
+  }
+
+  // ==========================================================
+  // 2C. PHÒNG RIÊNG TƯ MÃ HÓA ZERO-KNOWLEDGE (PBKDF2 + AES-GCM)
+  // ==========================================================
+
+  async function createEncryptedRoom({ payload, password, mediaRefs = [], albumId = '' }) {
+    if (!password || String(password).length < 6) {
+      throw new Error('Mật khẩu phòng riêng tư cần tối thiểu 6 ký tự.')
+    }
+    const id = albumId || generateSecureId('prv', 24)
+    const recoveryKey = generateRecoveryKey()
+    const mainDerived = await deriveKeyFromPassword(password)
+    const mainKeyBase64 = await exportKeyBase64(mainDerived.key)
+    const encryptedContent = await encryptTextPayload(payload, {
+      key: mainDerived.key,
+      salt: mainDerived.salt,
+    })
+    const recoveryDerived = await deriveKeyFromPassword(recoveryKey)
+    const recoveryWrappedKey = await encryptTextPayload(mainKeyBase64, {
+      key: recoveryDerived.key,
+      salt: recoveryDerived.salt,
+    })
+
+    const envelope = {
+      id,
+      ownerId: activeUid || (await getActiveMemberId()),
+      ciphertext: encryptedContent.ciphertext,
+      iv: encryptedContent.iv,
+      salt: mainDerived.salt,
+      recoveryWrappedKey,
+      mediaRefs,
+      status: 'active',
+      deletedAt: null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }
+
+    if (useCloudAuth && activeUid) {
+      try {
+        await firebase.savePrivateAlbum(id, envelope)
+      } catch {
+        // fallback local
+      }
+    }
+    const rooms = (await getMeta(LOCAL_PRIVATE_ROOMS_KEY, {})) || {}
+    rooms[id] = envelope
+    await setMeta(LOCAL_PRIVATE_ROOMS_KEY, rooms)
+
+    // Recovery Key chỉ trả về đúng 1 lần cho người tạo lưu trữ, tuyệt đối không lưu thô vào DB
+    return { id, recoveryKey, envelope: { ...envelope, hasRecoveryKey: true } }
+  }
+
+  async function loadEncryptedRoomEnvelope(albumId) {
+    if (useCloudAuth && activeUid) {
+      try {
+        const remote = await firebase.loadPrivateAlbum(albumId)
+        if (remote) return remote
+      } catch {
+        // fallback local
+      }
+    }
+    const rooms = (await getMeta(LOCAL_PRIVATE_ROOMS_KEY, {})) || {}
+    return rooms[albumId] || null
+  }
+
+  async function unlockEncryptedRoom(albumId, password) {
+    const lockScope = `room:${albumId}`
+    const lock = checkLockout(lockScope)
+    if (lock.locked) {
+      throw new Error(`Phòng đang tạm khóa do nhập sai nhiều lần. Thử lại sau ${formatRemainingMs(lock.remainingMs)}.`)
+    }
+    const envelope = await loadEncryptedRoomEnvelope(albumId)
+    if (!envelope) throw new Error('Không tìm thấy phòng riêng tư này.')
+    try {
+      const plain = await decryptTextPayload(envelope, { password })
+      clearFailedAttempts(lockScope)
+      try {
+        return JSON.parse(plain)
+      } catch {
+        return plain
+      }
+    } catch {
+      const fail = recordFailedAttempt(lockScope)
+      throw new Error(
+        fail.locked
+          ? `Nhập sai quá số lần quy định. Đã khóa tạm ${formatRemainingMs(fail.remainingMs)}.`
+          : `Mật khẩu không đúng. Còn ${fail.remainingAttempts} lần thử.`,
+      )
+    }
+  }
+
+  async function unlockWithRecoveryKey(albumId, recoveryKey) {
+    const lockScope = `room:${albumId}`
+    const lock = checkLockout(lockScope)
+    if (lock.locked) {
+      throw new Error(`Phòng đang tạm khóa. Thử lại sau ${formatRemainingMs(lock.remainingMs)}.`)
+    }
+    const envelope = await loadEncryptedRoomEnvelope(albumId)
+    if (!envelope?.recoveryWrappedKey?.ciphertext) {
+      throw new Error('Phòng này chưa có gói mã khôi phục.')
+    }
+    try {
+      const mainKeyBase64 = await decryptTextPayload(envelope.recoveryWrappedKey, {
+        password: String(recoveryKey || '').trim().toUpperCase(),
+      })
+      const plain = await decryptTextPayload(envelope, { keyBase64: mainKeyBase64 })
+      clearFailedAttempts(lockScope)
+      try {
+        return JSON.parse(plain)
+      } catch {
+        return plain
+      }
+    } catch {
+      const fail = recordFailedAttempt(lockScope)
+      throw new Error(
+        fail.locked
+          ? `Nhập sai quá số lần quy định. Đã khóa tạm ${formatRemainingMs(fail.remainingMs)}.`
+          : `Mã khôi phục không hợp lệ. Còn ${fail.remainingAttempts} lần thử.`,
+      )
+    }
+  }
+
+  const privateRoomsApi = {
+    createEncryptedRoom,
+    loadEncryptedRoomEnvelope,
+    unlockEncryptedRoom,
+    unlockWithRecoveryKey,
+  }
+
+  // ==========================================================
+  // 2D. KHÔI PHỤC MẬT KHẨU 4 BƯỚC (OTP 6 SỐ + MẬT KHẨU MẠNH 12 KÝ TỰ)
+  // ==========================================================
+
+  async function requestPasswordResetOtp(gmailInput, options = {}) {
+    const cleanEmail = String(gmailInput || '').trim().toLowerCase()
+    if (!/^[a-z0-9._%+-]+@gmail\.com$/.test(cleanEmail)) {
+      throw new Error('Vui lòng nhập đúng địa chỉ Gmail đã liên kết (@gmail.com).')
+    }
+    const guard = await enforceActionGuard('otpSend', {
+      actorKey: cleanEmail,
+      humanToken: options.humanToken,
+      now: options.now,
+    })
+    if (!guard.allowed) {
+      const err = new Error(guard.message)
+      err.code = guard.code
+      throw err
+    }
+
+    const now = options.now ?? Date.now()
+    const otp = generateOtpCode()
+    const otpHash = await sha256Hex(`${cleanEmail}:${otp}`)
+    const expiresAt = now + SECURITY_CONFIG.rateLimits.otpExpiryMs
+
+    const store = (await getMeta(LOCAL_OTP_STORE_KEY, {})) || {}
+    store[cleanEmail] = {
+      otpHash,
+      expiresAt,
+      attempts: 0,
+      verified: false,
+      createdAt: now,
+    }
+    await setMeta(LOCAL_OTP_STORE_KEY, store)
+
+    if (isMailWorkerConfigured()) {
+      const res = await fetch(SECURITY_CONFIG.workers.mailEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'send_otp',
+          email: cleanEmail,
+          otp,
+          expiresInMinutes: Math.round(SECURITY_CONFIG.rateLimits.otpExpiryMs / 60000),
+        }),
+      })
+      if (!res.ok) throw new Error('Không gửi được email OTP qua máy chủ thư.')
+      return { ok: true, email: cleanEmail, expiresAt, simulated: false }
+    }
+
+    // Chưa gắn Mail Worker -> chạy chế độ mô phỏng an toàn để kiểm thử đầy đủ 4 bước
+    return {
+      ok: true,
+      email: cleanEmail,
+      expiresAt,
+      simulated: true,
+      debugOtp: otp,
+    }
+  }
+
+  async function verifyPasswordResetOtp(gmailInput, otpInput, options = {}) {
+    const cleanEmail = String(gmailInput || '').trim().toLowerCase()
+    const cleanOtp = String(otpInput || '').replace(/\D/g, '').slice(0, 6)
+    const now = options.now ?? Date.now()
+
+    const guard = await enforceActionGuard('otpVerify', {
+      actorKey: cleanEmail,
+      checkCooldown: true,
+      requireHuman: false,
+      now,
+    })
+    if (!guard.allowed) {
+      throw new Error(guard.message)
+    }
+
+    const store = (await getMeta(LOCAL_OTP_STORE_KEY, {})) || {}
+    const record = store[cleanEmail]
+    if (!record) {
+      throw new Error('Chưa có yêu cầu mã OTP nào cho Gmail này. Vui lòng gửi mã trước.')
+    }
+    if (record.expiresAt < now) {
+      delete store[cleanEmail]
+      await setMeta(LOCAL_OTP_STORE_KEY, store)
+      throw new Error('Mã OTP đã hết hạn (quá 5 phút). Vui lòng bấm gửi lại mã mới.')
+    }
+
+    const expectedHash = await sha256Hex(`${cleanEmail}:${cleanOtp}`)
+    if (cleanOtp.length !== 6 || expectedHash !== record.otpHash) {
+      record.attempts = (record.attempts || 0) + 1
+      store[cleanEmail] = record
+      await setMeta(LOCAL_OTP_STORE_KEY, store)
+      const fail = recordFailedAttempt(`otpVerify:${cleanEmail}`, now)
+      throw new Error(
+        fail.locked
+          ? `Nhập sai OTP quá 5 lần. Đã khóa tạm ${formatRemainingMs(fail.remainingMs)}.`
+          : `Mã OTP chưa đúng. Còn ${fail.remainingAttempts} lần thử.`,
+      )
+    }
+
+    clearFailedAttempts(`otpVerify:${cleanEmail}`)
+    record.verified = true
+    record.verifiedAt = now
+    store[cleanEmail] = record
+    await setMeta(LOCAL_OTP_STORE_KEY, store)
+    return { ok: true, email: cleanEmail, verified: true }
+  }
+
+  async function completePasswordReset(gmailInput, options = {}) {
+    const cleanEmail = String(gmailInput || '').trim().toLowerCase()
+    const store = (await getMeta(LOCAL_OTP_STORE_KEY, {})) || {}
+    const record = store[cleanEmail]
+    if (!record?.verified) {
+      throw new Error('Vui lòng xác minh mã OTP trước khi cấp mật khẩu mới.')
+    }
+
+    const newPassword = generateStrongPassword(12)
+    // Chỉ lưu bản băm PBKDF2-SHA256 có muối — tuyệt đối không lưu mật khẩu thô vào DB
+    const passwordHash = await hashPasswordPbkdf2(newPassword)
+
+    // Cập nhật bản băm tài khoản cục bộ nếu có tài khoản khớp Gmail (khớp khóa skn_local_accounts_v1 của auth.js)
+    const savedList = await getMeta('skn_local_accounts_v1', [])
+    const localAccounts = Array.isArray(savedList) ? savedList : []
+    let updatedLocal = false
+    const nextAccounts = localAccounts.map((acc) => {
+      if (String(acc?.linkedGmail || acc?.email || '').trim().toLowerCase() === cleanEmail) {
+        updatedLocal = true
+        return {
+          ...acc,
+          passwordHash: passwordHash.hash,
+          passwordSalt: passwordHash.salt,
+          passwordIterations: passwordHash.iterations,
+          passwordAlgo: 'pbkdf2-v2',
+          passwordUpdatedAt: Date.now(),
+        }
+      }
+      return acc
+    })
+    if (updatedLocal) {
+      await setMeta('skn_local_accounts_v1', nextAccounts)
+    }
+
+    // Xóa bản ghi OTP đã dùng
+    delete store[cleanEmail]
+    await setMeta(LOCAL_OTP_STORE_KEY, store)
+
+    if (isMailWorkerConfigured()) {
+      await fetch(SECURITY_CONFIG.workers.mailEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'send_new_password',
+          email: cleanEmail,
+          newPassword,
+        }),
+      })
+      return { ok: true, email: cleanEmail, simulated: false, updatedLocal }
+    }
+
+    // Chưa gắn Mail Worker -> trả mật khẩu mô phỏng chỉ trong phiên kiểm thử local
+    return {
+      ok: true,
+      email: cleanEmail,
+      simulated: true,
+      updatedLocal,
+      debugPassword: newPassword,
+    }
+  }
+
+  const recoveryApi = {
+    requestPasswordResetOtp,
+    verifyPasswordResetOtp,
+    completePasswordReset,
+  }
+
+  // ==========================================================
+  // 3. API MIỀN SỔ KỶ NIỆM (Giữ nguyên 100% hành vi hiện tại)
+  // ==========================================================
+
+  const SCHEMA_VERSION = 3
+
+  function getSharedScopes() {
+    return seedData.sharedScopes || ['couple', 'family', 'friends', 'pets']
+  }
+
+  async function ensureSchemaV3() {
+    const version = Number(await getMeta('schemaVersion', 0))
+    if (version >= SCHEMA_VERSION) return
+
+    const savedMembers = await getMeta('members', null)
+    if (Array.isArray(savedMembers) && savedMembers.length) {
+      const hasD = savedMembers.some((m) => m.id === 'member-d')
+      if (!hasD) {
+        const seedD = (seedData.members || []).find((m) => m.id === 'member-d')
+        if (seedD) {
+          savedMembers.push(structuredClone(seedD))
+          await setMeta('members', savedMembers)
+        }
+      }
+    }
+
+    const savedLinks = await getMeta('links', null)
+    const scopes = getSharedScopes()
+    const hasUnscoped =
+      Array.isArray(savedLinks) && savedLinks.some((l) => !l || !scopes.includes(l.scope))
+    if (hasUnscoped || !Array.isArray(savedLinks)) {
+      await setMeta('links', structuredClone(seedData.links || []))
+    }
+
+    const savedAlbums = await idbGetAll(STORES.albums)
+    for (const album of savedAlbums) {
+      if (album && album.category === 'solo') {
+        if (album.shareMode !== 'private' || album.allowPhotoReuse !== false) {
+          await idbPut(STORES.albums, {
+            ...album,
+            shareMode: 'private',
+            allowedMembers: [],
+            allowPhotoReuse: false,
+          })
+        }
+      }
+    }
+
+    await setMeta('schemaVersion', SCHEMA_VERSION)
+  }
+
+  async function getMembers() {
+    await ensureSchemaV3()
+    const saved = await getMeta('members', null)
+    return Array.isArray(saved) && saved.length ? saved : structuredClone(seedData.members || [])
+  }
+
+  async function saveMembers(members) {
+    return setMeta('members', members)
+  }
+
+  async function addMember({ name, role = 'Gia đình', code, gmail = '', username = '', id = '' }) {
+    const list = await getMembers()
+    const cleanName = String(name || '').trim().slice(0, 40)
+    if (!cleanName) throw new Error('Vui lòng nhập tên thành viên.')
+    const fallbackCode = cleanName.charAt(0).toUpperCase()
+    const memberCode = String(code || fallbackCode).trim().toUpperCase().slice(0, 2) || fallbackCode
+    const palette = ['#ff5b36', '#1039a5', '#114b3c', '#7d112a', '#8c5a00', '#3d348b']
+    const member = {
+      id: id || generateSecureId('member', 22),
+      code: memberCode,
+      name: cleanName,
+      role: String(role || 'Gia đình').trim().slice(0, 32),
+      accent: palette[list.length % palette.length],
+      gmail: String(gmail || '').trim().toLowerCase(),
+      username: String(username || '').trim().toLowerCase(),
+    }
+    list.push(member)
+    await saveMembers(list)
+    return { member, members: list }
+  }
+
+  async function getActiveMemberId() {
+    const fallbackId = seedData.members?.[0]?.id || 'member-a'
+    const id = await getMeta('activeMemberId', fallbackId)
+    const list = await getMembers()
+    return list.some((m) => m.id === id) ? id : list[0]?.id || fallbackId
+  }
+
+  async function setActiveMemberId(id) {
+    return setMeta('activeMemberId', id)
+  }
+
+  async function getLinks() {
+    await ensureSchemaV3()
+    const scopes = getSharedScopes()
+    const saved = await getMeta('links', null)
+    if (!Array.isArray(saved)) return structuredClone(seedData.links || [])
+    return saved.filter((l) => l && scopes.includes(l.scope))
+  }
+
+  async function saveLinks(links) {
+    return setMeta('links', links)
+  }
+
+  function normalizeScope(scope) {
+    return getSharedScopes().includes(scope) ? scope : null
+  }
+
+  function linkKey(scope, id1, id2) {
+    return `${scope}-${[id1, id2].sort().join('__')}`
+  }
+
+  function areLinked(links, scope, id1, id2) {
+    const cleanScope = normalizeScope(scope)
+    if (!cleanScope) return false
+    if (id1 === id2) return true
+    return links.some(
+      (l) =>
+        l.scope === cleanScope &&
+        l.status === 'accepted' &&
+        ((l.a === id1 && l.b === id2) || (l.a === id2 && l.b === id1)),
+    )
+  }
+
+  function getLinkBetween(links, scope, id1, id2) {
+    const cleanScope = normalizeScope(scope)
+    if (!cleanScope) return null
+    return (
+      links.find(
+        (l) =>
+          l.scope === cleanScope &&
+          ((l.a === id1 && l.b === id2) || (l.a === id2 && l.b === id1)),
+      ) || null
+    )
+  }
+
+  async function requestLink(scope, fromId, toId) {
+    const cleanScope = normalizeScope(scope)
+    if (!cleanScope) throw new Error('Không thể liên kết trong ngăn Bản thân.')
+    const links = await getLinks()
+    const existing = getLinkBetween(links, cleanScope, fromId, toId)
+    if (existing) {
+      if (existing.status === 'pending' && existing.requestedBy !== fromId) {
+        existing.status = 'accepted'
+        await saveLinks(links)
+      }
+      return links
+    }
+    const [a, b] = [fromId, toId].sort()
+    links.push({
+      id: 'link-' + linkKey(cleanScope, a, b),
+      scope: cleanScope,
+      a,
+      b,
+      status: 'pending',
+      requestedBy: fromId,
+    })
+    await saveLinks(links)
+    return links
+  }
+
+  async function acceptLink(linkId) {
+    const links = await getLinks()
+    const target = links.find((l) => l.id === linkId)
+    if (target) target.status = 'accepted'
+    await saveLinks(links)
+    return links
+  }
+
+  async function removeLink(linkId) {
+    const links = (await getLinks()).filter((l) => l.id !== linkId)
+    await saveLinks(links)
+    return links
+  }
+
+  async function getHiddenMap() {
+    const saved = await getMeta('hiddenByMember', null)
+    return saved && typeof saved === 'object' ? saved : {}
+  }
+
+  async function setAlbumHiddenForMember(memberId, albumId, hidden) {
+    const map = await getHiddenMap()
+    const set = new Set(Array.isArray(map[memberId]) ? map[memberId] : [])
+    if (hidden) set.add(albumId)
+    else set.delete(albumId)
+    map[memberId] = [...set]
+    await setMeta('hiddenByMember', map)
+    return map
+  }
+
+  function canMemberAccessAlbum(album, viewerId, links) {
+    if (!album) return false
+    const ownerId = album.ownerId || seedData.members?.[0]?.id || 'member-a'
+    if (ownerId === viewerId) return true
+    if (album.category === 'solo') return false
+    const mode = album.shareMode || 'linked'
+    if (mode === 'private') return false
+    if (!getSharedScopes().includes(album.category)) return false
+    if (!areLinked(links, album.category, ownerId, viewerId)) return false
+    if (mode === 'linked') return true
+    if (mode === 'selected') {
+      const allowed = Array.isArray(album.allowedMembers) ? album.allowedMembers : []
+      return allowed.includes(viewerId)
+    }
+    return false
+  }
+
+  function isAlbumHiddenForMember(albumId, viewerId, hiddenMap) {
+    const list = hiddenMap?.[viewerId]
+    return Array.isArray(list) && list.includes(albumId)
+  }
+
+  async function getDeletedSeedIds() {
+    const rec = await getMeta('deletedSeeds', [])
+    return Array.isArray(rec) ? rec : []
+  }
+
+  async function getAllAlbums() {
+    await ensureSchemaV3()
+    const saved = await idbGetAll(STORES.albums)
+    const deleted = new Set(await getDeletedSeedIds())
+    const savedMap = new Map(saved.map((item) => [item.id, item]))
+    const seeds = seedData.albums || []
+    const defaultOwner = seedData.members?.[0]?.id || 'member-a'
+
+    const mergedSeeds = seeds
+      .filter((s) => !deleted.has(s.id))
+      .map((s) => {
+        const override = savedMap.get(s.id)
+        if (!override) return structuredClone(s)
+        savedMap.delete(s.id)
+        const category = override.category || s.category
+        const isSolo = category === 'solo'
+        return {
+          ...structuredClone(s),
+          ...override,
+          category,
+          ownerId: override.ownerId || s.ownerId,
+          shareMode: isSolo ? 'private' : override.shareMode || s.shareMode || 'linked',
+          allowedMembers: isSolo
+            ? []
+            : Array.isArray(override.allowedMembers)
+              ? override.allowedMembers
+              : s.allowedMembers || [],
+          allowPhotoReuse: isSolo
+            ? false
+            : typeof override.allowPhotoReuse === 'boolean'
+              ? override.allowPhotoReuse
+              : s.allowPhotoReuse !== false,
+          isSeed: true,
+        }
+      })
+
+    const customAlbums = [...savedMap.values()]
+      .map((a) => {
+        const isSolo = a.category === 'solo'
+        return {
+          ...a,
+          ownerId: a.ownerId || defaultOwner,
+          shareMode: isSolo ? 'private' : a.shareMode || 'linked',
+          allowedMembers: isSolo ? [] : Array.isArray(a.allowedMembers) ? a.allowedMembers : [],
+          allowPhotoReuse: isSolo ? false : a.allowPhotoReuse !== false,
+        }
+      })
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+
+    return [...customAlbums, ...mergedSeeds]
+  }
+
+  async function saveAlbum(album) {
+    const isSolo = album.category === 'solo'
+    const defaultOwner = seedData.members?.[0]?.id || 'member-a'
+    const clean = {
+      ...album,
+      ownerId: album.ownerId || defaultOwner,
+      shareMode: isSolo ? 'private' : album.shareMode || 'linked',
+      allowedMembers: isSolo ? [] : Array.isArray(album.allowedMembers) ? album.allowedMembers : [],
+      allowPhotoReuse: isSolo ? false : album.allowPhotoReuse !== false,
+      updatedAt: Date.now(),
+      createdAt: album.createdAt || Date.now(),
+    }
+    await idbPut(STORES.albums, clean)
+    return clean
+  }
+
+  async function deleteAlbum(id) {
+    const isSeed = (seedData.albums || []).some((s) => s.id === id)
+    await idbDelete(STORES.albums, id)
+    if (isSeed) {
+      const deleted = await getDeletedSeedIds()
+      if (!deleted.includes(id)) {
+        deleted.push(id)
+        await setMeta('deletedSeeds', deleted)
+      }
+    }
+    return true
+  }
+
+  async function restoreSeedAlbums() {
+    await setMeta('deletedSeeds', [])
+  }
+
+  async function addPhotosToAlbum(albumId, newPhotos) {
+    const all = await getAllAlbums()
+    const target = all.find((a) => a.id === albumId)
+    if (!target) throw new Error('Không tìm thấy album.')
+    const gallery = Array.isArray(target.gallery) ? [...target.gallery] : []
+    gallery.push(...newPhotos)
+    const updated = { ...target, gallery }
+    if (!updated.cover && newPhotos[0]?.src) updated.cover = newPhotos[0].src
+    return saveAlbum(updated)
+  }
+
+  async function removePhotoFromAlbum(albumId, photoIndex) {
+    const all = await getAllAlbums()
+    const target = all.find((a) => a.id === albumId)
+    if (!target) throw new Error('Không tìm thấy album.')
+    const gallery = Array.isArray(target.gallery) ? [...target.gallery] : []
+    if (gallery.length <= 1) {
+      throw new Error('Mỗi album cần giữ ít nhất 1 bức ảnh.')
+    }
+    const [removed] = gallery.splice(photoIndex, 1)
+    let cover = target.cover
+    if (removed && cover === removed.src) cover = gallery[0].src
+    return saveAlbum({ ...target, gallery, cover })
+  }
+
+  async function getGuestbook() {
+    const saved = await idbGetAll(STORES.guestbook)
+    const all = saved.length ? saved : (seedData.guestbook || []).map((item) => ({ ...item }))
+    return all.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+  }
+
+  async function ensureGuestbookSeeded() {
+    const saved = await idbGetAll(STORES.guestbook)
+    if (!saved.length) {
+      for (const note of seedData.guestbook || []) {
+        await idbPut(STORES.guestbook, note)
+      }
+    }
+  }
+
+  async function addNote(note) {
+    await ensureGuestbookSeeded()
+    const entry = {
+      id: generateSecureId('note', 22),
+      sender: String(note.sender || 'Ẩn danh').trim().slice(0, 70),
+      relation: String(note.relation || 'Gia đình').trim().slice(0, 50),
+      message: String(note.message || '').trim().slice(0, 850),
+      stamp: Number(note.stamp || 0),
+      dateLabel: formatVietnameseDate(new Date()),
+      createdAt: Date.now(),
+    }
+    await idbPut(STORES.guestbook, entry)
+    return entry
+  }
+
+  async function deleteNote(id) {
+    await ensureGuestbookSeeded()
+    return idbDelete(STORES.guestbook, id)
+  }
+
+  async function getThemesMap() {
+    const saved = await getMeta('themesByMember', null)
+    return saved && typeof saved === 'object' ? saved : {}
+  }
+
+  async function setMemberTheme(memberId, themeId) {
+    const map = await getThemesMap()
+    map[memberId] = String(themeId || 'poster')
+    await setMeta('themesByMember', map)
+    return map
+  }
+
+  async function getMemberPrefsMap() {
+    const saved = await getMeta('memberPrefs', null)
+    return saved && typeof saved === 'object' ? saved : {}
+  }
+
+  async function setMemberPrefs(memberId, patch) {
+    const map = await getMemberPrefsMap()
+    const current = map[memberId] && typeof map[memberId] === 'object' ? map[memberId] : {}
+    map[memberId] = { ...current, ...patch }
+    await setMeta('memberPrefs', map)
+    return map
+  }
+
+  async function getMemberAudio(memberId) {
+    return getMeta('audio_' + memberId, null)
+  }
+
+  async function setMemberAudio(memberId, audioRec) {
+    await setMeta('audio_' + memberId, audioRec)
+    return audioRec
+  }
+
+  async function clearMemberAudio(memberId) {
+    return idbDelete(STORES.meta, 'audio_' + memberId)
+  }
+
+  async function getMemberBg(memberId) {
+    return getMeta('bg_' + memberId, null)
+  }
+
+  async function setMemberBg(memberId, dataUrl) {
+    await setMeta('bg_' + memberId, dataUrl)
+    return dataUrl
+  }
+
+  async function clearMemberBg(memberId) {
+    return idbDelete(STORES.meta, 'bg_' + memberId)
+  }
+
+  async function exportBackup() {
+    const albums = await idbGetAll(STORES.albums)
+    const guestbook = await idbGetAll(STORES.guestbook)
+    const deletedSeeds = await getDeletedSeedIds()
+    const members = await getMembers()
+    const links = await getLinks()
+    const hiddenByMember = await getHiddenMap()
+    const themesByMember = await getThemesMap()
+    const memberPrefs = await getMemberPrefsMap()
+    return JSON.stringify(
+      {
+        version: 4,
+        exportedAt: new Date().toISOString(),
+        albums,
+        guestbook,
+        deletedSeeds,
+        members,
+        links,
+        hiddenByMember,
+        themesByMember,
+        memberPrefs,
+      },
+      null,
+      2,
+    )
+  }
+
+  async function importBackup(jsonText) {
+    const data = JSON.parse(jsonText)
+    if (!data || typeof data !== 'object') {
+      throw new Error('Tệp sao lưu không hợp lệ.')
+    }
+    if (Array.isArray(data.albums)) {
+      for (const album of data.albums) {
+        if (album?.id && album?.title) {
+          const isSolo = album.category === 'solo'
+          await idbPut(STORES.albums, {
+            ...album,
+            shareMode: isSolo ? 'private' : album.shareMode || 'linked',
+            allowedMembers: isSolo
+              ? []
+              : Array.isArray(album.allowedMembers)
+                ? album.allowedMembers
+                : [],
+            allowPhotoReuse: isSolo ? false : album.allowPhotoReuse !== false,
+          })
+        }
+      }
+    }
+    if (Array.isArray(data.guestbook)) {
+      for (const note of data.guestbook) {
+        if (note?.id && note?.message) await idbPut(STORES.guestbook, note)
+      }
+    }
+    if (Array.isArray(data.deletedSeeds)) await setMeta('deletedSeeds', data.deletedSeeds)
+    if (Array.isArray(data.members) && data.members.length) await saveMembers(data.members)
+    if (Array.isArray(data.links)) {
+      const scopes = getSharedScopes()
+      const validLinks = data.links.filter((l) => l && scopes.includes(l.scope))
+      await saveLinks(validLinks)
+    }
+    if (data.hiddenByMember && typeof data.hiddenByMember === 'object') {
+      await setMeta('hiddenByMember', data.hiddenByMember)
+    }
+    if (data.themesByMember && typeof data.themesByMember === 'object') {
+      await setMeta('themesByMember', data.themesByMember)
+    }
+    if (data.memberPrefs && typeof data.memberPrefs === 'object') {
+      await setMeta('memberPrefs', data.memberPrefs)
+    }
+    await setMeta('schemaVersion', SCHEMA_VERSION)
+    return true
+  }
+
+  function compressImage(file, maxWidth = 1440, quality = 0.84) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type.startsWith('image/')) {
+        reject(new Error('Vui lòng chọn tệp hình ảnh hợp lệ.'))
+        return
+      }
+      const reader = new FileReader()
+      reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh.'))
+      reader.onload = () => {
+        const image = new Image()
+        image.onerror = () => reject(new Error('Ảnh bị lỗi hoặc không được hỗ trợ.'))
+        image.onload = () => {
+          const scale = image.width > maxWidth ? maxWidth / image.width : 1
+          const width = Math.max(1, Math.round(image.width * scale))
+          const height = Math.max(1, Math.round(image.height * scale))
+          const canvas = document.createElement('canvas')
+          canvas.width = width
+          canvas.height = height
+          const ctx = canvas.getContext('2d')
+          ctx.drawImage(image, 0, 0, width, height)
+          const dataUrl = canvas.toDataURL('image/jpeg', quality)
+          resolve({ src: dataUrl, width, height })
+        }
+        image.src = reader.result
+      }
+      reader.readAsDataURL(file)
+    })
+  }
+
+  function slugify(text) {
+    return (
+      String(text || 'ky-niem')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48) || 'ky-niem'
+    )
+  }
+
+  function formatVietnameseDate(input) {
+    const d = input instanceof Date ? input : new Date(input)
+    if (Number.isNaN(d.getTime())) return String(input || '')
+    const dd = String(d.getDate()).padStart(2, '0')
+    const mm = String(d.getMonth() + 1).padStart(2, '0')
+    const yyyy = d.getFullYear()
+    return `${dd}/${mm}/${yyyy}`
+  }
+
+  return {
+    // Multi-provider adapter API
+    uploadMedia,
+    getMediaUrl,
+    saveRecord,
+    loadRecord,
+    setCloudSession,
+    configureSeeds,
+    auth: authApi,
+    admin: adminApi,
+    privateRooms: privateRoomsApi,
+    recovery: recoveryApi,
+    getMeta,
+    setMeta,
+    // Existing domain API (100% UI compatibility)
+    getMembers,
+    saveMembers,
+    addMember,
+    getActiveMemberId,
+    setActiveMemberId,
+    getLinks,
+    saveLinks,
+    areLinked,
+    getLinkBetween,
+    requestLink,
+    acceptLink,
+    removeLink,
+    getHiddenMap,
+    setAlbumHiddenForMember,
+    getThemesMap,
+    setMemberTheme,
+    getMemberPrefsMap,
+    setMemberPrefs,
+    getMemberAudio,
+    setMemberAudio,
+    clearMemberAudio,
+    getMemberBg,
+    setMemberBg,
+    clearMemberBg,
+    canMemberAccessAlbum,
+    isAlbumHiddenForMember,
+    getAllAlbums,
+    saveAlbum,
+    deleteAlbum,
+    restoreSeedAlbums,
+    addPhotosToAlbum,
+    removePhotoFromAlbum,
+    getGuestbook,
+    addNote,
+    deleteNote,
+    exportBackup,
+    importBackup,
+    compressImage,
+    slugify,
+    formatVietnameseDate,
+  }
+}
+
+export const defaultStorage = createStorageAdapter()
+export const { uploadMedia, getMediaUrl, saveRecord, loadRecord } = defaultStorage

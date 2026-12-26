@@ -1,0 +1,385 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'huynh.van.chuong.hvc@gmail.com')
+      );
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'username', 'displayName', 'code', 'gmailVerified', 'authProvider', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'code', 'role', 'accent', 'linkedGmail', 'gmailVerified', 'authProvider', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 40
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 3
+        && isValidOptionalString(data, 'role', 40)
+        && (!('accent' in data) || (data.accent is string && data.accent.size() <= 16 && data.accent.matches('^#[0-9a-fA-F]{6}$')))
+        && isValidOptionalString(data, 'linkedGmail', 120)
+        && data.gmailVerified is bool
+        && data.authProvider in ['google', 'password', 'local']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectoryEntry(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'code', 'kind', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'code', 'kind', 'accent', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 3
+        && data.kind in ['gmail', 'username']
+        && isValidOptionalString(data, 'accent', 16)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAlbum(data, albumId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'gallery', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'date', 'year', 'location', 'people', 'surface', 'color', 'lead', 'story', 'quote', 'coverMedia', 'gallery', 'status', 'deletedAt', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == albumId
+        && data.ownerId is string && isValidId(data.ownerId)
+        && isValidOptionalString(data, 'ownerDisplay', 80)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.category in ['solo', 'couple', 'family', 'friends', 'pets']
+        && data.shareMode in ['private', 'linked', 'selected']
+        && (data.category != 'solo' || (data.shareMode == 'private' && data.allowedUids.size() == 0 && data.allowPhotoReuse == false))
+        && isValidStringList(data.allowedUids, 50)
+        && data.allowPhotoReuse is bool
+        && isValidOptionalString(data, 'date', 32)
+        && (!('year' in data) || data.year is number)
+        && isValidOptionalString(data, 'location', 120)
+        && isValidOptionalString(data, 'people', 120)
+        && isValidOptionalString(data, 'surface', 16)
+        && isValidOptionalString(data, 'color', 16)
+        && isValidOptionalString(data, 'lead', 240)
+        && isValidOptionalString(data, 'story', 4000)
+        && isValidOptionalString(data, 'quote', 300)
+        && (!('coverMedia' in data) || data.coverMedia is map)
+        && data.gallery is list && data.gallery.size() <= 60 && (data.gallery.size() == 0 || data.gallery[0] is map)
+        && (!('status' in data) || data.status in ['active', 'trash'])
+        && (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateAlbum(data, albumId) {
+      return data.keys().hasAll(['id', 'ownerId', 'ciphertext', 'iv', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'ciphertext', 'iv', 'salt', 'recoveryWrappedKey', 'mediaRefs', 'status', 'deletedAt', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == albumId
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.ciphertext is string && data.ciphertext.size() >= 12 && data.ciphertext.size() <= 200000
+        && data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 64
+        && isValidOptionalString(data, 'salt', 64)
+        && (!('recoveryWrappedKey' in data) || data.recoveryWrappedKey is map)
+        && (!('mediaRefs' in data) || (data.mediaRefs is list && data.mediaRefs.size() <= 100 && (data.mediaRefs.size() == 0 || data.mediaRefs[0] is map)))
+        && data.status in ['active', 'trash']
+        && (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminQuota(data, userId) {
+      return data.keys().hasAll(['uid', 'storageUsedBytes', 'storageLimitBytes', 'dailyUploadCount', 'allowedModes', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'email', 'storageUsedBytes', 'storageLimitBytes', 'dailyUploadCount', 'dailyUploadLimit', 'dailyUploadDate', 'trafficViews', 'allowedModes', 'status', 'deletedAt', 'lastActiveAt', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId
+        && isValidOptionalString(data, 'username', 40)
+        && isValidOptionalString(data, 'email', 120)
+        && data.storageUsedBytes is number && data.storageUsedBytes >= 0
+        && data.storageLimitBytes is number && data.storageLimitBytes >= 0
+        && data.dailyUploadCount is number && data.dailyUploadCount >= 0
+        && (!('dailyUploadLimit' in data) || (data.dailyUploadLimit is number && data.dailyUploadLimit >= 0))
+        && isValidOptionalString(data, 'dailyUploadDate', 16)
+        && (!('trafficViews' in data) || (data.trafficViews is number && data.trafficViews >= 0))
+        && isValidStringList(data.allowedModes, 30)
+        && data.status in ['active', 'suspended', 'trash']
+        && (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number)
+        && (!('lastActiveAt' in data) || data.lastActiveAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLink(data) {
+      return data.keys().hasAll(['scope', 'participants', 'requestedBy', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['scope', 'participants', 'requestedBy', 'status', 'aName', 'bName', 'createdAt', 'updatedAt'])
+        && data.scope in ['couple', 'family', 'friends', 'pets']
+        && data.participants is list && data.participants.size() == 2 && data.participants[0] is string && data.participants[1] is string
+        && data.requestedBy is string && isValidId(data.requestedBy)
+        && data.status in ['pending', 'accepted']
+        && isValidOptionalString(data, 'aName', 60)
+        && isValidOptionalString(data, 'bName', 60)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaKey(data) {
+      return data.keys().hasAll(['ownerId', 'provider', 'path', 'keyBase64', 'iv', 'mimeType', 'allowedUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'provider', 'path', 'keyBase64', 'iv', 'mimeType', 'allowedUids', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.provider in ['cloudinary', 'r2', 'local']
+        && data.path is string && data.path.size() >= 1 && data.path.size() <= 512
+        && data.keyBase64 is string && data.keyBase64.size() >= 16 && data.keyBase64.size() <= 128
+        && data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 64
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80
+        && isValidStringList(data.allowedUids, 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuestbookNote(data) {
+      return data.keys().hasAll(['ownerId', 'sender', 'relation', 'message', 'stamp', 'dateLabel', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'sender', 'relation', 'message', 'stamp', 'dateLabel', 'createdAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.sender is string && data.sender.size() >= 1 && data.sender.size() <= 70
+        && data.relation is string && data.relation.size() <= 50
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 850
+        && data.stamp is number
+        && data.dateLabel is string && data.dateLabel.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMemberPrefs(data, userId) {
+      return data.keys().hasAll(['ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'themeId', 'prefs', 'hiddenAlbumIds', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && isValidOptionalString(data, 'themeId', 32)
+        && (!('prefs' in data) || data.prefs is map)
+        && (!('hiddenAlbumIds' in data) || isValidStringList(data.hiddenAlbumIds, 200))
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. User Profiles (PII isolated to owner only; NO hard delete)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().gmailVerified == false || request.auth.token.email_verified == true);
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().gmailVerified == false || request.auth.token.email_verified == true)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'code', 'role', 'accent', 'linkedGmail', 'gmailVerified', 'authProvider', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. User Directory (exact lookup only, no list scraping, no hard delete)
+    match /userDirectory/{lookupId} {
+      allow get: if isValidId(lookupId) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(lookupId) && isSignedIn()
+        && isValidDirectoryEntry(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(lookupId) && isSignedIn()
+        && existing().uid == request.auth.uid
+        && isValidDirectoryEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'code', 'accent', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 3. Memory Albums (soft delete only; NO hard delete)
+    match /albums/{albumId} {
+      allow get: if isValidId(albumId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        (existing().category != 'solo' && existing().shareMode != 'private' && request.auth.uid in existing().allowedUids)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        request.auth.uid in resource.data.allowedUids
+      );
+      allow create: if isValidId(albumId) && isSignedIn()
+        && isValidAlbum(incoming(), albumId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().shareMode == 'private' || isVerified());
+      allow update: if isValidId(albumId) && isSignedIn()
+        && existing().ownerId == request.auth.uid
+        && isValidAlbum(incoming(), albumId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().shareMode == 'private' || isVerified())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids',
+          'allowPhotoReuse', 'date', 'year', 'location', 'people',
+          'surface', 'color', 'lead', 'story', 'quote', 'coverMedia',
+          'gallery', 'status', 'deletedAt', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 4. Private Encrypted Albums (Zero-Knowledge: NO list, owner-only get/create/update, NO hard delete)
+    match /private_albums/{albumId} {
+      allow get: if isValidId(albumId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if false;
+      allow create: if isValidId(albumId) && isSignedIn()
+        && isValidPrivateAlbum(incoming(), albumId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(albumId) && isSignedIn()
+        && existing().ownerId == request.auth.uid
+        && isValidPrivateAlbum(incoming(), albumId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ciphertext', 'iv', 'salt', 'recoveryWrappedKey', 'mediaRefs', 'status', 'deletedAt', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 5. Admin Quotas & Operational Metadata (Admin manages limits/modes/soft-delete; owner reads self only; NO hard delete)
+    match /admin_quotas/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isOwner(uid)
+        && isValidAdminQuota(incoming(), uid)
+        && incoming().storageLimitBytes <= 52428800
+        && (!('dailyUploadLimit' in incoming()) || incoming().dailyUploadLimit <= 20)
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isValidAdminQuota(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['storageLimitBytes', 'dailyUploadLimit', 'allowedModes', 'status', 'deletedAt', 'updatedAt'])) ||
+          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['storageUsedBytes', 'dailyUploadCount', 'dailyUploadDate', 'trafficViews', 'lastActiveAt', 'username', 'email', 'updatedAt'])
+            && incoming().storageUsedBytes >= existing().storageUsedBytes
+            && incoming().storageUsedBytes <= existing().storageLimitBytes)
+        );
+      allow delete: if false;
+    }
+
+    // 6. Scoped Two-Way Links (NO hard delete)
+    match /links/{linkId} {
+      allow get: if isValidId(linkId) && isSignedIn() && request.auth.uid in existing().participants;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+      allow create: if isValidId(linkId) && isVerified()
+        && isValidLink(incoming())
+        && incoming().requestedBy == request.auth.uid
+        && request.auth.uid in incoming().participants
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(linkId) && isVerified()
+        && request.auth.uid in existing().participants
+        && isValidLink(incoming())
+        && incoming().scope == existing().scope
+        && incoming().participants == existing().participants
+        && incoming().requestedBy == existing().requestedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'pending'
+        && incoming().status == 'accepted'
+        && existing().requestedBy != request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 7. Private Encrypted Media Keys (AES-GCM; NO hard delete)
+    match /mediaKeys/{mediaKeyId} {
+      allow get: if isValidId(mediaKeyId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        request.auth.uid in existing().allowedUids
+      );
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(mediaKeyId) && isSignedIn()
+        && isValidMediaKey(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(mediaKeyId) && isSignedIn()
+        && existing().ownerId == request.auth.uid
+        && isValidMediaKey(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().provider == existing().provider
+        && incoming().path == existing().path
+        && incoming().keyBase64 == existing().keyBase64
+        && incoming().iv == existing().iv
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['allowedUids', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 8. Guestbook Notes (owner-scoped; NO hard delete)
+    match /guestbook/{noteId} {
+      allow get: if isValidId(noteId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(noteId) && isSignedIn()
+        && isValidGuestbookNote(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 9. Member Preferences (NO hard delete)
+    match /memberPrefs/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidMemberPrefs(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidMemberPrefs(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['themeId', 'prefs', 'hiddenAlbumIds', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,652 @@
+// Trang Quản Trị Hệ Thống (Admin Dashboard — Zero-Knowledge):
+// - Chỉ hiển thị siêu dữ liệu vận hành từ nhánh admin_quotas (không đọc được nội dung riêng tư đã mã hóa hay mật khẩu khách).
+// - Kiểm tra quyền Admin (custom claim admin === true, ADMIN_UIDS, hoặc Gmail Admin đã xác minh).
+// - Ở chế độ localProvider fallback (chưa bật Firebase Email/Password), cho phép kiểm thử qua phiên cục bộ với cảnh báo rõ ràng.
+// - Tự động đăng xuất sau 20 phút không thao tác chuột/phím/chạm.
+// - Quản lý vòng đời Active -> Suspended -> Trash (đếm ngược 30 ngày) & Dọn rác có kiểm soát qua Worker chuẩn hóa.
+
+import { isAdminIdentity, isCleanupWorkerConfigured, SECURITY_CONFIG } from '../../config/security.js'
+import { escapeHtml } from '../../core/dom.js'
+import { formatBytes } from '../../core/guard.js'
+import { defaultStorage } from '../../storage/storage.js'
+
+const LOCAL_SESSION_KEY = 'skn_active_session_v1'
+const MODE_LABELS = {
+  editorial: 'Tạp chí',
+  grids: 'Lưới ảnh',
+  proofs: 'Bản in thử',
+  spreads: 'Trang đôi',
+  letters: 'Thư tay',
+  circle: 'Vòng kết nối',
+  studio: 'Studio',
+  themes: 'Giao diện',
+}
+
+function toMillis(val) {
+  if (!val) return 0
+  if (typeof val === 'number') return val
+  if (typeof val?.toMillis === 'function') return val.toMillis()
+  const parsed = Date.parse(val)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+function formatDateVi(val) {
+  const ms = toMillis(val)
+  if (!ms) return '—'
+  const d = new Date(ms)
+  const dd = String(d.getDate()).padStart(2, '0')
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const yyyy = d.getFullYear()
+  return `${dd}/${mm}/${yyyy}`
+}
+
+function getTrashCountdown(item, now = Date.now()) {
+  const deletedMs = toMillis(item?.deletedAt)
+  if (!deletedMs) return { expired: false, daysLeft: SECURITY_CONFIG.trashRetentionDays, label: 'Đang đếm ngược' }
+  const retentionMs = SECURITY_CONFIG.trashRetentionDays * 24 * 60 * 60 * 1000
+  const remainMs = deletedMs + retentionMs - now
+  if (remainMs <= 0) {
+    return { expired: true, daysLeft: 0, label: 'Đã quá hạn 30 ngày' }
+  }
+  const daysLeft = Math.ceil(remainMs / (24 * 60 * 60 * 1000))
+  return { expired: false, daysLeft, label: `Còn ${daysLeft} ngày` }
+}
+
+function statusBadgeHtml(status) {
+  if (status === 'suspended') {
+    return '<span class="ad-badge is-suspended">Tạm khóa / Hết hạn</span>'
+  }
+  if (status === 'trash') {
+    return '<span class="ad-badge is-trash">Thùng rác</span>'
+  }
+  return '<span class="ad-badge is-active">Hoạt động</span>'
+}
+
+function createAdminController() {
+  const root = document.getElementById('admin-root')
+  let session = null
+  let isDemoMode = false
+  let quotas = []
+  let activeTab = 'accounts'
+  let searchQuery = ''
+  let notice = { text: '', kind: 'info' }
+  let lastActivityAt = Date.now()
+  let idleIntervalId = null
+  let signedOutDueToIdle = false
+
+  function resetIdleTimer() {
+    lastActivityAt = Date.now()
+  }
+
+  function startIdleWatcher() {
+    if (idleIntervalId) clearInterval(idleIntervalId)
+    const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart']
+    events.forEach((evt) => document.addEventListener(evt, resetIdleTimer, { passive: true }))
+    idleIntervalId = setInterval(() => {
+      if (!session && !isDemoMode) return
+      const elapsed = Date.now() - lastActivityAt
+      const remainMs = Math.max(0, SECURITY_CONFIG.adminSessionTimeoutMs - elapsed)
+      const timerEl = root.querySelector('[data-idle-timer]')
+      if (timerEl) {
+        const min = Math.floor(remainMs / 60000)
+        const sec = Math.floor((remainMs % 60000) / 1000)
+        timerEl.textContent = `Tự đăng xuất: ${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+      }
+      if (elapsed >= SECURITY_CONFIG.adminSessionTimeoutMs) {
+        handleLogout(true)
+      }
+    }, 1000)
+  }
+
+  async function handleLogout(isIdle = false) {
+    try {
+      await defaultStorage.auth.signOut()
+    } catch {
+      // Ignore if offline/local
+    }
+    await defaultStorage.setMeta(LOCAL_SESSION_KEY, null)
+    defaultStorage.setCloudSession?.({ enabled: false, uid: null })
+    session = null
+    isDemoMode = false
+    signedOutDueToIdle = Boolean(isIdle)
+    if (idleIntervalId) clearInterval(idleIntervalId)
+    renderGate(
+      isIdle
+        ? 'Phiên quản trị đã tự động đăng xuất sau 20 phút không thao tác để bảo mật hệ thống.'
+        : 'Bạn đã đăng xuất khỏi bảng quản trị.',
+    )
+  }
+
+  async function loadQuotas() {
+    quotas = await defaultStorage.admin.listQuotas()
+
+    // Đồng bộ mọi tài khoản cục bộ đã đăng ký ở trang đăng nhập (skn_local_accounts_v1)
+    const localAccounts = await defaultStorage.getMeta('skn_local_accounts_v1', [])
+    if (Array.isArray(localAccounts) && localAccounts.length) {
+      const existingKeys = new Set(quotas.map((q) => q.username || q.uid))
+      for (const acc of localAccounts) {
+        if (!acc?.username) continue
+        if (!existingKeys.has(acc.username)) {
+          await defaultStorage.admin.ensureQuota({
+            uid: acc.memberId || acc.id || `local_${acc.username}`,
+            username: acc.username,
+            email: acc.linkedGmail || '',
+          })
+        }
+      }
+      quotas = await defaultStorage.admin.listQuotas()
+    }
+
+    // Ở chế độ kiểm thử cục bộ khi chưa có dữ liệu trên trình duyệt -> tạo dữ liệu mẫu cục bộ để thao tác thử đầy đủ tính năng
+    if (isDemoMode && quotas.length === 0) {
+      const now = Date.now()
+      const dayMs = 24 * 60 * 60 * 1000
+      const samples = [
+        {
+          uid: 'member-a',
+          username: 'an_demo',
+          email: 'an.demo@gmail.com',
+          storageUsedBytes: 14_680_064, // ~14 MB
+          storageLimitBytes: 52_428_800,
+          dailyUploadCount: 6,
+          dailyUploadLimit: 20,
+          trafficViews: 148,
+          allowedModes: [...SECURITY_CONFIG.manageableModes],
+          status: 'active',
+          deletedAt: null,
+          createdAt: now - 45 * dayMs,
+          lastActiveAt: now - 2 * 60 * 60 * 1000,
+        },
+        {
+          uid: 'member-b',
+          username: 'binh_family',
+          email: 'binh.family@gmail.com',
+          storageUsedBytes: 36_175_872, // ~34.5 MB
+          storageLimitBytes: 104_857_600, // 100 MB
+          dailyUploadCount: 11,
+          dailyUploadLimit: 20,
+          trafficViews: 94,
+          allowedModes: SECURITY_CONFIG.manageableModes.filter((m) => m !== 'proofs'),
+          status: 'active',
+          deletedAt: null,
+          createdAt: now - 30 * dayMs,
+          lastActiveAt: now - 1 * dayMs,
+        },
+        {
+          uid: 'member-c',
+          username: 'chi_archive',
+          email: 'chi.archive@gmail.com',
+          storageUsedBytes: 51_380_224, // ~49 MB
+          storageLimitBytes: 52_428_800,
+          dailyUploadCount: 20,
+          dailyUploadLimit: 20,
+          trafficViews: 23,
+          allowedModes: ['editorial', 'grids', 'letters'],
+          status: 'suspended',
+          deletedAt: null,
+          createdAt: now - 90 * dayMs,
+          lastActiveAt: now - 18 * dayMs,
+        },
+        {
+          uid: 'member-trash-demo',
+          username: 'spam_trial_01',
+          email: '',
+          storageUsedBytes: 8_388_608, // 8 MB
+          storageLimitBytes: 52_428_800,
+          dailyUploadCount: 0,
+          dailyUploadLimit: 20,
+          trafficViews: 2,
+          allowedModes: [],
+          status: 'trash',
+          deletedAt: now - 35 * dayMs, // quá hạn 30 ngày để kiểm thử dọn dẹp
+          createdAt: now - 70 * dayMs,
+          lastActiveAt: now - 35 * dayMs,
+        },
+      ]
+      for (const s of samples) {
+        await defaultStorage.admin.updateQuota(s.uid, s, { asAdmin: true })
+      }
+      quotas = await defaultStorage.admin.listQuotas()
+    }
+
+    quotas.sort((a, b) => toMillis(b.lastActiveAt || b.updatedAt) - toMillis(a.lastActiveAt || a.updatedAt))
+  }
+
+  function computeSummary() {
+    const totalAccounts = quotas.length
+    let totalStorage = 0
+    let totalTraffic = 0
+    let suspendedOrTrash = 0
+    let expiredTrash = 0
+    const now = Date.now()
+    for (const q of quotas) {
+      totalStorage += Number(q.storageUsedBytes || 0)
+      totalTraffic += Number(q.trafficViews || 0)
+      if (q.status === 'suspended' || q.status === 'trash') suspendedOrTrash += 1
+      if (q.status === 'trash' && getTrashCountdown(q, now).expired) expiredTrash += 1
+    }
+    return { totalAccounts, totalStorage, totalTraffic, suspendedOrTrash, expiredTrash }
+  }
+
+  function renderGate(message = '') {
+    root.innerHTML = `<div class="ad-gate">
+      <div class="ad-gate-card">
+        <img src="./mark.svg" alt="Sổ Kỷ Niệm" />
+        <h1>Quản trị Zero-Knowledge</h1>
+        <p>${escapeHtml(
+          message ||
+            'Khu vực dành riêng cho Admin hệ thống để giám sát dung lượng, bật/tắt mode từ xa và dọn rác có kiểm soát sau 30 ngày.',
+        )}</p>
+        ${
+          signedOutDueToIdle
+            ? '<div class="ad-notice">Vì lý do an toàn, hệ thống tự động khóa phiên sau 20 phút không thao tác.</div>'
+            : ''
+        }
+        <div class="ad-gate-actions">
+          <button type="button" class="ad-btn ad-btn-primary" data-gate-google>Đăng nhập bằng Google Admin</button>
+          <button type="button" class="ad-btn" data-gate-demo>Vào chế độ kiểm thử cục bộ (localProvider)</button>
+          <a href="./index.html" class="ad-btn">← Quay lại Sổ Kỷ Niệm</a>
+        </div>
+      </div>
+    </div>`
+  }
+
+  function renderAccountsTable(list) {
+    if (!list.length) {
+      return '<div class="ad-empty">Không tìm thấy tài khoản nào khớp bộ lọc.</div>'
+    }
+    const rows = list
+      .map((q) => {
+        const used = Number(q.storageUsedBytes || 0)
+        const limit = Number(q.storageLimitBytes) || SECURITY_CONFIG.quotas.defaultStorageLimitBytes
+        const limitMb = Math.round(limit / (1024 * 1024))
+        const pct = Math.min(100, limit > 0 ? Math.round((used / limit) * 100) : 0)
+        const allowed = new Set(Array.isArray(q.allowedModes) ? q.allowedModes : SECURITY_CONFIG.manageableModes)
+        const modeChips = SECURITY_CONFIG.manageableModes
+          .map((mode) => {
+            const on = allowed.has(mode)
+            return `<label class="ad-mode-chip${on ? ' is-on' : ''}">
+              <input type="checkbox" data-toggle-mode="${escapeHtml(mode)}" data-uid="${escapeHtml(q.uid)}" ${on ? 'checked' : ''} />
+              <span>${on ? '●' : '○'} ${escapeHtml(MODE_LABELS[mode] || mode)}</span>
+            </label>`
+          })
+          .join('')
+
+        const status = q.status || 'active'
+        const actionButtons =
+          status === 'active'
+            ? `<button type="button" class="ad-btn ad-btn-sm" data-action="suspend" data-uid="${escapeHtml(q.uid)}">Tạm khóa</button>
+               <button type="button" class="ad-btn ad-btn-sm ad-btn-danger" data-action="trash" data-uid="${escapeHtml(q.uid)}">Chuyển Thùng rác</button>`
+            : status === 'suspended'
+              ? `<button type="button" class="ad-btn ad-btn-sm ad-btn-primary" data-action="restore" data-uid="${escapeHtml(q.uid)}">Mở khóa</button>
+                 <button type="button" class="ad-btn ad-btn-sm ad-btn-danger" data-action="trash" data-uid="${escapeHtml(q.uid)}">Chuyển Thùng rác</button>`
+              : `<button type="button" class="ad-btn ad-btn-sm ad-btn-primary" data-action="restore" data-uid="${escapeHtml(q.uid)}">Khôi phục</button>`
+
+        return `<tr>
+          <td class="ad-user-cell">
+            <strong>${escapeHtml(q.username || q.uid)}</strong>
+            <small>${escapeHtml(q.email || 'Chưa liên kết Gmail')}</small>
+            <small>UID: ${escapeHtml(q.uid)}</small>
+          </td>
+          <td>
+            <div><strong>${escapeHtml(formatBytes(used))}</strong> / ${escapeHtml(formatBytes(limit))} (${pct}%)</div>
+            <div class="ad-meter"><i style="width:${pct}%"></i></div>
+            <div class="ad-quota-edit">
+              <input type="number" min="10" max="10240" step="10" value="${limitMb}" aria-label="Hạn mức MB cho ${escapeHtml(q.username || q.uid)}" data-limit-input="${escapeHtml(q.uid)}" />
+              <span style="font-size:0.75rem;color:var(--ad-muted)">MB</span>
+              <button type="button" class="ad-btn ad-btn-sm" data-save-limit="${escapeHtml(q.uid)}">Lưu</button>
+            </div>
+          </td>
+          <td>
+            <div><strong>${Number(q.trafficViews || 0).toLocaleString('vi-VN')}</strong> lượt</div>
+            <small style="color:var(--ad-muted)">Hôm nay: ${Number(q.dailyUploadCount || 0)}/${Number(q.dailyUploadLimit || 20)} upload</small>
+          </td>
+          <td>
+            ${statusBadgeHtml(status)}
+            <div style="font-size:0.74rem;color:var(--ad-muted);margin-top:0.3rem">
+              Tạo: ${escapeHtml(formatDateVi(q.createdAt))}<br/>
+              Hoạt động: ${escapeHtml(formatDateVi(q.lastActiveAt || q.updatedAt))}
+            </div>
+          </td>
+          <td><div class="ad-modes-grid">${modeChips}</div></td>
+          <td><div class="ad-actions-col">${actionButtons}</div></td>
+        </tr>`
+      })
+      .join('')
+
+    return `<div class="ad-table-wrap">
+      <table class="ad-table">
+        <thead>
+          <tr>
+            <th>Tài khoản / Gmail</th>
+            <th>Dung lượng / Hạn mức</th>
+            <th>Lưu lượng (Traffic)</th>
+            <th>Trạng thái &amp; Ngày</th>
+            <th>Bật / Tắt Mode từ xa</th>
+            <th>Vòng đời</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`
+  }
+
+  function renderTrashTable() {
+    const now = Date.now()
+    const trashList = quotas.filter((q) => q.status === 'trash')
+    const expiredCount = trashList.filter((q) => getTrashCountdown(q, now).expired).length
+    if (!trashList.length) {
+      return '<div class="ad-empty">Thùng rác hiện đang trống. Mọi tài khoản đưa vào đây sẽ được lưu giữ an toàn 30 ngày trước khi dọn dẹp.</div>'
+    }
+    const rows = trashList
+      .map((q) => {
+        const cd = getTrashCountdown(q, now)
+        return `<tr>
+          <td class="ad-user-cell">
+            <strong>${escapeHtml(q.username || q.uid)}</strong>
+            <small>${escapeHtml(q.email || 'Chưa liên kết Gmail')}</small>
+          </td>
+          <td>${escapeHtml(formatBytes(q.storageUsedBytes || 0))}</td>
+          <td>${escapeHtml(formatDateVi(q.deletedAt))}</td>
+          <td>
+            <span class="ad-badge ${cd.expired ? 'is-trash' : 'is-suspended'}">${escapeHtml(cd.label)}</span>
+          </td>
+          <td>
+            <button type="button" class="ad-btn ad-btn-sm ad-btn-primary" data-action="restore" data-uid="${escapeHtml(q.uid)}">Khôi phục</button>
+          </td>
+        </tr>`
+      })
+      .join('')
+
+    return `<div class="ad-card-head">
+        <div>
+          <h2>Mục trong thùng rác (${trashList.length}) — Quá hạn 30 ngày: ${expiredCount}</h2>
+          <p>${
+            isCleanupWorkerConfigured()
+              ? 'Đã gắn Worker dọn dẹp tự động. Chỉ các mục quá hạn 30 ngày mới được gửi lệnh dọn.'
+              : 'Đang khóa xóa cứng trên Cloud Firestore (allow delete: if false). Khi bấm xác nhận dọn rác ở chế độ localProvider, hệ thống chỉ dọn các mục cục bộ đã quá hạn 30 ngày.'
+          }</p>
+        </div>
+        <button type="button" class="ad-btn ad-btn-danger" data-run-cleanup ${expiredCount === 0 ? 'disabled' : ''}>
+          Xác nhận dọn dẹp (${expiredCount} mục quá hạn)
+        </button>
+      </div>
+      <div class="ad-table-wrap">
+        <table class="ad-table">
+          <thead>
+            <tr>
+              <th>Tài khoản</th>
+              <th>Dung lượng chiếm dụng</th>
+              <th>Ngày vào thùng rác</th>
+              <th>Đếm ngược 30 ngày</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`
+  }
+
+  function renderDashboard() {
+    const sum = computeSummary()
+    const query = searchQuery.trim().toLowerCase()
+    const filtered = quotas.filter((q) => {
+      if (!query) return true
+      return (
+        String(q.username || '').toLowerCase().includes(query) ||
+        String(q.email || '').toLowerCase().includes(query) ||
+        String(q.uid || '').toLowerCase().includes(query)
+      )
+    })
+
+    const activeEmail = session?.email || session?.linkedGmail || (isDemoMode ? 'Chế độ kiểm thử cục bộ' : 'Admin')
+
+    root.innerHTML = `<header class="ad-header">
+        <a href="./index.html" class="ad-brand">
+          <img src="./mark.svg" alt="" />
+          <div class="ad-brand-text">
+            <h1>Sổ Kỷ Niệm · Admin</h1>
+            <p>Zero-Knowledge · ${escapeHtml(activeEmail)}</p>
+          </div>
+        </a>
+        <div class="ad-header-actions">
+          <span class="ad-session-timer" data-idle-timer>Tự đăng xuất: 20:00</span>
+          <a href="./index.html" class="ad-btn">← Về Sổ Kỷ Niệm</a>
+          <button type="button" class="ad-btn" data-refresh>Làm mới</button>
+          <button type="button" class="ad-btn ad-btn-danger" data-logout>Đăng xuất</button>
+        </div>
+      </header>
+      <main class="ad-main">
+        ${
+          isDemoMode
+            ? '<div class="ad-notice">Bạn đang xem Admin Dashboard trên dữ liệu dự phòng <strong>localProvider</strong>. Khi đăng nhập Google Admin (claim <code>admin: true</code> hoặc Gmail đã xác minh trong <code>config/security.js</code>), trang sẽ đọc/ghi trực tiếp nhánh <code>admin_quotas</code> trên Cloud Firestore.</div>'
+            : ''
+        }
+        ${
+          notice.text
+            ? `<div class="ad-notice ${notice.kind === 'success' ? 'is-success' : notice.kind === 'error' ? 'is-error' : 'is-info'}" role="status">${escapeHtml(notice.text)}</div>`
+            : ''
+        }
+        <section class="ad-kpi-grid" aria-label="Thống kê tổng quan">
+          <article class="ad-kpi-card">
+            <span class="ad-kpi-label">Tổng số tài khoản</span>
+            <strong class="ad-kpi-value">${sum.totalAccounts.toLocaleString('vi-VN')}</strong>
+            <span class="ad-kpi-sub">Chỉ hiển thị siêu dữ liệu vận hành</span>
+          </article>
+          <article class="ad-kpi-card">
+            <span class="ad-kpi-label">Tổng dung lượng đã dùng</span>
+            <strong class="ad-kpi-value">${escapeHtml(formatBytes(sum.totalStorage))}</strong>
+            <span class="ad-kpi-sub">Mặc định tài khoản mới: 50 MB / 20 upload/ngày</span>
+          </article>
+          <article class="ad-kpi-card">
+            <span class="ad-kpi-label">Tổng lưu lượng truy cập</span>
+            <strong class="ad-kpi-value">${sum.totalTraffic.toLocaleString('vi-VN')}</strong>
+            <span class="ad-kpi-sub">Tổng lượt xem &amp; tải trang</span>
+          </article>
+          <article class="ad-kpi-card">
+            <span class="ad-kpi-label">Tạm khóa / Chờ dọn rác</span>
+            <strong class="ad-kpi-value">${sum.suspendedOrTrash}</strong>
+            <span class="ad-kpi-sub">${sum.expiredTrash} mục đã quá hạn 30 ngày</span>
+          </article>
+        </section>
+
+        <div class="ad-toolbar">
+          <div class="ad-tabs" role="tablist" aria-label="Chuyển mục quản trị">
+            <button type="button" class="ad-tab" role="tab" data-tab="accounts" aria-selected="${activeTab === 'accounts'}">
+              Danh sách tài khoản (${quotas.length})
+            </button>
+            <button type="button" class="ad-tab" role="tab" data-tab="trash" aria-selected="${activeTab === 'trash'}">
+              Thùng rác &amp; Dọn dẹp (${quotas.filter((q) => q.status === 'trash').length})
+            </button>
+          </div>
+          ${
+            activeTab === 'accounts'
+              ? `<input type="search" class="ad-search" data-search placeholder="Tìm username, Gmail hoặc UID…" value="${escapeHtml(searchQuery)}" />`
+              : ''
+          }
+        </div>
+
+        <section class="ad-card">
+          ${
+            activeTab === 'accounts'
+              ? `<div class="ad-card-head">
+                   <div>
+                     <h2>Quản lý tài khoản &amp; Mode từ xa</h2>
+                     <p>Admin tuyệt đối không đọc được nội dung riêng tư đã mã hóa AES-GCM và không biết mật khẩu khách hàng. Khi tắt mode của tài khoản nào, lần mở trang tiếp theo mode đó sẽ tự ẩn.</p>
+                   </div>
+                 </div>${renderAccountsTable(filtered)}`
+              : renderTrashTable()
+          }
+        </section>
+      </main>`
+  }
+
+  async function enterDashboard({ demo = false } = {}) {
+    isDemoMode = demo
+    signedOutDueToIdle = false
+    resetIdleTimer()
+    await loadQuotas()
+    renderDashboard()
+    startIdleWatcher()
+  }
+
+  async function handleGoogleAdminLogin() {
+    try {
+      const user = await defaultStorage.auth.signInWithGoogle()
+      const tokenRes = typeof user.getIdTokenResult === 'function' ? await user.getIdTokenResult() : null
+      const identity = {
+        uid: user.uid,
+        email: user.email,
+        gmailVerified: Boolean(user.emailVerified),
+        customClaims: tokenRes?.claims || {},
+      }
+      if (!isAdminIdentity(identity)) {
+        await defaultStorage.auth.signOut().catch(() => {})
+        renderGate(
+          'Tài khoản Google này chưa được cấp quyền Admin. Hãy dùng Gmail quản trị hoặc cấu hình ADMIN_UIDS / custom claim admin: true.',
+        )
+        return
+      }
+      session = identity
+      defaultStorage.setCloudSession?.({ enabled: true, uid: user.uid })
+      notice = { text: 'Đã xác thực quyền Admin thành công.', kind: 'success' }
+      await enterDashboard({ demo: false })
+    } catch (err) {
+      renderGate(
+        err?.code === 'auth/popup-closed-by-user'
+          ? 'Bạn đã đóng cửa sổ đăng nhập Google.'
+          : 'Không thể đăng nhập Google Admin lúc này. Bạn có thể vào chế độ kiểm thử cục bộ.',
+      )
+    }
+  }
+
+  function bindEvents() {
+    root.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-gate-google]')) {
+        handleGoogleAdminLogin()
+        return
+      }
+      if (e.target.closest('[data-gate-demo]')) {
+        notice = { text: '', kind: 'info' }
+        await enterDashboard({ demo: true })
+        return
+      }
+      if (e.target.closest('[data-logout]')) {
+        await handleLogout(false)
+        return
+      }
+      if (e.target.closest('[data-refresh]')) {
+        await loadQuotas()
+        notice = { text: 'Đã cập nhật dữ liệu mới nhất.', kind: 'info' }
+        renderDashboard()
+        return
+      }
+      const tabBtn = e.target.closest('[data-tab]')
+      if (tabBtn) {
+        activeTab = tabBtn.dataset.tab === 'trash' ? 'trash' : 'accounts'
+        renderDashboard()
+        return
+      }
+      const saveLimitBtn = e.target.closest('[data-save-limit]')
+      if (saveLimitBtn) {
+        const uid = saveLimitBtn.dataset.saveLimit
+        const input = root.querySelector(`[data-limit-input="${CSS.escape(uid)}"]`)
+        const mb = Math.max(10, Math.min(10240, Number(input?.value || 50)))
+        await defaultStorage.admin.updateQuota(uid, { storageLimitBytes: mb * 1024 * 1024 }, { asAdmin: true })
+        await loadQuotas()
+        notice = { text: `Đã cập nhật hạn mức ${mb} MB cho tài khoản ${uid}.`, kind: 'success' }
+        renderDashboard()
+        return
+      }
+      const actionBtn = e.target.closest('[data-action]')
+      if (actionBtn) {
+        const uid = actionBtn.dataset.uid
+        const act = actionBtn.dataset.action
+        if (act === 'suspend') {
+          await defaultStorage.admin.suspendAccount(uid)
+          notice = { text: `Đã tạm khóa tài khoản ${uid}.`, kind: 'info' }
+        } else if (act === 'trash') {
+          await defaultStorage.admin.softDeleteAccount(uid)
+          notice = { text: `Đã chuyển tài khoản ${uid} vào Thùng rác (giữ an toàn 30 ngày).`, kind: 'info' }
+        } else if (act === 'restore') {
+          await defaultStorage.admin.restoreAccount(uid)
+          notice = { text: `Đã khôi phục tài khoản ${uid} về trạng thái hoạt động.`, kind: 'success' }
+        }
+        await loadQuotas()
+        renderDashboard()
+        return
+      }
+      if (e.target.closest('[data-run-cleanup]')) {
+        try {
+          const result = await defaultStorage.admin.runExpiredTrashCleanup({
+            allowLocalCleanup: isDemoMode,
+          })
+          notice = { text: result.message, kind: result.ok ? 'success' : 'error' }
+          await loadQuotas()
+          renderDashboard()
+        } catch (err) {
+          notice = { text: err?.message || 'Lỗi khi chạy dọn dẹp thùng rác.', kind: 'error' }
+          renderDashboard()
+        }
+      }
+    })
+
+    root.addEventListener('change', async (e) => {
+      const toggle = e.target.closest('[data-toggle-mode]')
+      if (!toggle) return
+      const uid = toggle.dataset.uid
+      const mode = toggle.dataset.toggleMode
+      const target = quotas.find((q) => q.uid === uid)
+      if (!target) return
+      const set = new Set(Array.isArray(target.allowedModes) ? target.allowedModes : SECURITY_CONFIG.manageableModes)
+      if (toggle.checked) set.add(mode)
+      else set.delete(mode)
+      await defaultStorage.admin.updateQuota(uid, { allowedModes: [...set] }, { asAdmin: true })
+      await loadQuotas()
+      notice = {
+        text: `${toggle.checked ? 'Đã bật' : 'Đã tắt'} mode "${MODE_LABELS[mode] || mode}" cho ${target.username || uid}.`,
+        kind: 'success',
+      }
+      renderDashboard()
+    })
+
+    root.addEventListener('input', (e) => {
+      if (e.target.matches('[data-search]')) {
+        searchQuery = e.target.value
+        renderDashboard()
+        const input = root.querySelector('[data-search]')
+        if (input) {
+          input.focus()
+          input.setSelectionRange(searchQuery.length, searchQuery.length)
+        }
+      }
+    })
+  }
+
+  async function init() {
+    bindEvents()
+    // Hỗ trợ ?demo=1 để xem nhanh trên trình duyệt / kiểm thử tự động
+    const params = new URLSearchParams(globalThis.location?.search || '')
+    if (params.get('demo') === '1') {
+      await enterDashboard({ demo: true })
+      return
+    }
+    const saved = await defaultStorage.getMeta(LOCAL_SESSION_KEY, null)
+    if (saved && isAdminIdentity(saved)) {
+      session = saved
+      if (saved.isCloud && saved.uid) {
+        defaultStorage.setCloudSession?.({ enabled: true, uid: saved.uid })
+      }
+      await enterDashboard({ demo: !saved.isCloud })
+      return
+    }
+    renderGate()
+  }
+
+  init().catch((err) => {
+    console.error('Lỗi khởi động trang quản trị:', err)
+    renderGate('Không thể khởi tạo trang quản trị. Vui lòng thử tải lại.')
+  })
+}
+
+createAdminController()
