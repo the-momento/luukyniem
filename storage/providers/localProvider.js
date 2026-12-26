@@ -10,6 +10,9 @@ const STORES = {
   mediaKeys: 'mediaKeys',
 }
 
+const OPEN_TIMEOUT_MS = 1200
+const OP_TIMEOUT_MS = 1500
+
 let dbPromise = null
 const memoryFallback = {
   albums: new Map(),
@@ -19,6 +22,13 @@ const memoryFallback = {
   mediaKeys: new Map(),
 }
 
+function getFallbackKey(storeName, value) {
+  if (!value || typeof value !== 'object') return undefined
+  if (storeName === STORES.meta) return value.key
+  if (storeName === STORES.media) return value.path
+  return value.id
+}
+
 function openDB() {
   if (dbPromise) return dbPromise
   dbPromise = new Promise((resolve) => {
@@ -26,6 +36,18 @@ function openDB() {
       resolve(null)
       return
     }
+    let settled = false
+    const finish = (db) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (!db) dbPromise = null
+      resolve(db)
+    }
+    const timer = setTimeout(() => {
+      finish(null)
+    }, OPEN_TIMEOUT_MS)
+
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION)
       req.onupgradeneeded = () => {
@@ -46,10 +68,22 @@ function openDB() {
           db.createObjectStore(STORES.mediaKeys, { keyPath: 'id' })
         }
       }
-      req.onsuccess = () => resolve(req.result)
-      req.onerror = () => resolve(null)
+      req.onsuccess = () => {
+        const db = req.result
+        db.onversionchange = () => {
+          try {
+            db.close()
+          } catch {
+            // ignore
+          }
+          dbPromise = null
+        }
+        finish(db)
+      }
+      req.onerror = () => finish(null)
+      req.onblocked = () => finish(null)
     } catch {
-      resolve(null)
+      finish(null)
     }
   })
   return dbPromise
@@ -62,10 +96,28 @@ export async function idbGetAll(storeName) {
     return map ? [...map.values()] : []
   }
   return new Promise((resolve) => {
-    const tx = db.transaction(storeName, 'readonly')
-    const req = tx.objectStore(storeName).getAll()
-    req.onsuccess = () => resolve(req.result || [])
-    req.onerror = () => resolve([])
+    let settled = false
+    const finish = (val) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(val)
+    }
+    const timer = setTimeout(() => {
+      const map = memoryFallback[storeName]
+      finish(map ? [...map.values()] : [])
+    }, OP_TIMEOUT_MS)
+    try {
+      const tx = db.transaction(storeName, 'readonly')
+      const req = tx.objectStore(storeName).getAll()
+      req.onsuccess = () => finish(req.result || [])
+      req.onerror = () => finish([])
+      tx.onabort = () => finish([])
+      tx.onerror = () => finish([])
+    } catch {
+      const map = memoryFallback[storeName]
+      finish(map ? [...map.values()] : [])
+    }
   })
 }
 
@@ -76,48 +128,115 @@ export async function idbGet(storeName, key) {
     return map ? map.get(key) || null : null
   }
   return new Promise((resolve) => {
-    const tx = db.transaction(storeName, 'readonly')
-    const req = tx.objectStore(storeName).get(key)
-    req.onsuccess = () => resolve(req.result || null)
-    req.onerror = () => resolve(null)
+    let settled = false
+    const finish = (val) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(val)
+    }
+    const timer = setTimeout(() => {
+      const map = memoryFallback[storeName]
+      finish(map ? map.get(key) || null : null)
+    }, OP_TIMEOUT_MS)
+    try {
+      const tx = db.transaction(storeName, 'readonly')
+      const req = tx.objectStore(storeName).get(key)
+      req.onsuccess = () => finish(req.result || null)
+      req.onerror = () => finish(null)
+      tx.onabort = () => finish(null)
+      tx.onerror = () => finish(null)
+    } catch {
+      const map = memoryFallback[storeName]
+      finish(map ? map.get(key) || null : null)
+    }
   })
 }
 
 export async function idbPut(storeName, value) {
+  const map = memoryFallback[storeName]
+  const fallbackWrite = () => {
+    if (map) {
+      const key = getFallbackKey(storeName, value)
+      if (key !== undefined) map.set(key, value)
+    }
+  }
   const db = await openDB()
   if (!db) {
-    const map = memoryFallback[storeName]
-    if (map) {
-      const key =
-        storeName === STORES.meta
-          ? value.key
-          : storeName === STORES.media
-            ? value.path
-            : value.id
-      map.set(key, value)
-    }
+    fallbackWrite()
     return true
   }
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readwrite')
-    tx.objectStore(storeName).put(value)
-    tx.oncomplete = () => resolve(true)
-    tx.onerror = () => reject(tx.error || new Error('Không thể lưu dữ liệu.'))
+    let settled = false
+    const finishOk = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(true)
+    }
+    const finishErr = (err) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      fallbackWrite()
+      reject(err || new Error('Không thể lưu dữ liệu.'))
+    }
+    const timer = setTimeout(() => {
+      fallbackWrite()
+      finishOk()
+    }, OP_TIMEOUT_MS)
+    try {
+      const tx = db.transaction(storeName, 'readwrite')
+      tx.objectStore(storeName).put(value)
+      tx.oncomplete = () => finishOk()
+      tx.onabort = () => finishErr(tx.error || new Error('Giao dịch lưu dữ liệu bị hủy.'))
+      tx.onerror = () => finishErr(tx.error || new Error('Không thể lưu dữ liệu.'))
+    } catch {
+      fallbackWrite()
+      finishOk()
+    }
   })
 }
 
 export async function idbDelete(storeName, key) {
+  const map = memoryFallback[storeName]
+  const fallbackDelete = () => {
+    if (map) map.delete(key)
+  }
   const db = await openDB()
   if (!db) {
-    const map = memoryFallback[storeName]
-    if (map) map.delete(key)
+    fallbackDelete()
     return true
   }
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readwrite')
-    tx.objectStore(storeName).delete(key)
-    tx.oncomplete = () => resolve(true)
-    tx.onerror = () => reject(tx.error || new Error('Không thể xóa dữ liệu.'))
+    let settled = false
+    const finishOk = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(true)
+    }
+    const finishErr = (err) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      fallbackDelete()
+      reject(err || new Error('Không thể xóa dữ liệu.'))
+    }
+    const timer = setTimeout(() => {
+      fallbackDelete()
+      finishOk()
+    }, OP_TIMEOUT_MS)
+    try {
+      const tx = db.transaction(storeName, 'readwrite')
+      tx.objectStore(storeName).delete(key)
+      tx.oncomplete = () => finishOk()
+      tx.onabort = () => finishErr(tx.error || new Error('Giao dịch xóa dữ liệu bị hủy.'))
+      tx.onerror = () => finishErr(tx.error || new Error('Không thể xóa dữ liệu.'))
+    } catch {
+      fallbackDelete()
+      finishOk()
+    }
   })
 }
 

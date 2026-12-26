@@ -299,6 +299,7 @@ export function init(context) {
   let currentSession = null
   let currentMode = 'login'
   let authGateEl = null
+  let eventsBound = false
   let resolveGatePromise = null
   let otpIntervalId = null
   let resetState = {
@@ -360,13 +361,76 @@ export function init(context) {
     await storage.setMeta(LOCAL_ACCOUNTS_KEY, list)
   }
 
+  function withTimeout(promise, ms, fallback = null) {
+    return new Promise((resolve) => {
+      let settled = false
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        resolve(fallback)
+      }, ms)
+      Promise.resolve(promise)
+        .then((val) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          resolve(val)
+        })
+        .catch(() => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          resolve(fallback)
+        })
+    })
+  }
+
+  function writeSessionFallback(session) {
+    try {
+      if (typeof globalThis.localStorage === 'undefined') return
+      if (!session) {
+        globalThis.localStorage.removeItem(LOCAL_SESSION_KEY)
+        return
+      }
+      // Chỉ lưu thông tin định danh phiên không chứa mật khẩu/hash/token bí mật
+      const safeSnapshot = {
+        uid: session.uid || '',
+        username: session.username || '',
+        displayName: session.displayName || '',
+        email: session.email || '',
+        linkedGmail: session.linkedGmail || '',
+        gmailVerified: Boolean(session.gmailVerified),
+        authProvider: session.authProvider || 'local',
+        isCloud: Boolean(session.isCloud),
+        isAdmin: Boolean(session.isAdmin),
+        memberId: session.memberId || '',
+      }
+      globalThis.localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(safeSnapshot))
+    } catch {
+      // Bỏ qua khi trình duyệt chặn localStorage
+    }
+  }
+
+  function readSessionFallback() {
+    try {
+      if (typeof globalThis.localStorage === 'undefined') return null
+      const raw = globalThis.localStorage.getItem(LOCAL_SESSION_KEY)
+      if (!raw) return null
+      const parsed = JSON.parse(raw)
+      return parsed && typeof parsed === 'object' ? parsed : null
+    } catch {
+      return null
+    }
+  }
+
   async function saveSession(session) {
     currentSession = session
     if (context?.state) {
       context.state.currentUser = session
     }
+    writeSessionFallback(session)
     if (storage?.setMeta) {
-      await storage.setMeta(LOCAL_SESSION_KEY, session)
+      await withTimeout(storage.setMeta(LOCAL_SESSION_KEY, session), 1500, null)
     }
     if (context?.emit) {
       context.emit('auth:changed', session)
@@ -375,8 +439,11 @@ export function init(context) {
   }
 
   async function loadSavedSession() {
-    if (!storage?.getMeta) return null
-    return storage.getMeta(LOCAL_SESSION_KEY, null)
+    if (storage?.getMeta) {
+      const saved = await withTimeout(storage.getMeta(LOCAL_SESSION_KEY, null), 1500, undefined)
+      if (saved !== undefined && saved !== null) return saved
+    }
+    return readSessionFallback()
   }
 
   async function ensureMemberForSession(session) {
@@ -431,6 +498,8 @@ export function init(context) {
       authGateEl = document.createElement('section')
       authGateEl.id = 'auth-gate'
       authGateEl.className = 'auth-gate'
+      authGateEl.hidden = true
+      authGateEl.setAttribute('hidden', '')
       authGateEl.setAttribute('aria-label', 'Đăng nhập Sổ Kỷ Niệm')
       document.body.prepend(authGateEl)
     }
@@ -439,20 +508,36 @@ export function init(context) {
 
   function renderGate({ status = '', isError = false, session = null } = {}) {
     const el = ensureGateElement()
-    el.innerHTML = buildAuthMarkup({
-      mode: currentMode,
-      status,
-      isError,
-      session,
-      resetState,
-    })
-    el.hidden = false
-    document.documentElement.classList.add('has-auth-gate')
+    try {
+      const markup = buildAuthMarkup({
+        mode: currentMode,
+        status,
+        isError,
+        session,
+        resetState,
+      })
+      el.innerHTML = markup
+    } catch {
+      el.innerHTML = `<div class="auth-panel"><div class="auth-card">
+        <p class="auth-card-eyebrow">Sổ Kỷ Niệm</p>
+        <h2>Đăng nhập vào sổ của bạn</h2>
+        <p class="auth-card-sub">Đã xảy ra lỗi hiển thị tạm thời. Vui lòng thử tải lại trang.</p>
+        <p class="auth-status is-error" role="status">${escapeHtml(status || 'Không thể dựng biểu mẫu đăng nhập.')}</p>
+      </div></div>`
+    }
+    if (el.innerHTML.trim().length > 0) {
+      el.removeAttribute('hidden')
+      el.hidden = false
+      document.documentElement.classList.add('has-auth-gate')
+    }
   }
 
   function hideGate() {
     stopOtpTimer()
-    if (authGateEl) authGateEl.hidden = true
+    if (authGateEl) {
+      authGateEl.hidden = true
+      authGateEl.setAttribute('hidden', '')
+    }
     document.documentElement.classList.remove('has-auth-gate')
   }
 
@@ -841,7 +926,8 @@ export function init(context) {
     storage.setCloudSession?.({ enabled: false, uid: null })
     currentSession = null
     if (context?.state) context.state.currentUser = null
-    if (storage?.setMeta) await storage.setMeta(LOCAL_SESSION_KEY, null)
+    writeSessionFallback(null)
+    if (storage?.setMeta) await withTimeout(storage.setMeta(LOCAL_SESSION_KEY, null), 1500, null)
     if (context?.emit) context.emit('auth:changed', null)
     renderGate({ status: 'Đã đăng xuất khỏi tài khoản.' })
   }
@@ -940,6 +1026,8 @@ export function init(context) {
 
   function bindEvents() {
     const el = ensureGateElement()
+    if (eventsBound) return
+    eventsBound = true
     el.addEventListener('click', (e) => {
       const tab = e.target.closest('[data-auth-tab]')
       if (tab) {
@@ -1023,10 +1111,15 @@ export function init(context) {
     // Support ?autostart=1 for automated browser verification
     const params = new URLSearchParams(globalThis.location?.search || '')
     if (params.get('autostart') === '1') {
-      const existing = await loadSavedSession()
+      let existing = null
+      try {
+        existing = await loadSavedSession()
+      } catch {
+        existing = null
+      }
       if (existing) {
         currentSession = existing
-        context.state.currentUser = existing
+        if (context?.state) context.state.currentUser = existing
         hideGate()
         return existing
       }
@@ -1041,12 +1134,22 @@ export function init(context) {
         isCloud: false,
         memberId: 'member-a',
       }
-      await saveSession(demo)
+      try {
+        await saveSession(demo)
+      } catch {
+        currentSession = demo
+        if (context?.state) context.state.currentUser = demo
+      }
       hideGate()
       return demo
     }
 
-    const saved = await loadSavedSession()
+    let saved = null
+    try {
+      saved = await loadSavedSession()
+    } catch {
+      saved = null
+    }
     if (saved) {
       currentSession = saved
       if (context?.state) context.state.currentUser = saved

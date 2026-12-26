@@ -28,6 +28,30 @@ function applyAllowedModesToDom(allowedModes) {
   }
 }
 
+function withTimeout(promise, ms, fallback = null) {
+  return new Promise((resolve) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      resolve(fallback)
+    }, ms)
+    Promise.resolve(promise)
+      .then((val) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(val)
+      })
+      .catch(() => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(fallback)
+      })
+  })
+}
+
 async function startApp() {
   const context = createAppContext({
     storage: defaultStorage,
@@ -45,18 +69,30 @@ async function startApp() {
   const authFeature = context.getFeature('auth')
   let session = null
   if (authFeature && typeof authFeature.requireAuth === 'function') {
-    session = await authFeature.requireAuth()
+    try {
+      session = await authFeature.requireAuth()
+    } catch (err) {
+      console.error('Lỗi khởi tạo đăng nhập:', err)
+      if (typeof authFeature.openLoginModal === 'function') {
+        authFeature.openLoginModal()
+      }
+      return
+    }
   }
 
   // Đồng bộ hạn mức & quyền mode từ xa (admin_quotas) và ghi nhận 1 lượt truy cập / phiên
   if (session && defaultStorage.admin) {
     try {
       const uid = session.uid || session.memberId || session.username
-      const quota = await defaultStorage.admin.ensureQuota({
-        uid,
-        username: session.username || uid,
-        email: session.linkedGmail || session.email || '',
-      })
+      const quota = await withTimeout(
+        defaultStorage.admin.ensureQuota({
+          uid,
+          username: session.username || uid,
+          email: session.linkedGmail || session.email || '',
+        }),
+        2500,
+        null,
+      )
       const allowedModes = Array.isArray(quota?.allowedModes)
         ? quota.allowedModes
         : [...SECURITY_CONFIG.manageableModes]
@@ -68,7 +104,7 @@ async function startApp() {
         const key = `skn_view_counted_${uid}`
         if (!globalThis.sessionStorage.getItem(key)) {
           globalThis.sessionStorage.setItem(key, '1')
-          await defaultStorage.admin.recordTrafficView(uid)
+          await withTimeout(defaultStorage.admin.recordTrafficView(uid), 2000, null)
         }
       }
     } catch {

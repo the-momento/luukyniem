@@ -172,3 +172,49 @@ test('4-step OTP recovery, encrypted room unlock, and 30-day trash cleanup', asy
   assert.equal(adapter.admin.isTrashExpired({ status: 'trash', deletedAt: now - 10 * dayMs }, now), false)
   assert.equal(adapter.admin.isTrashExpired({ status: 'active', deletedAt: now - 40 * dayMs }, now), false)
 })
+
+test('localProvider falls back cleanly when IndexedDB is blocked or throws', async () => {
+  const { getMeta, setMeta } = await import('../storage/providers/localProvider.js')
+  const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+  try {
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      writable: true,
+      value: {
+        open() {
+          const req = {
+            onupgradeneeded: null,
+            onsuccess: null,
+            onerror: null,
+            onblocked: null,
+          }
+          queueMicrotask(() => {
+            if (typeof req.onblocked === 'function') req.onblocked()
+          })
+          return req
+        },
+      },
+    })
+    await setMeta('blocked_test_key', { ok: true })
+    const val = await getMeta('blocked_test_key', null)
+    assert.deepEqual(val, { ok: true })
+
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      writable: true,
+      value: {
+        open() {
+          throw new Error('IndexedDB disabled')
+        },
+      },
+    })
+    const missing = await getMeta('nonexistent_key', 'fallback')
+    assert.equal(missing, 'fallback')
+  } finally {
+    if (prevDescriptor) {
+      Object.defineProperty(globalThis, 'indexedDB', prevDescriptor)
+    } else {
+      delete globalThis.indexedDB
+    }
+  }
+})
