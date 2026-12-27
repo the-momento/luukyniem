@@ -35,6 +35,7 @@
     else if (m === 11 && d >= 18 && d <= 21) preloadSrc = './pic/nha-giao-20-11.jpg'
     else if (m === 11 && d >= 23 && d <= 25) preloadSrc = './pic/ngay-van-hoa-vn.jpg'
     else if (m === 12 && d >= 22 && d <= 26) preloadSrc = './pic/giang-sinh.jpg'
+    else if (!((m === 1 || m === 2) || (m === 8 && d >= 18) || (m === 9 && d <= 29))) preloadSrc = './pic/default.jpg'
 
     if (preloadSrc) {
       root.dataset.splashPreload = preloadSrc

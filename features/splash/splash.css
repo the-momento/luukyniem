@@ -29,7 +29,7 @@ html.has-active-splash body {
   pointer-events: none;
 }
 
-/* Ảnh nền Ken Burns nhẹ và êm: scale(1) -> scale(1.06) trong 5 giây */
+/* Ảnh nền hiện rõ dần trong 5 giây kết hợp Ken Burns scale(1) -> scale(1.06) */
 .vn-splash-bg {
   position: absolute;
   inset: 0;
@@ -38,17 +38,36 @@ html.has-active-splash body {
   object-fit: cover;
   object-position: center;
   opacity: 0;
+  filter: blur(5px);
   transform: scale(1);
-  transition: opacity 0.85s ease;
-  will-change: transform, opacity;
+  transition: opacity 0.45s ease;
+  will-change: transform, opacity, filter;
 }
 
 .vn-splash-bg.is-ready {
-  opacity: 1;
+  opacity: 0.28;
 }
 
 .vn-splash.is-active .vn-splash-bg.is-ready {
-  animation: vn-ken-burns 5.2s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+  animation: vn-ken-burns-reveal 5s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+
+@keyframes vn-ken-burns-reveal {
+  0% {
+    opacity: 0.24;
+    filter: blur(5px);
+    transform: scale(1);
+  }
+  45% {
+    opacity: 0.72;
+    filter: blur(1.5px);
+    transform: scale(1.028);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1.06);
+  }
 }
 
 .vn-splash-scrim {
@@ -176,6 +195,72 @@ html.has-active-splash body {
   height: 58px;
   filter: drop-shadow(0 0 14px rgba(247, 232, 166, 0.72));
   transform: rotate(-18deg);
+}
+
+/* Phiên bản mặt trăng bay lên góc trái trên khi gần hết splash */
+.vn-lunar-flyer {
+  position: fixed;
+  z-index: 100001;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 0 18px rgba(247, 232, 166, 0.88));
+}
+
+.vn-lunar-flyer .vn-lunar-halo,
+.vn-lunar-flyer .vn-lunar-orbit {
+  transition: opacity 0.42s ease, transform 0.42s ease;
+}
+
+.vn-lunar-flyer.is-flying .vn-lunar-halo {
+  opacity: 0.15 !important;
+  transform: scale(0.55) !important;
+  animation: none !important;
+}
+
+.vn-lunar-flyer.is-flying .vn-lunar-orbit {
+  opacity: 0 !important;
+  transform: scale(1.25) !important;
+  animation: none !important;
+}
+
+.vn-lunar-flyer .vn-lunar-svg {
+  width: 100%;
+  height: 100%;
+  transition: transform 0.92s cubic-bezier(0.32, 0.08, 0.24, 1), filter 0.92s ease;
+}
+
+.vn-lunar-flyer.is-flying .vn-lunar-svg {
+  transform: rotate(-32deg);
+  filter: drop-shadow(0 0 8px rgba(247, 232, 166, 0.65));
+}
+
+.vn-splash.is-flight-started .vn-splash-lunar {
+  opacity: 0 !important;
+  transition: opacity 0.12s ease !important;
+}
+
+.vn-splash.is-flight-started .vn-splash-card {
+  transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.25, 0.1, 0.25, 1);
+  opacity: 0;
+  transform: translateY(-10px) scale(0.98);
+}
+
+.brand-moon.is-moon-landed {
+  animation: vn-header-moon-land 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes vn-header-moon-land {
+  0% {
+    filter: drop-shadow(0 0 18px rgba(247, 232, 166, 0.98));
+    transform: scale(1.12);
+  }
+  100% {
+    filter: none;
+    transform: scale(1);
+  }
 }
 
 /* Chuyển động chữ xuất hiện từng nhịp (staggered fade-up) */

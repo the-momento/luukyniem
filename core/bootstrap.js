@@ -11,6 +11,7 @@ import { STORAGE_CONFIG } from '../config/storage.js'
 import { createAppContext } from './context.js'
 import { renderBrandLogoSvg } from './dom.js'
 import { loadFeatures } from './featureLoader.js'
+import { dismissHolidaySplash, showHolidaySplash } from '../features/splash/splash.js'
 import { defaultStorage } from '../storage/storage.js'
 
 function applyAllowedModesToDom(allowedModes) {
@@ -105,8 +106,7 @@ function renderAdminShellState(root, { heading, message, showRetry = false }) {
 }
 
 async function mountAdminWorkspace(context, user = null, { preVerified = false } = {}) {
-  context?.getFeature?.('splash')?.dismissHolidaySplash?.({ immediate: true })
-  document.getElementById('vn-holiday-splash')?.remove()
+  dismissHolidaySplash({ immediate: true })
   document.documentElement.classList.remove('has-active-splash', 'has-auth-gate', 'is-guest-trial', 'is-maintenance-mode')
   document.documentElement.classList.add('is-admin-workspace')
   const maint = document.getElementById('maintenance-gate')
@@ -158,7 +158,7 @@ async function mountAdminWorkspace(context, user = null, { preVerified = false }
 }
 
 function renderMaintenanceGate(message, onAdminSignIn) {
-  document.getElementById('vn-holiday-splash')?.remove()
+  dismissHolidaySplash({ immediate: true })
   document.documentElement.classList.remove('has-active-splash', 'has-auth-gate', 'is-guest-trial')
   document.documentElement.classList.add('is-maintenance-mode')
   let el = document.getElementById('maintenance-gate')
@@ -200,6 +200,9 @@ function renderMaintenanceGate(message, onAdminSignIn) {
 }
 
 async function startApp() {
+  // Khởi chạy màn hình chờ & nạp ảnh nền ngay khung hình đầu tiên, không chờ mạng Firestore/Auth
+  showHolidaySplash()
+
   const context = createAppContext({
     storage: defaultStorage,
     config: {
@@ -288,11 +291,6 @@ async function startApp() {
       }
     })
     return
-  }
-
-  const splashFeature = context.getFeature('splash')
-  if (splashFeature && typeof splashFeature.showHolidaySplash === 'function') {
-    splashFeature.showHolidaySplash()
   }
 
   const params = new URLSearchParams(globalThis.location?.search || '')
