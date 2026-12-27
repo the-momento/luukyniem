@@ -377,6 +377,7 @@ export function createStorageAdapter(deps = {}) {
     signInWithPassword: (args) => firebase.signInWithPassword(args),
     linkGoogleAccount: () => firebase.linkGoogleAccount(),
     sendPasswordResetEmail: (email) => firebase.sendPasswordResetEmail(email),
+    changePassword: (cur, next) => firebase.changePassword(cur, next),
     signOut: () => firebase.signOut(),
     getUserProfile: (uid) => firebase.getUserProfile(uid),
     saveUserProfile: (profile) => firebase.saveUserProfile(profile),
@@ -565,11 +566,33 @@ export function createStorageAdapter(deps = {}) {
   }
 
   async function restoreAccount(uid) {
-    return updateQuota(uid, { status: 'active', deletedAt: null }, { asAdmin: true })
+    return updateQuota(uid, { status: 'active', deletedAt: null, deletionSource: '' }, { asAdmin: true })
   }
 
-  async function softDeleteAccount(uid, now = Date.now()) {
-    return updateQuota(uid, { status: 'trash', deletedAt: now }, { asAdmin: true })
+  async function softDeleteAccount(uid, now = Date.now(), source = 'admin') {
+    const cleanSource = source === 'user_request' ? 'user_request' : 'admin'
+    return updateQuota(uid, { status: 'trash', deletedAt: now, deletionSource: cleanSource }, { asAdmin: true })
+  }
+
+  async function requestAccountDeletion(uid, now = Date.now()) {
+    const targetUid = String(uid || activeUid || '').trim()
+    if (!targetUid) throw new Error('Thiếu mã tài khoản.')
+    if (useCloudAuth && activeUid) {
+      await firebase.requestAccountDeletion(targetUid, now)
+    }
+    const map = await loadLocalQuotasMap()
+    const existing = map[targetUid] || createDefaultQuotaRecord(targetUid)
+    const next = {
+      ...existing,
+      uid: targetUid,
+      status: 'trash',
+      deletedAt: now,
+      deletionSource: 'user_request',
+      updatedAt: Date.now(),
+    }
+    map[targetUid] = next
+    await saveLocalQuotasMap(map)
+    return next
   }
 
   async function recordTrafficView(uid) {
@@ -676,6 +699,7 @@ export function createStorageAdapter(deps = {}) {
     suspendAccount,
     restoreAccount,
     softDeleteAccount,
+    requestAccountDeletion,
     recordTrafficView,
     isTrashExpired,
     getExpiredTrashItems,

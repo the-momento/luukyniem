@@ -384,14 +384,31 @@ function renderTopMenuDrawerContent() {
           <span>${escapeHtml(authSession()?.gmailVerified ? 'Đã liên kết Gmail' : 'Chưa gắn Gmail')}</span>
         </div>
         <div class="menu-account-card">
-          <strong>${escapeHtml(authSession()?.displayName || active.name)}</strong>
-          <small>${escapeHtml(authSession()?.linkedGmail || authSession()?.username || 'Chưa liên kết Gmail')}</small>
+          <div class="menu-account-head">
+            <span class="menu-account-avatar" aria-hidden="true">${
+              authSession()?.avatarUrl
+                ? `<img src="${escapeHtml(authSession().avatarUrl)}" alt="" />`
+                : escapeHtml((authSession()?.displayName || active.name || 'B').trim().charAt(0).toUpperCase())
+            }</span>
+            <div class="menu-account-info">
+              <strong>${escapeHtml(authSession()?.displayName || active.name)}</strong>
+              <small>${escapeHtml(authSession()?.linkedGmail || authSession()?.username || 'Chưa liên kết Gmail')}</small>
+            </div>
+          </div>
           <div class="menu-btn-row">
-            ${authSession()?.gmailVerified ? '' : '<button type="button" class="menu-btn-solid" data-auth-open-link>Liên kết Gmail</button>'}
+            <button type="button" class="menu-btn-solid" data-open-account>Thông tin &amp; Cài đặt</button>
+            ${authSession()?.gmailVerified ? '' : '<button type="button" class="menu-btn-outline" data-auth-open-link>Liên kết Gmail</button>'}
             <button type="button" class="menu-btn-outline" data-auth-signout>Đăng xuất</button>
           </div>
         </div>
       </section>
+      <button type="button" class="menu-upgrade-btn" data-open-plans>
+        <span>
+          <strong>Nâng cấp gói dịch vụ</strong>
+          <small>${context.getFeature('legal')?.isBillingEnabled?.() ? 'Xem bảng giá 3 gói & thông tin kích hoạt' : 'Đang trải nghiệm đặc quyền VIP miễn phí'}</small>
+        </span>
+        <span class="menu-upgrade-pill">${context.getFeature('legal')?.isBillingEnabled?.() ? 'BẢNG GIÁ' : 'VIP 0Đ'}</span>
+      </button>
       <div class="menu-acc-group">
         ${accordion('categories', 'Mục kỷ niệm', activeCatLabel, 'Các mục kỷ niệm', categoriesBody)}
         ${accordion('timers', 'Đồng hồ mốc', activeTimerCount > 0 ? 'Đang hiện 1 mốc' : 'Chưa chọn', 'Đồng hồ mốc thời gian', timersBody)}
@@ -400,18 +417,6 @@ function renderTopMenuDrawerContent() {
         ${accordion('background', 'Ảnh nền', bgSummary, 'Thay ảnh nền', bgBody)}
         ${accordion('appearance', 'Màu sắc & Giao diện', appearanceSummary, 'Sửa giao diện', appearanceBody)}
       </div>
-      <section class="menu-section menu-section-legal" aria-label="Thông tin pháp lý và liên hệ">
-        <div class="menu-section-head">
-          <h3>Pháp lý &amp; Liên hệ</h3>
-          <span>LuuKyNiem.com</span>
-        </div>
-        <div class="menu-legal-links">
-          <button type="button" data-open-legal="terms">Điều khoản sử dụng</button>
-          <button type="button" data-open-legal="privacy">Bảo mật (NĐ 13/2023)</button>
-          <button type="button" data-open-legal="copyright">Bản quyền &amp; Nội dung</button>
-          <button type="button" data-open-legal="contact">Chủ sở hữu &amp; Liên hệ</button>
-        </div>
-      </section>
     </div>`
 }
 
@@ -592,6 +597,8 @@ function renderCirclePage() {
                 const catName = getScopeLabel(a.category)
                 const allowed = Array.isArray(a.allowedMembers) ? a.allowedMembers : []
                 const linkedInScope = getScopeMembersLinked(a.category, active.id)
+                const billingOn = context.getFeature('legal')?.isBillingEnabled?.() === true
+                const unlocked = a.isPaid === true || !billingOn
                 return `<div class="perm-row">
                   <div class="perm-row-head">
                     <a href="#case/${escapeHtml(a.id)}" class="perm-title">
@@ -600,7 +607,7 @@ function renderCirclePage() {
                         <strong>${escapeHtml(a.title)}</strong>
                         <span class="circle-sub">Ngăn ${escapeHtml(catName)} · ${escapeHtml(a.year)}${
                           !isSolo
-                            ? ` · <em class="circle-plan-tag${a.isPaid === true ? ' is-paid' : ''}">${a.isPaid === true ? 'Đã mở khóa' : 'Dùng thử'}</em>`
+                            ? ` · <em class="circle-plan-tag${unlocked ? ' is-paid' : ''}">${a.isPaid === true ? 'Đã mở khóa' : billingOn ? 'Dùng thử' : 'Đang mở VIP miễn phí'}</em>`
                             : ''
                         }</span>
                       </div>
@@ -615,7 +622,7 @@ function renderCirclePage() {
                               <option value="selected" ${a.shareMode === 'selected' ? 'selected' : ''}>Chọn vài người (${escapeHtml(catName)})</option>
                             </select>
                             <button type="button" class="action-outline circle-share-mini" data-open-share="${escapeHtml(a.id)}">
-                              ${a.isPaid === true ? 'Chia sẻ & QR' : 'Mở khóa QR'}
+                              ${unlocked ? 'Chia sẻ & QR' : 'Mở khóa QR'}
                             </button>
                             <label class="reuse-check">
                               <input type="checkbox" data-quick-reuse="${escapeHtml(a.id)}" ${a.allowPhotoReuse !== false ? 'checked' : ''} />

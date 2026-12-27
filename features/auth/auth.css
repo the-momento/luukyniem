@@ -8,6 +8,7 @@
   grid-template-columns: minmax(0, 1.08fr) minmax(320px, 0.92fr);
   min-height: 100vh;
   min-height: 100svh;
+  min-height: 100dvh;
   background: #000000;
   color: #f6f3eb;
   overflow-y: auto;
@@ -37,11 +38,12 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: clamp(28px, 4vw, 56px);
+  padding: clamp(20px, 3vw, 44px);
   overflow: hidden;
   background: #101010;
   min-height: 100vh;
   min-height: 100svh;
+  min-height: 100dvh;
   opacity: 1;
   visibility: visible;
 }
@@ -91,11 +93,11 @@
 
 .auth-visual-copy h1 {
   font-family: 'Anton', 'Archivo', sans-serif;
-  font-size: clamp(3rem, 7.2vw, 6.4rem);
-  line-height: 1.24;
+  font-size: clamp(2.6rem, 5.8vw, 5.2rem);
+  line-height: 1.26;
   letter-spacing: -0.01em;
   text-transform: uppercase;
-  margin: 0 0 18px;
+  margin: 0 0 14px;
   color: #fffdf4;
 }
 
@@ -103,16 +105,16 @@
   max-width: 46ch;
   margin: 0;
   color: rgba(255, 253, 244, 0.86);
-  font-size: 1rem;
-  line-height: 1.62;
+  font-size: 0.96rem;
+  line-height: 1.6;
 }
 
 .auth-visual-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
-  margin-top: 24px;
-  font-size: 0.78rem;
+  gap: 14px;
+  margin-top: 18px;
+  font-size: 0.76rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #ffda36;
@@ -123,7 +125,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: clamp(28px, 4.5vw, 56px);
+  padding: clamp(18px, 2.8vw, 40px);
   background: #0b0b0a;
   border-left: 1px solid rgba(255, 255, 255, 0.14);
   opacity: 1;
@@ -137,8 +139,8 @@
 }
 
 .auth-card-eyebrow {
-  margin: 0 0 10px;
-  font-size: 0.76rem;
+  margin: 0 0 6px;
+  font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -146,20 +148,20 @@
 }
 
 .auth-card h2 {
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   font-family: 'Anton', sans-serif;
-  font-size: clamp(2rem, 3.6vw, 2.85rem);
-  line-height: 1.26;
+  font-size: clamp(1.85rem, 3vw, 2.45rem);
+  line-height: 1.28;
   letter-spacing: 0.01em;
   text-transform: uppercase;
   color: #fffdf4;
 }
 
 .auth-card-sub {
-  margin: 0 0 24px;
+  margin: 0 0 14px;
   color: rgba(246, 243, 235, 0.72);
-  font-size: 0.94rem;
-  line-height: 1.55;
+  font-size: 0.88rem;
+  line-height: 1.5;
 }
 
 .auth-google-btn {
@@ -207,8 +209,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 22px 0;
-  font-size: 0.74rem;
+  margin: 14px 0;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.12em;
   color: rgba(246, 243, 235, 0.48);
@@ -227,7 +229,7 @@
   grid-template-columns: 1fr 1fr;
   gap: 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.18);
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 
 .auth-tab {
@@ -235,8 +237,8 @@
   border: 0;
   border-bottom: 2px solid transparent;
   color: rgba(246, 243, 235, 0.58);
-  padding: 11px 10px;
-  font-size: 0.88rem;
+  padding: 9px 10px;
+  font-size: 0.86rem;
   font-weight: 600;
   cursor: pointer;
   transition: color 0.16s ease, border-color 0.16s ease;
@@ -249,7 +251,7 @@
 
 .auth-form {
   display: grid;
-  gap: 14px;
+  gap: 10px;
 }
 
 .auth-field {
@@ -265,12 +267,12 @@
 
 .auth-field input {
   width: 100%;
-  padding: 12px 14px;
+  padding: 10px 13px;
   background: #141412;
   border: 1px solid rgba(255, 255, 255, 0.22);
   color: #fffdf4;
   font: inherit;
-  font-size: 0.94rem;
+  font-size: 0.92rem;
 }
 
 .auth-field input:focus {
@@ -326,9 +328,9 @@
 
 .auth-status {
   min-height: 20px;
-  margin: 12px 0 0;
-  font-size: 0.86rem;
-  line-height: 1.45;
+  margin: 8px 0 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
   color: #ffda36;
 }
 
@@ -478,6 +480,152 @@
   .auth-panel {
     border-left: 0;
     border-top: 1px solid rgba(255, 255, 255, 0.14);
-    padding: 28px 20px 44px;
+    padding: 24px 18px 36px;
   }
 }
+
+/* Account Settings & 30-day self-deletion modal */
+.skn-account-modal {
+  width: min(560px, 100%);
+}
+
+.acc-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #1b1b1f;
+  margin-bottom: 14px;
+}
+
+.acc-avatar-preview {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: #ff5b36;
+  color: #14110f;
+  font: 700 24px / 1 'Be Vietnam Pro', sans-serif;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+}
+
+.acc-avatar-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.acc-avatar-meta {
+  display: grid;
+  gap: 6px;
+}
+
+.acc-avatar-meta small {
+  font-size: 0.76rem;
+  color: rgba(246, 243, 235, 0.65);
+  line-height: 1.45;
+}
+
+.acc-avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.acc-section {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.acc-section:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.acc-section h3 {
+  margin: 0;
+  font-size: 0.86rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #ffda36;
+}
+
+.acc-field {
+  display: grid;
+  gap: 5px;
+}
+
+.acc-field span {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: rgba(246, 243, 235, 0.86);
+}
+
+.acc-field input,
+.acc-field select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #0d0d0f;
+  color: #fffdf4;
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.acc-field input:focus,
+.acc-field select:focus {
+  outline: none;
+  border-color: #ffda36;
+}
+
+.acc-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #1b1b1f;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.84rem;
+}
+
+.acc-danger-box {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.08);
+  display: grid;
+  gap: 10px;
+}
+
+.acc-danger-box h3 {
+  color: #fca5a5;
+}
+
+.acc-danger-box p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: rgba(254, 226, 226, 0.88);
+}
+
+.acc-danger-btn {
+  border: 1px solid rgba(239, 68, 68, 0.65);
+  background: rgba(239, 68, 68, 0.18);
+  color: #fecaca;
+}
+
+.acc-danger-btn:hover {
+  background: rgba(239, 68, 68, 0.34);
+}
+

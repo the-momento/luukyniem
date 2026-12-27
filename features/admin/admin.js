@@ -9,7 +9,7 @@ import { isAdminIdentity, isCleanupWorkerConfigured, SECURITY_CONFIG } from '../
 import { escapeHtml } from '../../core/dom.js'
 import { formatBytes } from '../../core/guard.js'
 import { defaultStorage } from '../../storage/storage.js'
-import { buildPublicAlbumUrl, DEFAULT_SITE_CONFIG, formatVnd } from '../legal/legal.js'
+import { buildPublicAlbumUrl, DEFAULT_SITE_CONFIG, formatVnd, normalizePlans } from '../legal/legal.js'
 
 const LOCAL_SESSION_KEY = 'skn_active_session_v1'
 const MODE_LABELS = {
@@ -395,18 +395,26 @@ function createAdminController() {
     const rows = trashList
       .map((q) => {
         const cd = getTrashCountdown(q, now)
+        const srcLabel =
+          q.deletionSource === 'user_request'
+            ? '<span class="ad-badge is-suspended">Người dùng tự yêu cầu</span>'
+            : '<span class="ad-badge is-active" style="background:rgba(148,163,184,0.16);color:#cbd5e1">Admin chuyển vào</span>'
         return `<tr>
           <td class="ad-user-cell">
             <strong>${escapeHtml(q.username || q.uid)}</strong>
             <small>${escapeHtml(q.email || 'Chưa liên kết Gmail')}</small>
           </td>
+          <td>${srcLabel}</td>
           <td>${escapeHtml(formatBytes(q.storageUsedBytes || 0))}</td>
           <td>${escapeHtml(formatDateVi(q.deletedAt))}</td>
           <td>
             <span class="ad-badge ${cd.expired ? 'is-trash' : 'is-suspended'}">${escapeHtml(cd.label)}</span>
           </td>
           <td>
-            <button type="button" class="ad-btn ad-btn-sm ad-btn-primary" data-action="restore" data-uid="${escapeHtml(q.uid)}">Khôi phục</button>
+            <div class="ad-actions-col">
+              <button type="button" class="ad-btn ad-btn-sm ad-btn-primary" data-action="restore" data-uid="${escapeHtml(q.uid)}">Khôi phục</button>
+              <button type="button" class="ad-btn ad-btn-sm ad-btn-danger" data-run-cleanup ${cd.expired ? '' : 'disabled title="Chỉ dọn được sau 30 ngày"'}>Xóa vĩnh viễn</button>
+            </div>
           </td>
         </tr>`
       })
@@ -414,10 +422,10 @@ function createAdminController() {
 
     return `<div class="ad-card-head">
         <div>
-          <h2>Mục trong thùng rác (${trashList.length}) — Quá hạn 30 ngày: ${expiredCount}</h2>
+          <h2>Mục chờ xóa 30 ngày (${trashList.length}) — Đã quá hạn: ${expiredCount}</h2>
           <p>${
             isCleanupWorkerConfigured()
-              ? 'Đã gắn Worker dọn dẹp tự động. Chỉ các mục quá hạn 30 ngày mới được gửi lệnh dọn.'
+              ? 'Đã gắn Worker dọn dẹp tự động. Chỉ các mục quá hạn 30 ngày mới được gửi lệnh dọn vĩnh viễn.'
               : 'Đang khóa xóa cứng trên Cloud Firestore (allow delete: if false). Khi bấm xác nhận dọn rác ở chế độ localProvider, hệ thống chỉ dọn các mục cục bộ đã quá hạn 30 ngày.'
           }</p>
         </div>
@@ -430,6 +438,7 @@ function createAdminController() {
           <thead>
             <tr>
               <th>Tài khoản</th>
+              <th>Nguồn yêu cầu</th>
               <th>Dung lượng chiếm dụng</th>
               <th>Ngày vào thùng rác</th>
               <th>Đếm ngược 30 ngày</th>
@@ -559,6 +568,56 @@ function createAdminController() {
         </div>
 
         <div class="ad-settings-section">
+          <h3>Chế độ thu phí &amp; 3 Gói dịch vụ (Tiêu chuẩn — Nâng cao — VIP)</h3>
+          <label class="ad-toggle-row">
+            <input type="checkbox" name="billingEnabled" value="1" ${cfg.billingEnabled === true ? 'checked' : ''} />
+            <span>
+              <strong>Bật thu phí mở khóa Link &amp; Mã QR công khai</strong>
+              <small>${
+                cfg.billingEnabled === true
+                  ? 'Đang BẬT thu phí: trang chưa mở khóa (isPaid: false) sẽ hiện hướng dẫn thanh toán.'
+                  : 'Đang TẮT thu phí (giai đoạn ra mắt): mọi người dùng được trải nghiệm 100% đặc quyền VIP & mã QR miễn phí.'
+              }</small>
+            </span>
+          </label>
+          <label class="ad-field" style="margin-top:0.85rem">
+            <span>Thông báo trải nghiệm hiển thị trong modal Nâng cấp gói</span>
+            <input type="text" name="activePlanNotice" maxlength="200" value="${escapeHtml(cfg.activePlanNotice || DEFAULT_SITE_CONFIG.activePlanNotice)}" />
+          </label>
+          <div class="ad-plans-editor">
+            ${normalizePlans(cfg.plans)
+              .slice(0, 3)
+              .map(
+                (pl, idx) => `<div class="ad-plan-editor-card">
+                  <h4>Gói ${idx + 1}: ${escapeHtml(pl.name)}</h4>
+                  <input type="hidden" name="plan_${idx}_id" value="${escapeHtml(pl.id)}" />
+                  <label class="ad-field">
+                    <span>Tên gói</span>
+                    <input type="text" name="plan_${idx}_name" maxlength="60" value="${escapeHtml(pl.name)}" />
+                  </label>
+                  <label class="ad-field">
+                    <span>Giá (VNĐ)</span>
+                    <input type="number" name="plan_${idx}_priceVnd" min="0" step="1000" value="${Number(pl.priceVnd || 0)}" />
+                  </label>
+                  <label class="ad-field">
+                    <span>Nhãn nổi bật (badge)</span>
+                    <input type="text" name="plan_${idx}_badge" maxlength="40" value="${escapeHtml(pl.badge || '')}" />
+                  </label>
+                  <label class="ad-field">
+                    <span>Mô tả ngắn</span>
+                    <input type="text" name="plan_${idx}_desc" maxlength="180" value="${escapeHtml(pl.desc || '')}" />
+                  </label>
+                  <label class="ad-field">
+                    <span>Quyền lợi (mỗi dòng 1 mục)</span>
+                    <textarea name="plan_${idx}_features" rows="4">${escapeHtml((pl.features || []).join('\n'))}</textarea>
+                  </label>
+                </div>`,
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="ad-settings-section">
           <h3>Cấu hình Gói mở khóa &amp; Chuyển khoản</h3>
           <div class="ad-form-grid">
             <label class="ad-field">
@@ -567,7 +626,7 @@ function createAdminController() {
             </label>
             <label class="ad-field">
               <span>Giá gói mặc định (VNĐ)</span>
-              <input type="number" name="defaultPriceVnd" min="0" step="1000" value="${Number(cfg.defaultPriceVnd || 0)}" placeholder="0" />
+              <input type="number" name="defaultPriceVnd" min="0" step="1000" value="${Number(cfg.defaultPriceVnd || 0)}" placeholder="99000" />
             </label>
             <label class="ad-field">
               <span>Tên ngân hàng</span>
@@ -955,6 +1014,21 @@ function createAdminController() {
       if (!e.target.matches('[data-site-config-form]')) return
       e.preventDefault()
       const fd = new FormData(e.target)
+      const plans = [0, 1, 2].map((idx) => {
+        const rawFeatures = String(fd.get(`plan_${idx}_features`) || '')
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 12)
+        return {
+          id: String(fd.get(`plan_${idx}_id`) || ['standard', 'pro', 'vip'][idx]).trim(),
+          name: String(fd.get(`plan_${idx}_name`) || '').trim() || ['Tiêu chuẩn', 'Nâng cao', 'VIP'][idx],
+          priceVnd: Math.max(0, Math.round(Number(fd.get(`plan_${idx}_priceVnd`) || 0))),
+          badge: String(fd.get(`plan_${idx}_badge`) || '').trim().slice(0, 40),
+          desc: String(fd.get(`plan_${idx}_desc`) || '').trim().slice(0, 180),
+          features: rawFeatures,
+        }
+      })
       const nextCfg = {
         ownerName: String(fd.get('ownerName') || '').trim(),
         taxCode: String(fd.get('taxCode') || 'Đang cập nhật').trim() || 'Đang cập nhật',
@@ -963,6 +1037,9 @@ function createAdminController() {
         address: String(fd.get('address') || '').trim(),
         defaultPlanName: String(fd.get('defaultPlanName') || '').trim(),
         defaultPriceVnd: Math.max(0, Number(fd.get('defaultPriceVnd') || 0)),
+        billingEnabled: fd.get('billingEnabled') === '1',
+        activePlanNotice: String(fd.get('activePlanNotice') || '').trim().slice(0, 200),
+        plans,
         bankName: String(fd.get('bankName') || '').trim(),
         bankAccountNumber: String(fd.get('bankAccountNumber') || '').trim(),
         bankAccountHolder: String(fd.get('bankAccountHolder') || '').trim(),
@@ -972,11 +1049,11 @@ function createAdminController() {
       }
       try {
         const saved = await defaultStorage.siteConfig.savePublicConfig(nextCfg)
-        siteConfig = { ...DEFAULT_SITE_CONFIG, ...saved }
+        siteConfig = { ...DEFAULT_SITE_CONFIG, ...saved, plans: normalizePlans(saved.plans) }
         notice = {
           text: isDemoMode
-            ? 'Đã lưu cấu hình Pháp lý & Thanh toán (cục bộ localProvider).'
-            : 'Đã lưu cấu hình Pháp lý & Thanh toán lên Firestore (site_config/public).',
+            ? 'Đã lưu cấu hình Pháp lý, 3 Gói dịch vụ & Thanh toán (cục bộ localProvider).'
+            : 'Đã lưu cấu hình Pháp lý, 3 Gói dịch vụ & Thanh toán lên Firestore (site_config/public).',
           kind: 'success',
         }
       } catch (err) {

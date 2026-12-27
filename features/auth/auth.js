@@ -649,6 +649,10 @@ export function init(context) {
       linkedGmail: profile?.linkedGmail || (verifiedGmail ? email : ''),
       gmailVerified: Boolean(profile?.gmailVerified || verifiedGmail),
       authProvider: isGoogle ? 'google' : 'password',
+      avatarUrl: profile?.avatarUrl || '',
+      defaultPrivacy: ['private', 'linked', 'selected'].includes(profile?.defaultPrivacy)
+        ? profile.defaultPrivacy
+        : 'linked',
       isCloud: true,
     }
     storage.setCloudSession?.({ enabled: true, uid: user.uid })
@@ -683,10 +687,13 @@ export function init(context) {
     try {
       const q = await storage.admin.getQuota(uid)
       if (q?.status === 'suspended' || q?.status === 'trash') {
+        const msg =
+          q.status === 'trash'
+            ? 'Tài khoản này đang ở trạng thái Chờ xóa (30 ngày) và đã tạm khóa đăng nhập. Vui lòng liên hệ quản trị viên nếu muốn khôi phục.'
+            : fallbackMessage ||
+              'Tài khoản này đang tạm khóa. Vui lòng liên hệ quản trị viên.'
         renderGate({
-          status:
-            fallbackMessage ||
-            'Tài khoản này đang tạm khóa hoặc nằm trong Thùng rác chờ dọn dẹp. Vui lòng liên hệ quản trị viên.',
+          status: msg,
           isError: true,
         })
         return false
@@ -982,7 +989,7 @@ export function init(context) {
     finishGate(updated)
   }
 
-  async function signOut() {
+  async function signOut({ notice = 'Đã đăng xuất khỏi tài khoản.', isError = false } = {}) {
     try {
       await storage.auth.signOut()
     } catch {
@@ -996,7 +1003,353 @@ export function init(context) {
     const writer = storage?.setGlobalMeta || storage?.setMeta
     if (writer) await withTimeout(writer(LOCAL_SESSION_KEY, null), 1500, null)
     if (context?.emit) context.emit('auth:changed', null)
-    renderGate({ status: 'Đã đăng xuất khỏi tài khoản.' })
+    closeAccountModal()
+    renderGate({ status: notice, isError })
+  }
+
+  let accountModalEl = null
+  let pendingAvatarDataUrl = null
+  let pendingAvatarFile = null
+
+  function closeAccountModal() {
+    if (!accountModalEl) return
+    accountModalEl.hidden = true
+    accountModalEl.innerHTML = ''
+    pendingAvatarDataUrl = null
+    pendingAvatarFile = null
+    document.documentElement.classList.remove('has-skn-modal')
+  }
+
+  function ensureAccountModal() {
+    if (accountModalEl && accountModalEl.isConnected) return accountModalEl
+    accountModalEl = document.createElement('div')
+    accountModalEl.className = 'skn-modal-backdrop'
+    accountModalEl.id = 'skn-account-overlay'
+    accountModalEl.hidden = true
+    accountModalEl.setAttribute('role', 'dialog')
+    accountModalEl.setAttribute('aria-modal', 'true')
+    accountModalEl.setAttribute('aria-label', 'Thông tin và Cài đặt tài khoản')
+    document.body.appendChild(accountModalEl)
+    accountModalEl.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-acc-close]') || e.target === accountModalEl) {
+        closeAccountModal()
+        return
+      }
+      if (e.target.closest('[data-acc-link-gmail]')) {
+        closeAccountModal()
+        renderGate({ session: currentSession })
+        return
+      }
+      if (e.target.closest('[data-acc-clear-avatar]')) {
+        pendingAvatarDataUrl = ''
+        pendingAvatarFile = null
+        const preview = accountModalEl.querySelector('[data-acc-avatar-box]')
+        if (preview) {
+          preview.textContent = (currentSession?.displayName || 'B').trim().charAt(0).toUpperCase()
+        }
+        return
+      }
+      if (e.target.closest('[data-acc-delete-submit]')) {
+        const confirmChk = accountModalEl.querySelector('[data-acc-delete-confirm]')
+        const statusEl = accountModalEl.querySelector('[data-acc-status]')
+        if (!confirmChk?.checked) {
+          if (statusEl) {
+            statusEl.textContent = 'Vui lòng tích xác nhận trước khi vô hiệu hóa tài khoản.'
+            statusEl.style.color = '#fca5a5'
+          }
+          return
+        }
+        const uid = currentSession?.uid || currentSession?.memberId || currentSession?.username
+        if (!uid) return
+        try {
+          await storage.admin?.requestAccountDeletion?.(uid)
+          await signOut({
+            notice: 'Tài khoản đã chuyển vào trạng thái Chờ xóa (30 ngày) và tạm khóa đăng nhập. Nếu muốn khôi phục trong 30 ngày, vui lòng liên hệ quản trị viên.',
+            isError: true,
+          })
+        } catch (err) {
+          if (statusEl) {
+            statusEl.textContent = err?.message || 'Không thể gửi yêu cầu xóa tài khoản lúc này.'
+            statusEl.style.color = '#fca5a5'
+          }
+        }
+      }
+    })
+    accountModalEl.addEventListener('change', async (e) => {
+      if (!e.target.matches('[data-acc-avatar-input]')) return
+      const file = e.target.files?.[0]
+      if (!file) return
+      const statusEl = accountModalEl.querySelector('[data-acc-status]')
+      try {
+        const compressed = await storage.compressImage(file, 320, 0.85)
+        pendingAvatarDataUrl = compressed.src
+        pendingAvatarFile = file
+        const preview = accountModalEl.querySelector('[data-acc-avatar-box]')
+        if (preview) {
+          preview.innerHTML = `<img src="${escapeHtml(compressed.src)}" alt="Xem trước ảnh đại diện" />`
+        }
+        if (statusEl) {
+          statusEl.textContent = 'Đã nén & xóa EXIF/GPS ảnh đại diện. Bấm "Lưu thay đổi" để áp dụng.'
+          statusEl.style.color = '#86efac'
+        }
+      } catch (err) {
+        if (statusEl) {
+          statusEl.textContent = err?.message || 'Không thể xử lý ảnh đại diện.'
+          statusEl.style.color = '#fca5a5'
+        }
+      }
+    })
+    accountModalEl.addEventListener('submit', async (e) => {
+      if (e.target.matches('[data-acc-profile-form]')) {
+        e.preventDefault()
+        const statusEl = accountModalEl.querySelector('[data-acc-status]')
+        const fd = new FormData(e.target)
+        const nextName = String(fd.get('displayName') || '').trim().slice(0, 60)
+        const nextPrivacy = ['private', 'linked', 'selected'].includes(fd.get('defaultPrivacy'))
+          ? fd.get('defaultPrivacy')
+          : 'linked'
+        if (!nextName) {
+          if (statusEl) statusEl.textContent = 'Vui lòng nhập tên hiển thị.'
+          return
+        }
+        let nextAvatarUrl = currentSession?.avatarUrl || ''
+        if (pendingAvatarDataUrl === '') {
+          nextAvatarUrl = ''
+        } else if (pendingAvatarDataUrl) {
+          if (currentSession?.isCloud && pendingAvatarFile && storage?.uploadMedia) {
+            try {
+              const res = await storage.uploadMedia(pendingAvatarFile, {
+                folder: 'avatars',
+                visibility: 'public',
+                maxWidth: 320,
+                quality: 0.85,
+              })
+              nextAvatarUrl = res?.url || res?.src || ''
+            } catch {
+              nextAvatarUrl = ''
+              if (statusEl) {
+                statusEl.textContent = 'Chưa tải được ảnh đại diện lên R2. Vui lòng thử lại sau.'
+                statusEl.style.color = '#fde68a'
+              }
+            }
+          } else {
+            nextAvatarUrl = pendingAvatarDataUrl
+          }
+        }
+        try {
+          if (currentSession?.isCloud && storage?.auth?.saveUserProfile) {
+            await storage.auth.saveUserProfile({
+              displayName: nextName,
+              username: currentSession.username,
+              code: nextName.charAt(0).toUpperCase(),
+              linkedGmail: currentSession.linkedGmail || '',
+              gmailVerified: Boolean(currentSession.gmailVerified),
+              authProvider: currentSession.authProvider || 'google',
+              avatarUrl: nextAvatarUrl.startsWith('data:') ? '' : nextAvatarUrl,
+              defaultPrivacy: nextPrivacy,
+            })
+          }
+          const updated = {
+            ...currentSession,
+            displayName: nextName,
+            avatarUrl: nextAvatarUrl,
+            defaultPrivacy: nextPrivacy,
+          }
+          await saveSession(updated)
+          const members = (await storage?.getMembers?.()) || []
+          if (updated.memberId && members.some((m) => m.id === updated.memberId)) {
+            await storage.saveMembers(
+              members.map((m) =>
+                m.id === updated.memberId
+                  ? { ...m, name: nextName, code: nextName.charAt(0).toUpperCase() }
+                  : m,
+              ),
+            )
+          }
+          pendingAvatarDataUrl = null
+          pendingAvatarFile = null
+          if (statusEl) {
+            statusEl.textContent = 'Đã lưu thông tin tài khoản thành công.'
+            statusEl.style.color = '#86efac'
+          }
+          if (context?.emit) context.emit('auth:changed', updated)
+        } catch (err) {
+          if (statusEl) {
+            statusEl.textContent = err?.message || 'Không thể lưu thông tin tài khoản.'
+            statusEl.style.color = '#fca5a5'
+          }
+        }
+        return
+      }
+      if (e.target.matches('[data-acc-pw-form]')) {
+        e.preventDefault()
+        const statusEl = accountModalEl.querySelector('[data-acc-status]')
+        const fd = new FormData(e.target)
+        const curPw = String(fd.get('currentPassword') || '')
+        const newPw = String(fd.get('newPassword') || '')
+        const confirmPw = String(fd.get('confirmPassword') || '')
+        if (newPw.length < 6) {
+          if (statusEl) {
+            statusEl.textContent = 'Mật khẩu mới cần ít nhất 6 ký tự.'
+            statusEl.style.color = '#fca5a5'
+          }
+          return
+        }
+        if (newPw !== confirmPw) {
+          if (statusEl) {
+            statusEl.textContent = 'Mật khẩu xác nhận chưa trùng khớp.'
+            statusEl.style.color = '#fca5a5'
+          }
+          return
+        }
+        try {
+          if (currentSession?.isCloud) {
+            await storage.auth.changePassword(curPw, newPw)
+          } else {
+            const accounts = await readLocalAccounts()
+            const idx = accounts.findIndex((a) => a.username === currentSession?.username)
+            if (idx < 0) throw new Error('Không tìm thấy tài khoản cục bộ.')
+            const acc = accounts[idx]
+            let ok = false
+            if (acc.passwordAlgo === 'pbkdf2-v2' && acc.passwordSalt) {
+              ok = await verifyPasswordPbkdf2(curPw, { hash: acc.passwordHash, salt: acc.passwordSalt })
+            } else {
+              ok = (await hashPasswordWithSalt(curPw, acc.salt)) === acc.passwordHash
+            }
+            if (!ok) throw new Error('Mật khẩu hiện tại chưa chính xác.')
+            const salt = randomHex(12)
+            accounts[idx] = {
+              ...acc,
+              salt,
+              passwordHash: await hashPasswordWithSalt(newPw, salt),
+              passwordAlgo: '',
+            }
+            await writeLocalAccounts(accounts)
+          }
+          e.target.reset()
+          if (statusEl) {
+            statusEl.textContent = 'Đã đổi mật khẩu thành công!'
+            statusEl.style.color = '#86efac'
+          }
+        } catch (err) {
+          if (statusEl) {
+            statusEl.textContent = err?.message || 'Không thể đổi mật khẩu. Hãy kiểm tra lại mật khẩu hiện tại.'
+            statusEl.style.color = '#fca5a5'
+          }
+        }
+      }
+    })
+    return accountModalEl
+  }
+
+  function openAccountModal() {
+    if (!currentSession) {
+      renderGate()
+      return
+    }
+    pendingAvatarDataUrl = null
+    pendingAvatarFile = null
+    const el = ensureAccountModal()
+    const isGoogleOnly = currentSession.authProvider === 'google'
+    const initial = (currentSession.displayName || currentSession.username || 'B').trim().charAt(0).toUpperCase()
+    const defPrivacy = ['private', 'linked', 'selected'].includes(currentSession.defaultPrivacy)
+      ? currentSession.defaultPrivacy
+      : 'linked'
+    el.innerHTML = `<div class="skn-modal-card skn-account-modal">
+      <div class="skn-modal-head">
+        <div>
+          <p class="skn-modal-eyebrow">Quản lý tài khoản</p>
+          <h2>Thông tin &amp; Cài đặt</h2>
+        </div>
+        <button type="button" class="skn-modal-close" data-acc-close aria-label="Đóng">Đóng ×</button>
+      </div>
+      <div class="skn-modal-body">
+        <div class="acc-avatar-row">
+          <div class="acc-avatar-preview" data-acc-avatar-box>${
+            currentSession.avatarUrl
+              ? `<img src="${escapeHtml(currentSession.avatarUrl)}" alt="Ảnh đại diện" />`
+              : escapeHtml(initial)
+          }</div>
+          <div class="acc-avatar-meta">
+            <div class="acc-avatar-actions">
+              <label class="skn-btn skn-btn-sm" style="cursor:pointer">
+                Đổi ảnh đại diện
+                <input type="file" accept="image/*" data-acc-avatar-input hidden />
+              </label>
+              <button type="button" class="skn-btn skn-btn-sm skn-btn-ghost" data-acc-clear-avatar>Gỡ ảnh</button>
+            </div>
+            <small>Ảnh được nén gọn &amp; tự động xóa vị trí EXIF/GPS ngay trên trình duyệt trước khi lưu.</small>
+          </div>
+        </div>
+
+        <form class="acc-section" data-acc-profile-form>
+          <h3>Hồ sơ &amp; Quyền riêng tư mặc định</h3>
+          <label class="acc-field">
+            <span>Tên hiển thị</span>
+            <input type="text" name="displayName" required maxlength="60" value="${escapeHtml(currentSession.displayName || '')}" />
+          </label>
+          <label class="acc-field">
+            <span>Quyền xem mặc định khi tạo album mới</span>
+            <select name="defaultPrivacy">
+              <option value="linked" ${defPrivacy === 'linked' ? 'selected' : ''}>Chia sẻ trong ngăn tương ứng</option>
+              <option value="private" ${defPrivacy === 'private' ? 'selected' : ''}>Chỉ mình tôi xem (Riêng tư)</option>
+              <option value="selected" ${defPrivacy === 'selected' ? 'selected' : ''}>Chọn từng người xem</option>
+            </select>
+          </label>
+          <div>
+            <button type="submit" class="skn-btn skn-btn-primary">Lưu thay đổi hồ sơ</button>
+          </div>
+        </form>
+
+        <div class="acc-section">
+          <h3>Gmail liên kết &amp; Mật khẩu</h3>
+          <div class="acc-info-row">
+            <div>
+              <strong>${escapeHtml(currentSession.linkedGmail || 'Chưa liên kết Gmail')}</strong><br/>
+              <small style="opacity:0.7">${currentSession.gmailVerified ? 'Đã xác minh bảo mật' : 'Chưa xác minh'}</small>
+            </div>
+            ${currentSession.gmailVerified ? '' : '<button type="button" class="skn-btn skn-btn-sm" data-acc-link-gmail>Liên kết Gmail</button>'}
+          </div>
+          ${
+            isGoogleOnly
+              ? `<p class="skn-legal-note" style="margin-top:0">Bạn đang đăng nhập bằng tài khoản <strong>Google</strong> nên không có mật khẩu riêng tại Sổ Kỷ Niệm. Để đổi mật khẩu, hãy quản lý trực tiếp trong Tài khoản Google của bạn.</p>`
+              : `<form class="acc-section" style="padding:4px 0 0;border:0" data-acc-pw-form>
+                  <label class="acc-field">
+                    <span>Mật khẩu hiện tại</span>
+                    <input type="password" name="currentPassword" required autocomplete="current-password" />
+                  </label>
+                  <label class="acc-field">
+                    <span>Mật khẩu mới (tối thiểu 6 ký tự)</span>
+                    <input type="password" name="newPassword" required minlength="6" autocomplete="new-password" />
+                  </label>
+                  <label class="acc-field">
+                    <span>Nhập lại mật khẩu mới</span>
+                    <input type="password" name="confirmPassword" required minlength="6" autocomplete="new-password" />
+                  </label>
+                  <div>
+                    <button type="submit" class="skn-btn">Đổi mật khẩu</button>
+                  </div>
+                </form>`
+          }
+        </div>
+
+        <div class="acc-danger-box">
+          <h3>Vùng nguy hiểm · Xóa / Vô hiệu hóa tài khoản</h3>
+          <p>Tài khoản sẽ chuyển ngay sang trạng thái <strong>Chờ xóa (30 ngày)</strong>, tự động đăng xuất và tạm khóa đăng nhập. Quản trị viên có thể khôi phục trong 30 ngày trước khi dọn dẹp vĩnh viễn.</p>
+          <label class="auth-terms-row">
+            <input type="checkbox" data-acc-delete-confirm />
+            <span>Tôi hiểu và xác nhận muốn vô hiệu hóa tài khoản này (chờ xóa 30 ngày).</span>
+          </label>
+          <div>
+            <button type="button" class="skn-btn acc-danger-btn" data-acc-delete-submit>Vô hiệu hóa tài khoản</button>
+          </div>
+        </div>
+
+        <p class="skn-share-status" role="status" data-acc-status></p>
+      </div>
+    </div>`
+    el.hidden = false
+    document.documentElement.classList.add('has-skn-modal')
   }
 
   async function findUserByIdentifier(identifier) {
@@ -1256,6 +1609,7 @@ export function init(context) {
     isGmailVerified: () => isGmailSecuritySatisfied(currentSession),
     openLoginModal: () => renderGate(),
     openLinkGmailModal: () => renderGate({ session: currentSession }),
+    openAccountModal,
     signOut,
     findUserByIdentifier,
   }

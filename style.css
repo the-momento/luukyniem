@@ -23,7 +23,7 @@ figure {
 body,
 button {
   font:
-    var(--label) / 1.12 Anton,
+    var(--label) / 1.28 Anton,
     Impact,
     sans-serif;
   text-transform: uppercase;
@@ -165,7 +165,7 @@ nav button,
 footer > * {
   position: relative;
 }
-nav a[aria-current]:before {
+nav a:not(.header-nav-link)[aria-current]:before {
   content: '';
   position: absolute;
   background: currentColor;
@@ -174,7 +174,7 @@ nav a[aria-current]:before {
   left: -0.76em;
   border-radius: 100%;
 }
-nav > *:after,
+nav > *:not(.header-primary-nav):not(.top-menu-btn):after,
 footer > *:after,
 .index-link:after {
   content: '';
@@ -191,6 +191,7 @@ footer > *:after,
 /* The main image and its lettering share a vertical center. */
 .gallery {
   height: calc(100svh - var(--head));
+  height: calc(100dvh - var(--head));
   min-height: 430px;
   display: grid;
   grid-template-rows: 1fr clamp(94px, 13.5svh, 168px);
@@ -421,13 +422,13 @@ article h2,
 article p,
 .copy {
   font:
-    500 clamp(17px, 1.45vw, 25px) / 1.45 Archivo,
+    500 clamp(17px, 1.45vw, 25px) / 1.56 Archivo,
     Arial,
     sans-serif;
   text-transform: none;
   max-width: 46ch;
   margin-top: 1.25em;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
 }
 .portrait > img:first-child {
   width: 100%;
@@ -505,7 +506,7 @@ body[data-page='about'] .brand img {
   .sticker:hover {
     transform: rotate(-35deg);
   }
-  nav > *:hover:after,
+  nav > *:not(.header-primary-nav):not(.top-menu-btn):hover:after,
   footer > *:hover:after,
   .index-link:hover:after {
     transform: scaleX(1);

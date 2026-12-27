@@ -706,3 +706,87 @@ body {
   border-top: 1px solid var(--ad-border);
 }
 
+.ad-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--ad-border);
+  background: var(--ad-bg);
+  cursor: pointer;
+}
+
+.ad-toggle-row input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: var(--ad-accent);
+  flex-shrink: 0;
+}
+
+.ad-toggle-row span {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.ad-toggle-row strong {
+  font-size: 0.9rem;
+  color: var(--ad-ink);
+}
+
+.ad-toggle-row small {
+  font-size: 0.78rem;
+  color: var(--ad-muted);
+  line-height: 1.45;
+}
+
+.ad-plans-editor {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.ad-plan-editor-card {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--ad-border);
+  background: var(--ad-bg);
+}
+
+.ad-plan-editor-card h4 {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #ffda36;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ad-field textarea {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--ad-border);
+  background: var(--ad-surface);
+  color: var(--ad-ink);
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.ad-field textarea:focus {
+  outline: 2px solid var(--ad-accent);
+  outline-offset: 1px;
+}
+
+@media (max-width: 960px) {
+  .ad-plans-editor {
+    grid-template-columns: 1fr;
+  }
+}
+
+

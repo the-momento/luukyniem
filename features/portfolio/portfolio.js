@@ -1864,6 +1864,15 @@ document.addEventListener('click', async (e) => {
     context.getFeature('auth')?.openLinkGmailModal?.()
     return
   }
+  if (e.target.closest('[data-open-account]')) {
+    if (isTopMenuOpen) closeTopMenu()
+    context.getFeature('auth')?.openAccountModal?.()
+    return
+  }
+  if (e.target.closest('[data-open-plans]')) {
+    if (isTopMenuOpen) closeTopMenu()
+    return
+  }
   const visBtn = e.target.closest('[data-studio-visibility]')
   if (visBtn) {
     studioState.mediaVisibility = visBtn.dataset.studioVisibility === 'encrypted' ? 'encrypted' : 'public'

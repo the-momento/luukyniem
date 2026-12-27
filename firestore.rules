@@ -46,10 +46,16 @@ service cloud.firestore {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
     }
 
+    function isBillingOffPublic() {
+      return !exists(/databases/$(database)/documents/site_config/public)
+        || !('billingEnabled' in get(/databases/$(database)/documents/site_config/public).data)
+        || get(/databases/$(database)/documents/site_config/public).data.billingEnabled == false;
+    }
+
     // --- Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'username', 'displayName', 'code', 'gmailVerified', 'authProvider', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'username', 'displayName', 'code', 'role', 'accent', 'linkedGmail', 'gmailVerified', 'authProvider', 'termsAcceptedAt', 'termsVersion', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'code', 'role', 'accent', 'linkedGmail', 'gmailVerified', 'authProvider', 'avatarUrl', 'defaultPrivacy', 'termsAcceptedAt', 'termsVersion', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 40
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
@@ -59,6 +65,8 @@ service cloud.firestore {
         && isValidOptionalString(data, 'linkedGmail', 120)
         && data.gmailVerified is bool
         && data.authProvider in ['google', 'password', 'local']
+        && isValidOptionalString(data, 'avatarUrl', 512)
+        && (!('defaultPrivacy' in data) || data.defaultPrivacy in ['private', 'linked', 'selected'])
         && isValidOptionalString(data, 'termsAcceptedAt', 40)
         && isValidOptionalString(data, 'termsVersion', 32)
         && data.createdAt is timestamp
@@ -113,8 +121,9 @@ service cloud.firestore {
       return data.keys().hasAll(['updatedAt'])
         && data.keys().hasOnly([
           'ownerName', 'taxCode', 'supportEmail', 'supportPhone', 'address',
-          'defaultPlanName', 'defaultPriceVnd', 'bankName', 'bankAccountNumber',
-          'bankAccountHolder', 'bankTransferPrefix', 'bankQrUrl', 'bankQrPayload', 'updatedAt'
+          'defaultPlanName', 'defaultPriceVnd', 'billingEnabled', 'activePlanNotice', 'plans',
+          'bankName', 'bankAccountNumber', 'bankAccountHolder', 'bankTransferPrefix',
+          'bankQrUrl', 'bankQrPayload', 'updatedAt'
         ])
         && isValidOptionalString(data, 'ownerName', 120)
         && isValidOptionalString(data, 'taxCode', 60)
@@ -123,6 +132,9 @@ service cloud.firestore {
         && isValidOptionalString(data, 'address', 240)
         && isValidOptionalString(data, 'defaultPlanName', 80)
         && (!('defaultPriceVnd' in data) || (data.defaultPriceVnd is number && data.defaultPriceVnd >= 0))
+        && (!('billingEnabled' in data) || data.billingEnabled is bool)
+        && isValidOptionalString(data, 'activePlanNotice', 200)
+        && (!('plans' in data) || (data.plans is list && data.plans.size() <= 5 && (data.plans.size() == 0 || data.plans[0] is map)))
         && isValidOptionalString(data, 'bankName', 80)
         && isValidOptionalString(data, 'bankAccountNumber', 60)
         && isValidOptionalString(data, 'bankAccountHolder', 120)
@@ -150,7 +162,7 @@ service cloud.firestore {
 
     function isValidAdminQuota(data, userId) {
       return data.keys().hasAll(['uid', 'storageUsedBytes', 'storageLimitBytes', 'dailyUploadCount', 'allowedModes', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'username', 'email', 'storageUsedBytes', 'storageLimitBytes', 'dailyUploadCount', 'dailyUploadLimit', 'dailyUploadDate', 'trafficViews', 'allowedModes', 'status', 'deletedAt', 'lastActiveAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'email', 'storageUsedBytes', 'storageLimitBytes', 'dailyUploadCount', 'dailyUploadLimit', 'dailyUploadDate', 'trafficViews', 'allowedModes', 'status', 'deletedAt', 'deletionSource', 'lastActiveAt', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId
         && isValidOptionalString(data, 'username', 40)
         && isValidOptionalString(data, 'email', 120)
@@ -163,6 +175,7 @@ service cloud.firestore {
         && isValidStringList(data.allowedModes, 30)
         && data.status in ['active', 'suspended', 'trash']
         && (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number)
+        && (!('deletionSource' in data) || data.deletionSource in ['', 'user_request', 'admin'])
         && (!('lastActiveAt' in data) || data.lastActiveAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -234,7 +247,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (incoming().gmailVerified == false || request.auth.token.email_verified == true)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'code', 'role', 'accent', 'linkedGmail', 'gmailVerified', 'authProvider', 'termsAcceptedAt', 'termsVersion', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'code', 'role', 'accent', 'linkedGmail', 'gmailVerified', 'authProvider', 'avatarUrl', 'defaultPrivacy', 'termsAcceptedAt', 'termsVersion', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -254,10 +267,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 3. Memory Albums (public get ONLY when unlocked isPaid==true & non-solo & non-private; admin unlocks isPaid; NO hard delete)
+    // 3. Memory Albums (public get when non-solo & non-private AND (isPaid==true OR free-VIP billingEnabled==false); admin unlocks isPaid; NO hard delete)
     match /albums/{albumId} {
       allow get: if isValidId(albumId) && (
-        (existing().category != 'solo' && existing().shareMode != 'private' && existing().isPaid == true) ||
+        (existing().category != 'solo' && existing().shareMode != 'private' && (existing().isPaid == true || isBillingOffPublic())) ||
         isAdmin() ||
         (isSignedIn() && (
           existing().ownerId == request.auth.uid ||
@@ -332,10 +345,16 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['storageLimitBytes', 'dailyUploadLimit', 'allowedModes', 'status', 'deletedAt', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['storageLimitBytes', 'dailyUploadLimit', 'allowedModes', 'status', 'deletedAt', 'deletionSource', 'updatedAt'])) ||
           (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['storageUsedBytes', 'dailyUploadCount', 'dailyUploadDate', 'trafficViews', 'lastActiveAt', 'username', 'email', 'updatedAt'])
             && incoming().storageUsedBytes >= existing().storageUsedBytes
-            && incoming().storageUsedBytes <= existing().storageLimitBytes)
+            && incoming().storageUsedBytes <= existing().storageLimitBytes) ||
+          (isOwner(uid)
+            && existing().status == 'active'
+            && incoming().status == 'trash'
+            && incoming().deletionSource == 'user_request'
+            && incoming().deletedAt is number
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deletedAt', 'deletionSource', 'updatedAt']))
         );
       allow delete: if false;
     }

@@ -8,6 +8,67 @@ const COOKIE_CONSENT_KEY = 'skn_cookie_consent_v1'
 export const CURRENT_TERMS_VERSION = '2026-12-v1'
 export const PUBLIC_BASE_URL = 'https://luukyniem.com'
 
+export const DEFAULT_PLANS = Object.freeze([
+  {
+    id: 'standard',
+    name: 'Tiêu chuẩn',
+    priceVnd: 99000,
+    badge: 'Khởi đầu',
+    desc: 'Phù hợp lưu giữ kỷ niệm cá nhân, cặp đôi hoặc chuyến đi ngắn ngày.',
+    features: [
+      'Tạo trang kỷ niệm không quảng cáo',
+      'Chia sẻ đường dẫn & mã QR cơ bản',
+      'Lưu trữ ảnh sắc nét đã xóa EXIF/GPS',
+      'Tùy chỉnh màu nền & phông chữ',
+    ],
+  },
+  {
+    id: 'pro',
+    name: 'Nâng cao',
+    priceVnd: 199000,
+    badge: 'Phổ biến',
+    desc: 'Dành cho gia đình, nhóm bạn và các cột mốc đáng nhớ cần nhiều không gian.',
+    features: [
+      'Toàn bộ quyền lợi gói Tiêu chuẩn',
+      'Mở rộng dung lượng ảnh & video kỷ niệm',
+      'Bật nhạc nền & hiệu ứng hạt bay riêng',
+      'Liên kết hai chiều theo từng ngăn riêng',
+    ],
+  },
+  {
+    id: 'vip',
+    name: 'VIP',
+    priceVnd: 299000,
+    badge: 'Đang trải nghiệm miễn phí',
+    desc: 'Trọn vẹn đặc quyền Sổ Kỷ Niệm, bảo mật cao và ưu tiên hỗ trợ trực tiếp.',
+    features: [
+      'Toàn bộ quyền lợi gói Nâng cao',
+      'Không giới hạn chia sẻ Link & tải mã QR PNG sắc nét',
+      'Mã hóa đầu cuối Zero-Knowledge cho ngăn Riêng tư',
+      'Hỗ trợ thiết lập & khôi phục dữ liệu ưu tiên',
+    ],
+  },
+])
+
+export function normalizePlans(rawPlans) {
+  if (!Array.isArray(rawPlans) || !rawPlans.length) {
+    return DEFAULT_PLANS.map((p) => ({ ...p, features: [...p.features] }))
+  }
+  return rawPlans.slice(0, 5).map((p, idx) => {
+    const fb = DEFAULT_PLANS[idx] || DEFAULT_PLANS[DEFAULT_PLANS.length - 1]
+    return {
+      id: String(p?.id || fb.id).trim().slice(0, 24) || fb.id,
+      name: String(p?.name || fb.name).trim().slice(0, 60) || fb.name,
+      priceVnd: Math.max(0, Number.isFinite(Number(p?.priceVnd)) ? Number(p.priceVnd) : fb.priceVnd),
+      badge: String(p?.badge ?? fb.badge).trim().slice(0, 40),
+      desc: String(p?.desc ?? fb.desc).trim().slice(0, 180),
+      features: Array.isArray(p?.features) && p.features.length
+        ? p.features.slice(0, 12).map((f) => String(f || '').trim()).filter(Boolean)
+        : [...fb.features],
+    }
+  })
+}
+
 export const DEFAULT_SITE_CONFIG = Object.freeze({
   brandName: 'Sổ Kỷ Niệm (LuuKyNiem.com)',
   ownerName: 'Chủ sở hữu Sổ Kỷ Niệm (cập nhật trong trang Admin)',
@@ -16,7 +77,10 @@ export const DEFAULT_SITE_CONFIG = Object.freeze({
   supportPhone: 'Đang cập nhật (Zalo / SĐT)',
   address: 'Đang cập nhật',
   defaultPlanName: 'Gói Mở Khóa Trang Kỷ Niệm',
-  defaultPriceVnd: 0,
+  defaultPriceVnd: 99000,
+  billingEnabled: false,
+  activePlanNotice: 'Đang miễn phí trải nghiệm 100% đặc quyền VIP trong giai đoạn ra mắt',
+  plans: DEFAULT_PLANS,
   bankName: 'Đang cập nhật',
   bankAccountNumber: 'Đang cập nhật',
   bankAccountHolder: 'Đang cập nhật',
@@ -153,12 +217,22 @@ export function init(context) {
     try {
       const loaded = await storage.siteConfig.getPublicConfig()
       if (loaded && typeof loaded === 'object') {
-        cachedConfig = { ...DEFAULT_SITE_CONFIG, ...loaded }
+        cachedConfig = {
+          ...DEFAULT_SITE_CONFIG,
+          ...loaded,
+          billingEnabled: Boolean(loaded.billingEnabled === true),
+          plans: normalizePlans(loaded.plans),
+        }
+        renderFooterContent()
       }
     } catch {
       // Giữ cấu hình mặc định an toàn khi offline
     }
     return cachedConfig
+  }
+
+  function isBillingEnabled() {
+    return cachedConfig.billingEnabled === true
   }
 
   function ensureOverlay() {
@@ -300,7 +374,7 @@ export function init(context) {
       return
     }
 
-    if (album.isPaid !== true) {
+    if (isBillingEnabled() && album.isPaid !== true) {
       await openPaymentGuideModal(album)
       return
     }
@@ -314,10 +388,15 @@ export function init(context) {
     )
     const el = ensureOverlay()
     el.setAttribute('aria-label', 'Chia sẻ trang kỷ niệm công khai')
+    const eyebrowText = isPrivateShare
+      ? 'Cần mở quyền xem công khai'
+      : isBillingEnabled()
+        ? 'Đã mở khóa công khai'
+        : 'Giai đoạn ra mắt · Đặc quyền VIP miễn phí'
     el.innerHTML = `<div class="skn-modal-card skn-share-modal">
       <div class="skn-modal-head">
         <div>
-          <p class="skn-modal-eyebrow">${isPrivateShare ? 'Cần mở quyền xem công khai' : 'Đã mở khóa công khai'}</p>
+          <p class="skn-modal-eyebrow">${eyebrowText}</p>
           <h2>Chia sẻ trang kỷ niệm</h2>
         </div>
         <button type="button" class="skn-modal-close" data-skn-close aria-label="Đóng">Đóng ×</button>
@@ -367,15 +446,156 @@ export function init(context) {
     }
   }
 
+  async function openPlansModal() {
+    const cfg = await refreshConfig()
+    const el = ensureOverlay()
+    const plans = normalizePlans(cfg.plans)
+    const billingOn = cfg.billingEnabled === true
+    const noticeText =
+      String(cfg.activePlanNotice || '').trim() || DEFAULT_SITE_CONFIG.activePlanNotice
+    const qrUrl = sanitizeUrl(cfg.bankQrUrl || '')
+    const qrPayload = String(cfg.bankQrPayload || '').trim()
+
+    el.setAttribute('aria-label', 'Bảng giá và Nâng cấp gói dịch vụ LuuKyNiem.com')
+    el.innerHTML = `<div class="skn-modal-card skn-plans-modal">
+      <div class="skn-modal-head">
+        <div>
+          <p class="skn-modal-eyebrow">Gói dịch vụ LuuKyNiem.com</p>
+          <h2>Nâng cấp gói</h2>
+        </div>
+        <button type="button" class="skn-modal-close" data-skn-close aria-label="Đóng">Đóng ×</button>
+      </div>
+      <div class="skn-modal-body">
+        ${
+          billingOn
+            ? `<p class="skn-plans-banner is-billing"><strong>Chế độ kích hoạt theo gói:</strong> Chọn gói phù hợp bên dưới và chuyển khoản để mở khóa toàn bộ tính năng.</p>`
+            : `<p class="skn-plans-banner"><strong>Đang trải nghiệm đặc quyền VIP miễn phí:</strong> ${escapeHtml(noticeText)}. Mọi tài khoản hiện đều được mở sẵn Link &amp; Mã QR công khai.</p>`
+        }
+        <div class="skn-plans-grid">
+          ${plans
+            .map((pl) => {
+              const isVip = pl.id === 'vip'
+              const isPro = pl.id === 'pro'
+              return `<article class="skn-plan-card${isVip ? ' is-vip' : isPro ? ' is-pro' : ''}">
+                ${pl.badge ? `<span class="skn-plan-badge">${escapeHtml(pl.badge)}</span>` : ''}
+                <h3>${escapeHtml(pl.name)}</h3>
+                <div class="skn-plan-price">${escapeHtml(formatVnd(pl.priceVnd))}</div>
+                <p class="skn-plan-desc">${escapeHtml(pl.desc || '')}</p>
+                <ul class="skn-plan-features">
+                  ${(pl.features || []).map((f) => `<li>${escapeHtml(f)}</li>`).join('')}
+                </ul>
+                <button type="button" class="skn-btn${isVip ? ' skn-btn-primary' : ''}" data-select-plan="${escapeHtml(pl.name)}">
+                  ${!billingOn && isVip ? 'Đang kích hoạt miễn phí' : `Chọn gói ${escapeHtml(pl.name)}`}
+                </button>
+              </article>`
+            })
+            .join('')}
+        </div>
+        <div class="skn-plans-bank">
+          <h3>Thông tin chuyển khoản ủng hộ / kích hoạt</h3>
+          <div class="skn-pay-box" style="margin-bottom:0">
+            <div class="skn-pay-row"><span>Ngân hàng</span><strong>${escapeHtml(cfg.bankName || 'Đang cập nhật')}</strong></div>
+            <div class="skn-pay-row">
+              <span>Số tài khoản</span>
+              <div class="skn-inline-copy">
+                <strong>${escapeHtml(cfg.bankAccountNumber || 'Đang cập nhật')}</strong>
+                ${
+                  cfg.bankAccountNumber && cfg.bankAccountNumber !== 'Đang cập nhật'
+                    ? `<button type="button" class="skn-mini-btn" data-copy-text="${escapeHtml(cfg.bankAccountNumber)}">Chép</button>`
+                    : ''
+                }
+              </div>
+            </div>
+            <div class="skn-pay-row"><span>Chủ tài khoản</span><strong>${escapeHtml(cfg.bankAccountHolder || 'Đang cập nhật')}</strong></div>
+            <div class="skn-pay-row">
+              <span>Cú pháp CK</span>
+              <div class="skn-inline-copy">
+                <code>${escapeHtml(String(cfg.bankTransferPrefix || 'SKN').trim())} VIP</code>
+                <button type="button" class="skn-mini-btn" data-copy-text="${escapeHtml(String(cfg.bankTransferPrefix || 'SKN').trim())} VIP">Chép</button>
+              </div>
+            </div>
+          </div>
+          ${
+            qrUrl
+              ? `<div class="skn-qr-box" style="margin-top:12px;margin-bottom:0"><img src="${escapeHtml(qrUrl)}" alt="Mã QR chuyển khoản" class="skn-qr-img" /><span>Quét mã QR chuyển khoản</span></div>`
+              : qrPayload
+                ? `<div class="skn-qr-box" style="margin-top:12px;margin-bottom:0"><canvas data-plans-qr></canvas><span>Quét mã QR chuyển khoản</span></div>`
+                : ''
+          }
+        </div>
+        <p class="skn-share-status" role="status" data-skn-status></p>
+      </div>
+    </div>`
+    el.hidden = false
+    document.documentElement.classList.add('has-skn-modal')
+
+    if (!qrUrl && qrPayload) {
+      const canvas = el.querySelector('[data-plans-qr]')
+      if (canvas) {
+        try {
+          drawQrToCanvas(canvas, qrPayload, { size: 200, quietZone: 4 })
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  function renderFooterContent() {
+    if (!legalBarEl) return
+    const cfg = cachedConfig
+    const emailDisplay = cfg.supportEmail
+      ? `<a href="mailto:${escapeHtml(cfg.supportEmail)}">${escapeHtml(cfg.supportEmail)}</a>`
+      : 'Cập nhật trong trang quản trị'
+    legalBarEl.innerHTML = `<div class="skn-footer-grid">
+      <div class="skn-footer-col skn-footer-brand">
+        <a href="#work" class="skn-footer-logo">
+          <img src="./mark.svg" alt="" width="28" height="28" />
+          <span>Sổ Kỷ Niệm · LuuKyNiem.com</span>
+        </a>
+        <p class="skn-footer-tagline">Không gian lưu giữ ký ức cá nhân, cặp đôi, gia đình và chia sẻ trang kỷ niệm tinh tế bằng đường dẫn &amp; mã QR.</p>
+        <p class="skn-footer-meta"><strong>Đơn vị:</strong> ${escapeHtml(cfg.ownerName || DEFAULT_SITE_CONFIG.ownerName)}</p>
+        <p class="skn-footer-meta"><strong>MST:</strong> ${escapeHtml(cfg.taxCode || 'Đang cập nhật')}</p>
+      </div>
+      <div class="skn-footer-col">
+        <h3>Về chúng tôi &amp; Pháp lý</h3>
+        <ul>
+          <li><button type="button" data-open-legal="terms">Điều khoản sử dụng</button></li>
+          <li><button type="button" data-open-legal="privacy">Chính sách bảo mật (NĐ 13)</button></li>
+          <li><button type="button" data-open-legal="copyright">Bản quyền &amp; Nội dung</button></li>
+          <li><button type="button" data-open-legal="contact">Thông tin pháp lý đầy đủ</button></li>
+        </ul>
+      </div>
+      <div class="skn-footer-col">
+        <h3>Liên hệ &amp; Hỗ trợ</h3>
+        <ul>
+          <li><span>Hotline / Zalo:</span> <strong>${escapeHtml(cfg.supportPhone || 'Đang cập nhật')}</strong></li>
+          <li><span>Email:</span> ${emailDisplay}</li>
+          <li><span>Địa chỉ:</span> ${escapeHtml(cfg.address || 'Đang cập nhật')}</li>
+        </ul>
+      </div>
+      <div class="skn-footer-col">
+        <h3>Tiện ích</h3>
+        <ul>
+          <li><button type="button" data-open-plans>Nâng cấp gói (VIP miễn phí)</button></li>
+          <li><a href="#work">Trang Kỷ niệm</a></li>
+          <li><a href="#circle">Liên kết &amp; Chia sẻ</a></li>
+          <li><a href="./admin.html">Trang Quản trị (Admin)</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="skn-footer-bottom">
+      <span>© ${new Date().getFullYear()} LuuKyNiem.com · Bảo vệ dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP</span>
+      <span>Phiên bản ${escapeHtml(CURRENT_TERMS_VERSION)}</span>
+    </div>`
+  }
+
   function ensureLegalBar() {
     if (legalBarEl && legalBarEl.isConnected) return legalBarEl
     legalBarEl = document.createElement('div')
     legalBarEl.className = 'skn-legal-bar'
     legalBarEl.setAttribute('role', 'contentinfo')
-    legalBarEl.innerHTML = `<div class="skn-legal-bar-inner">
-      <span class="skn-legal-copy">© ${new Date().getFullYear()} LuuKyNiem.com</span>
-      ${renderLegalLinksRow()}
-    </div>`
+    renderFooterContent()
     const main = document.querySelector('main')
     if (main && main.parentNode) {
       main.parentNode.insertBefore(legalBarEl, main.nextSibling)
@@ -441,6 +661,22 @@ export function init(context) {
       if (legalBtn) {
         e.preventDefault()
         openLegalModal(legalBtn.dataset.openLegal || 'terms')
+        return
+      }
+      if (e.target.closest('[data-open-plans]')) {
+        e.preventDefault()
+        openPlansModal()
+        return
+      }
+      const pickPlanBtn = e.target.closest('[data-select-plan]')
+      if (pickPlanBtn) {
+        const statusEl = overlayEl?.querySelector('[data-skn-status]')
+        const name = pickPlanBtn.dataset.selectPlan || 'VIP'
+        if (statusEl) {
+          statusEl.textContent = isBillingEnabled()
+            ? `Bạn đã chọn gói ${name}. Vui lòng chuyển khoản theo thông tin trên và liên hệ quản trị viên kích hoạt.`
+            : `Hiện tại toàn bộ đặc quyền ${name} đang được mở miễn phí trong giai đoạn ra mắt. Bạn có thể tạo trang & chia sẻ mã QR ngay!`
+        }
         return
       }
       const tabBtn = e.target.closest('[data-legal-tab]')
@@ -547,14 +783,17 @@ export function init(context) {
     bindGlobalEvents()
     ensureLegalBar()
     mountCookieBanner()
+    refreshConfig().catch(() => {})
   }
 
   return {
     openLegalModal,
     openShareModal,
     openPaymentGuideModal,
+    openPlansModal,
     closeModal,
     refreshConfig,
+    isBillingEnabled,
     getConfig: () => cachedConfig,
     renderLegalLinksRow,
     buildPublicAlbumUrl,

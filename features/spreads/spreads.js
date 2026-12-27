@@ -365,6 +365,8 @@ function study(p) {
   const isOwner = !isGuestView && p.ownerId === stateProxy.activeMemberId
   const isSolo = p.category === 'solo'
   const isPaid = p.isPaid === true
+  const billingOn = context.getFeature('legal')?.isBillingEnabled?.() === true
+  const isUnlocked = isPaid || !billingOn
   const catText = p.categoryLabel || CATEGORY_MAP[p.category]
   const isHidden = !isGuestView && MemoryStore.isAlbumHiddenForMember(p.id, stateProxy.activeMemberId, stateProxy.hiddenMap)
   const navPool = isGuestView ? [p] : stateProxy.projects.length ? stateProxy.projects : [p]
@@ -387,7 +389,7 @@ function study(p) {
 
   const shareStatusMeta = isSolo
     ? { label: 'Chỉ mình bạn', cls: 'is-solo' }
-    : !isPaid
+    : !isUnlocked
       ? { label: 'Dùng thử', cls: 'is-trial' }
       : p.shareMode === 'private'
         ? { label: 'Đang riêng tư', cls: 'is-private' }
@@ -416,7 +418,7 @@ function study(p) {
                 isOwner && !isSolo
                   ? `${shareBadgeHtml}
                      <button type="button" class="case-share-btn" data-open-share="${escapeHtml(p.id)}">
-                       ${isPaid ? 'Chia sẻ trang kỷ niệm' : 'Mở khóa chia sẻ QR'}
+                       ${isUnlocked ? 'Chia sẻ &amp; mã QR' : 'Mở khóa chia sẻ QR'}
                      </button>`
                   : ''
               }
@@ -431,7 +433,7 @@ function study(p) {
           </div>`
     }
     ${
-      isOwner && !isSolo && !isPaid
+      isOwner && !isSolo && billingOn && !isPaid
         ? `<div class="case-pay-notice">
             <span><strong>Chế độ dùng thử:</strong> Bạn vẫn có thể chỉnh sửa và xem trước bình thường. Cần kích hoạt mở khóa để chia sẻ công khai bằng Link &amp; mã QR.</span>
             <button type="button" data-open-payment="${escapeHtml(p.id)}">Hướng dẫn thanh toán</button>

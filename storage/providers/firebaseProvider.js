@@ -150,6 +150,14 @@ export function createFirebaseProvider() {
         const linkedGmail = normalizeEmail(profile.linkedGmail || '')
         const gmailVerified = Boolean(auth.currentUser?.emailVerified && profile.gmailVerified)
 
+        const safeAvatarUrl =
+          typeof profile.avatarUrl === 'string' && !profile.avatarUrl.startsWith('data:')
+            ? profile.avatarUrl.trim().slice(0, 512)
+            : undefined
+        const safeDefaultPrivacy = ['private', 'linked', 'selected'].includes(profile.defaultPrivacy)
+          ? profile.defaultPrivacy
+          : undefined
+
         if (!snap.exists()) {
           const docData = {
             uid,
@@ -163,6 +171,8 @@ export function createFirebaseProvider() {
             authProvider: ['google', 'password', 'local'].includes(profile.authProvider)
               ? profile.authProvider
               : 'google',
+            ...(safeAvatarUrl !== undefined ? { avatarUrl: safeAvatarUrl } : {}),
+            ...(safeDefaultPrivacy ? { defaultPrivacy: safeDefaultPrivacy } : {}),
             ...(profile.termsAcceptedAt ? { termsAcceptedAt: String(profile.termsAcceptedAt).slice(0, 40) } : {}),
             ...(profile.termsVersion ? { termsVersion: String(profile.termsVersion).slice(0, 32) } : {}),
             createdAt: now,
@@ -182,6 +192,8 @@ export function createFirebaseProvider() {
           authProvider: ['google', 'password', 'local'].includes(profile.authProvider)
             ? profile.authProvider
             : snap.data().authProvider || 'google',
+          ...(safeAvatarUrl !== undefined ? { avatarUrl: safeAvatarUrl } : {}),
+          ...(safeDefaultPrivacy ? { defaultPrivacy: safeDefaultPrivacy } : {}),
           ...(profile.termsAcceptedAt && !snap.data().termsAcceptedAt
             ? { termsAcceptedAt: String(profile.termsAcceptedAt).slice(0, 40) }
             : {}),
@@ -366,6 +378,27 @@ export function createFirebaseProvider() {
       return { ok: true, email: cleanEmail }
     },
 
+    async changePassword(currentPassword, newPassword) {
+      const { auth, authMod } = await getFirebaseClient()
+      const user = auth.currentUser
+      if (!user) throw new Error('Bạn cần đăng nhập để đổi mật khẩu.')
+      if (!user.email || !(user.providerData || []).some((p) => p.providerId === 'password')) {
+        throw new Error('Tài khoản đăng nhập bằng Google không dùng mật khẩu riêng. Hãy đổi mật khẩu trong Tài khoản Google của bạn.')
+      }
+      if (String(newPassword || '').length < 6) {
+        throw new Error('Mật khẩu mới cần ít nhất 6 ký tự.')
+      }
+      if (typeof authMod.EmailAuthProvider?.credential === 'function' && typeof authMod.reauthenticateWithCredential === 'function') {
+        const cred = authMod.EmailAuthProvider.credential(user.email, String(currentPassword || ''))
+        await authMod.reauthenticateWithCredential(user, cred)
+      }
+      if (typeof authMod.updatePassword !== 'function') {
+        throw new Error('Trình duyệt chưa hỗ trợ đổi mật khẩu trực tiếp.')
+      }
+      await authMod.updatePassword(user, String(newPassword))
+      return { ok: true }
+    },
+
     async getAdminQuota(uid) {
       const { auth, db, fsMod } = await getFirebaseClient()
       const targetUid = String(uid || auth.currentUser?.uid || '').trim()
@@ -437,8 +470,8 @@ export function createFirebaseProvider() {
       if (!targetUid) throw new Error('Thiếu mã tài khoản cần cập nhật hạn mức.')
       const docPath = `admin_quotas/${targetUid}`
       const allowedKeys = asAdmin
-        ? ['storageLimitBytes', 'dailyUploadLimit', 'allowedModes', 'status', 'deletedAt']
-        : ['storageUsedBytes', 'dailyUploadCount', 'dailyUploadDate', 'trafficViews', 'username', 'email']
+        ? ['storageLimitBytes', 'dailyUploadLimit', 'allowedModes', 'status', 'deletedAt', 'deletionSource']
+        : ['storageUsedBytes', 'dailyUploadCount', 'dailyUploadDate', 'trafficViews', 'username', 'email', 'status', 'deletedAt', 'deletionSource']
       const cleanPatch = {}
       for (const key of allowedKeys) {
         if (key in patch && patch[key] !== undefined) {
@@ -453,6 +486,26 @@ export function createFirebaseProvider() {
         const ref = fsMod.doc(db, 'admin_quotas', targetUid)
         await fsMod.updateDoc(ref, cleanPatch)
         return { uid: targetUid, ...cleanPatch }
+      } catch (err) {
+        handleFirestoreError(auth, err, OperationType.UPDATE, docPath)
+      }
+    },
+
+    async requestAccountDeletion(uid, now = Date.now()) {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      const targetUid = String(uid || auth.currentUser?.uid || '').trim()
+      if (!targetUid) throw new Error('Thiếu mã tài khoản.')
+      const docPath = `admin_quotas/${targetUid}`
+      try {
+        const ref = fsMod.doc(db, 'admin_quotas', targetUid)
+        const patch = {
+          status: 'trash',
+          deletedAt: Number(now || Date.now()),
+          deletionSource: 'user_request',
+          updatedAt: fsMod.serverTimestamp(),
+        }
+        await fsMod.updateDoc(ref, patch)
+        return { uid: targetUid, ...patch, updatedAt: Date.now() }
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.UPDATE, docPath)
       }
@@ -681,6 +734,18 @@ export function createFirebaseProvider() {
     async saveSitePublicConfig(cfg = {}) {
       const { auth, db, fsMod } = await getFirebaseClient()
       const docPath = 'site_config/public'
+      const cleanPlans = Array.isArray(cfg.plans)
+        ? cfg.plans.slice(0, 5).map((pl, idx) => ({
+            id: String(pl?.id || `tier-${idx + 1}`).replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 24) || `tier-${idx + 1}`,
+            name: String(pl?.name || `Gói ${idx + 1}`).trim().slice(0, 60),
+            priceVnd: Math.max(0, Math.round(Number(pl?.priceVnd || 0))),
+            badge: String(pl?.badge || '').trim().slice(0, 40),
+            desc: String(pl?.desc || '').trim().slice(0, 180),
+            features: Array.isArray(pl?.features)
+              ? pl.features.slice(0, 12).map((f) => String(f || '').trim().slice(0, 120)).filter(Boolean)
+              : [],
+          }))
+        : []
       const payload = {
         ownerName: String(cfg.ownerName || '').trim().slice(0, 120),
         taxCode: String(cfg.taxCode || 'Đang cập nhật').trim().slice(0, 60),
@@ -689,6 +754,9 @@ export function createFirebaseProvider() {
         address: String(cfg.address || '').trim().slice(0, 240),
         defaultPlanName: String(cfg.defaultPlanName || '').trim().slice(0, 80),
         defaultPriceVnd: Math.max(0, Number(cfg.defaultPriceVnd || 0)),
+        billingEnabled: Boolean(cfg.billingEnabled === true),
+        activePlanNotice: String(cfg.activePlanNotice || '').trim().slice(0, 200),
+        ...(cleanPlans.length ? { plans: cleanPlans } : {}),
         bankName: String(cfg.bankName || '').trim().slice(0, 80),
         bankAccountNumber: String(cfg.bankAccountNumber || '').trim().slice(0, 60),
         bankAccountHolder: String(cfg.bankAccountHolder || '').trim().slice(0, 120),

@@ -80,15 +80,20 @@ async function startApp() {
     document.documentElement.classList.add('is-public-guest-view')
 
     let publicAlbum = null
+    let siteCfg = null
+    if (defaultStorage.siteConfig?.getPublicConfig) {
+      siteCfg = await withTimeout(defaultStorage.siteConfig.getPublicConfig(), 2500, null)
+    }
     if (defaultStorage.publicPages?.getPublicAlbum) {
       publicAlbum = await withTimeout(defaultStorage.publicPages.getPublicAlbum(publicId), 4000, null)
     }
 
+    const billingOn = siteCfg?.billingEnabled === true
     if (
       publicAlbum &&
       publicAlbum.category !== 'solo' &&
       publicAlbum.shareMode !== 'private' &&
-      publicAlbum.isPaid === true &&
+      (publicAlbum.isPaid === true || !billingOn) &&
       portfolioFeature &&
       typeof portfolioFeature.startGuestView === 'function'
     ) {
@@ -136,6 +141,16 @@ async function startApp() {
         2500,
         null,
       )
+      if (quota?.status === 'trash' || quota?.status === 'suspended') {
+        const lockMsg =
+          quota.status === 'trash'
+            ? 'Tài khoản này đang ở trạng thái Chờ xóa (30 ngày) và đã tạm khóa đăng nhập. Vui lòng liên hệ quản trị viên nếu muốn khôi phục.'
+            : 'Tài khoản này hiện đang tạm khóa. Vui lòng liên hệ quản trị viên để được hỗ trợ.'
+        if (authFeature?.signOut) {
+          await authFeature.signOut({ notice: lockMsg, isError: true })
+        }
+        return
+      }
       const allowedModes = Array.isArray(quota?.allowedModes)
         ? quota.allowedModes
         : [...SECURITY_CONFIG.manageableModes]

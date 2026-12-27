@@ -50,6 +50,8 @@ let studioState = {
 function resetStudioCreate(defaultCat = 'couple') {
   const myOwned = st.allAlbums.filter((a) => a.ownerId === st.activeMemberId)
   const isSolo = defaultCat === 'solo'
+  const userPrefPrivacy = context.getFeature('auth')?.getSession?.()?.defaultPrivacy
+  const defaultShare = ['private', 'linked', 'selected'].includes(userPrefPrivacy) ? userPrefPrivacy : 'linked'
   studioState = {
     mode: 'create',
     editingId: null,
@@ -57,7 +59,7 @@ function resetStudioCreate(defaultCat = 'couple') {
     coverIndex: 0,
     category: defaultCat,
     paletteIndex: defaultCat === 'friends' ? 6 : 1,
-    shareMode: isSolo ? 'private' : 'linked',
+    shareMode: isSolo ? 'private' : defaultShare,
     allowedMembers: [],
     allowPhotoReuse: !isSolo,
     mediaVisibility: isSolo ? 'encrypted' : 'public',
