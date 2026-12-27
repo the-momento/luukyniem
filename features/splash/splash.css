@@ -17,19 +17,35 @@ html.has-active-splash body {
   background: #070709;
   color: #f9f6ee;
   opacity: 1;
-  transition: opacity 0.7s cubic-bezier(0.25, 0.1, 0.25, 1);
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  will-change: opacity;
+  transition: opacity 1.75s cubic-bezier(0.32, 0.04, 0.22, 1) 0.14s;
   overflow: hidden;
   font-family: 'Be Vietnam Pro', system-ui, sans-serif;
   text-transform: none;
   letter-spacing: 0;
 }
 
+#vn-holiday-splash.is-leaving,
 .vn-splash.is-leaving {
   opacity: 0;
   pointer-events: none;
 }
 
-/* Ảnh nền hiện rõ dần trong 5 giây kết hợp Ken Burns scale(1) -> scale(1.06) */
+#vn-holiday-splash.is-leaving-quick,
+.vn-splash.is-leaving-quick {
+  transition: opacity 0.78s cubic-bezier(0.32, 0.04, 0.22, 1);
+}
+
+.vn-splash.is-leaving .vn-splash-skip,
+.vn-splash.is-leaving .vn-splash-stars,
+.vn-splash.is-leaving .vn-splash-progress {
+  opacity: 0;
+  transition: opacity 0.55s ease;
+}
+
+/* Ảnh nền rõ nét ngay từ đầu kết hợp Ken Burns GPU mượt (không dùng filter blur gây giật) */
 .vn-splash-bg {
   position: absolute;
   inset: 0;
@@ -38,35 +54,26 @@ html.has-active-splash body {
   object-fit: cover;
   object-position: center;
   opacity: 0;
-  filter: blur(5px);
-  transform: scale(1);
-  transition: opacity 0.45s ease;
-  will-change: transform, opacity, filter;
+  transform: scale(1) translateZ(0);
+  backface-visibility: hidden;
+  transition: opacity 0.35s ease-out;
+  will-change: transform, opacity;
 }
 
 .vn-splash-bg.is-ready {
-  opacity: 0.28;
+  opacity: 1;
 }
 
 .vn-splash.is-active .vn-splash-bg.is-ready {
-  animation: vn-ken-burns-reveal 5s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+  animation: vn-ken-burns-clear 6.8s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
 }
 
-@keyframes vn-ken-burns-reveal {
-  0% {
-    opacity: 0.24;
-    filter: blur(5px);
-    transform: scale(1);
+@keyframes vn-ken-burns-clear {
+  from {
+    transform: scale(1) translateZ(0);
   }
-  45% {
-    opacity: 0.72;
-    filter: blur(1.5px);
-    transform: scale(1.028);
-  }
-  100% {
-    opacity: 1;
-    filter: blur(0px);
-    transform: scale(1.06);
+  to {
+    transform: scale(1.045) translateZ(0);
   }
 }
 
@@ -74,8 +81,48 @@ html.has-active-splash body {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 50% 42%, rgba(8, 8, 12, 0.28) 0%, rgba(7, 7, 10, 0.72) 100%),
-    linear-gradient(180deg, rgba(6, 6, 9, 0.5) 0%, rgba(6, 6, 9, 0.6) 54%, rgba(6, 6, 9, 0.86) 100%);
+    radial-gradient(circle at 50% 42%, rgba(8, 8, 12, 0.18) 0%, rgba(7, 7, 10, 0.56) 100%),
+    linear-gradient(180deg, rgba(6, 6, 9, 0.34) 0%, rgba(6, 6, 9, 0.44) 54%, rgba(6, 6, 9, 0.72) 100%);
+  pointer-events: none;
+}
+
+/* Bước chuyển mượt (cross-fade bridge): giữ trang chính sẵn sàng dưới lớp splash, hiện dần không giật */
+html.has-active-splash main,
+html.has-active-splash #app-bg-layer,
+html.has-active-splash .mobile-bottom-nav,
+html.has-active-splash .milestone-bar {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0) scale(1.012);
+  will-change: opacity, transform;
+  transition: none;
+}
+
+html.has-active-splash #app-bg-layer {
+  transform: scale(1.03);
+}
+
+html.is-splash-revealing main,
+html.is-splash-revealing #app-bg-layer,
+html.is-splash-revealing .mobile-bottom-nav,
+html.is-splash-revealing .milestone-bar {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 1.65s cubic-bezier(0.25, 0.08, 0.22, 1) 0.1s,
+    transform 1.75s cubic-bezier(0.22, 1, 0.36, 1) 0.1s;
+}
+
+html.is-splash-revealing-quick main,
+html.is-splash-revealing-quick #app-bg-layer,
+html.is-splash-revealing-quick .mobile-bottom-nav,
+html.is-splash-revealing-quick .milestone-bar {
+  transition:
+    opacity 0.75s cubic-bezier(0.25, 0.08, 0.22, 1),
+    transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.is-splash-revealing header {
+  transition: background 1.2s ease, border-color 1.2s ease;
 }
 
 /* Hạt bụi sáng / sao nhỏ lấp lánh trôi nhẹ */
@@ -194,7 +241,7 @@ html.has-active-splash body {
   width: 58px;
   height: 58px;
   filter: drop-shadow(0 0 14px rgba(247, 232, 166, 0.72));
-  transform: rotate(-18deg);
+  transform: none;
 }
 
 /* Phiên bản mặt trăng bay lên góc trái trên khi gần hết splash */
@@ -229,12 +276,11 @@ html.has-active-splash body {
 .vn-lunar-flyer .vn-lunar-svg {
   width: 100%;
   height: 100%;
-  transition: transform 0.92s cubic-bezier(0.32, 0.08, 0.24, 1), filter 0.92s ease;
+  transition: filter 2.5s ease;
 }
 
 .vn-lunar-flyer.is-flying .vn-lunar-svg {
-  transform: rotate(-32deg);
-  filter: drop-shadow(0 0 8px rgba(247, 232, 166, 0.65));
+  filter: drop-shadow(0 0 6px rgba(247, 232, 166, 0.55));
 }
 
 .vn-splash.is-flight-started .vn-splash-lunar {
@@ -243,21 +289,45 @@ html.has-active-splash body {
 }
 
 .vn-splash.is-flight-started .vn-splash-card {
-  transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.25, 0.1, 0.25, 1);
+  transition: opacity 0.9s ease, transform 0.9s cubic-bezier(0.25, 0.1, 0.25, 1);
   opacity: 0;
   transform: translateY(-10px) scale(0.98);
 }
 
+/* Ẩn logo thật và chữ LƯU KỶ NIỆM cho đến khi mặt trăng bay vào hòa làm một (chữ chỉ mờ -> sáng tại chỗ, không trượt) */
+html.is-brand-awaiting-moon header .brand .brand-moon,
+html.is-brand-awaiting-moon header .brand .brand-label {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+html.is-brand-awaiting-label header .brand .brand-label {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+header .brand .brand-label.is-brand-label-in {
+  opacity: 1 !important;
+  transition: opacity 1.05s cubic-bezier(0.25, 0.1, 0.25, 1) !important;
+}
+
 .brand-moon.is-moon-landed {
-  animation: vn-header-moon-land 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: vn-header-moon-land 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes vn-header-moon-land {
   0% {
-    filter: drop-shadow(0 0 18px rgba(247, 232, 166, 0.98));
-    transform: scale(1.12);
+    opacity: 0.4;
+    filter: drop-shadow(0 0 22px rgba(247, 232, 166, 1));
+    transform: scale(1.1);
+  }
+  40% {
+    opacity: 1;
+    filter: drop-shadow(0 0 14px rgba(247, 232, 166, 0.82));
+    transform: scale(1.04);
   }
   100% {
+    opacity: 1;
     filter: none;
     transform: scale(1);
   }
@@ -340,7 +410,7 @@ html.has-active-splash body {
 }
 
 .vn-splash.is-active .vn-splash-progress-fill {
-  animation: vn-splash-progress-width 5s linear forwards;
+  animation: vn-splash-progress-width 6s linear forwards;
 }
 
 .vn-splash-progress-spark {
@@ -420,8 +490,6 @@ html.has-active-splash body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vn-splash,
-  .vn-splash-bg,
   .vn-splash-lunar,
   .vn-lunar-halo,
   .vn-lunar-orbit,
@@ -436,8 +504,21 @@ html.has-active-splash body {
     opacity: 1 !important;
     transform: none !important;
   }
+  .vn-splash,
+  .vn-splash-bg,
+  html.is-splash-revealing main,
+  html.is-splash-revealing #app-bg-layer,
+  html.is-splash-revealing .mobile-bottom-nav,
+  html.is-splash-revealing .milestone-bar {
+    animation-duration: 0.25s !important;
+    transition-duration: 0.25s !important;
+    transition-delay: 0s !important;
+  }
+  .vn-splash.is-leaving {
+    opacity: 0 !important;
+  }
   .vn-splash.is-active .vn-splash-progress-fill {
-    animation-duration: 5s !important;
+    animation-duration: 6s !important;
     animation-iteration-count: 1 !important;
   }
 }

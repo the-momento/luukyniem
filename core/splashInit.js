@@ -44,6 +44,25 @@
       link.as = 'image'
       link.href = preloadSrc
       document.head.appendChild(link)
+
+      var applyPreloadBg = function () {
+        var el = document.getElementById('vn-holiday-splash')
+        if (!el || el.dataset.splashManaged === '1') return
+        var bg = el.querySelector('[data-splash-bg]')
+        if (!bg || bg.getAttribute('src')) return
+        bg.fetchPriority = 'high'
+        bg.decoding = 'async'
+        var markReady = function () { bg.classList.add('is-ready') }
+        bg.addEventListener('load', markReady, { once: true })
+        bg.addEventListener('error', markReady, { once: true })
+        bg.src = preloadSrc
+        if (bg.complete && bg.naturalWidth > 0) markReady()
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', applyPreloadBg, { once: true })
+      } else {
+        applyPreloadBg()
+      }
     }
   } catch (e) {
     // ignore Intl edge cases; splash.js will hydrate full lunar/solar data
@@ -53,7 +72,7 @@
   window.__lknSplashFailsafe = window.setTimeout(function () {
     var el = document.getElementById('vn-holiday-splash')
     if (el && el.dataset.splashManaged !== '1') {
-      root.classList.remove('has-active-splash')
+      root.classList.remove('has-active-splash', 'is-splash-revealing', 'is-splash-revealing-quick')
       el.remove()
     }
   }, 10000)
