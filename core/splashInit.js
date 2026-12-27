@@ -1,0 +1,59 @@
+// Khởi chạy màn hình chờ tức thì ngay từ <head> (tuân thủ CSP script-src 'self', chặn tuyệt đối nháy trang chính).
+;(function () {
+  var root = document.documentElement
+  root.classList.add('has-active-splash')
+
+  try {
+    var fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+    var parts = fmt.formatToParts(new Date())
+    var get = function (t) {
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].type === t) return Number(parts[i].value) || 0
+      }
+      return 0
+    }
+    var d = get('day')
+    var m = get('month')
+
+    var preloadSrc = ''
+    if ((m === 12 && d >= 30) || (m === 1 && d <= 3)) preloadSrc = './pic/tet-duong-lich.jpg'
+    else if (m === 3 && d >= 6 && d <= 9) preloadSrc = './pic/quoc-te-phu-nu.jpg'
+    else if (m === 3 && d >= 19 && d <= 21) preloadSrc = './pic/quoc-te-hanh-phuc.jpg'
+    else if (m === 4 && d >= 28 && d <= 30) preloadSrc = './pic/giai-phong-30-4.jpg'
+    else if (m === 5 && d >= 1 && d <= 2) preloadSrc = './pic/quoc-te-lao-dong.jpg'
+    else if (m === 5 && d >= 18 && d <= 20) preloadSrc = './pic/sinh-nhat-bac.jpg'
+    else if ((m === 5 && d === 31) || (m === 6 && d <= 2)) preloadSrc = './pic/quoc-te-thieu-nhi.jpg'
+    else if (m === 6 && d >= 26 && d <= 29) preloadSrc = './pic/gia-dinh-vn.jpg'
+    else if (m === 7 && d >= 26 && d <= 28) preloadSrc = './pic/thuong-binh-liet-si.jpg'
+    else if ((m === 8 && d >= 30) || (m === 9 && d <= 4)) preloadSrc = './pic/quoc-khanh-2-9.jpg'
+    else if (m === 10 && d >= 18 && d <= 21) preloadSrc = './pic/phu-nu-vn-20-10.jpg'
+    else if (m === 11 && d >= 18 && d <= 21) preloadSrc = './pic/nha-giao-20-11.jpg'
+    else if (m === 11 && d >= 23 && d <= 25) preloadSrc = './pic/ngay-van-hoa-vn.jpg'
+    else if (m === 12 && d >= 22 && d <= 26) preloadSrc = './pic/giang-sinh.jpg'
+
+    if (preloadSrc) {
+      root.dataset.splashPreload = preloadSrc
+      var link = document.createElement('link')
+      link.rel = 'preload'
+      link.as = 'image'
+      link.href = preloadSrc
+      document.head.appendChild(link)
+    }
+  } catch (e) {
+    // ignore Intl edge cases; splash.js will hydrate full lunar/solar data
+  }
+
+  // Chốt an toàn phòng trường hợp trình duyệt chặn JS module hoặc mất kết nối đột ngột
+  window.__lknSplashFailsafe = window.setTimeout(function () {
+    var el = document.getElementById('vn-holiday-splash')
+    if (el && el.dataset.splashManaged !== '1') {
+      root.classList.remove('has-active-splash')
+      el.remove()
+    }
+  }, 10000)
+})()

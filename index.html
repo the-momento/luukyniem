@@ -30,11 +30,64 @@
       href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wdth,wght@62.5..125,400..900&family=Be+Vietnam+Pro:wght@400;500;600;700&family=Mynerve&display=swap"
     />
     <script src="./core/themeInit.js"></script>
+    <script src="./core/splashInit.js"></script>
+    <style>
+      html.has-active-splash,
+      html.has-active-splash body {
+        overflow: hidden !important;
+      }
+      #vn-holiday-splash {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        z-index: 99999;
+        background: #070709;
+        color: #f9f6ee;
+        opacity: 1;
+      }
+    </style>
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./memory.css" />
+    <link rel="stylesheet" href="./features/splash/splash.css" />
     <script type="module" src="./core/bootstrap.js"></script>
   </head>
   <body>
+    <div id="vn-holiday-splash" class="vn-splash" role="dialog" aria-modal="true" aria-label="Lưu Kỷ Niệm">
+      <img class="vn-splash-bg" data-splash-bg alt="" decoding="async" />
+      <div class="vn-splash-scrim" aria-hidden="true"></div>
+      <div class="vn-splash-stars" aria-hidden="true">
+        <span class="vn-star s1"></span>
+        <span class="vn-star s2"></span>
+        <span class="vn-star s3"></span>
+        <span class="vn-star s4"></span>
+        <span class="vn-star s5"></span>
+        <span class="vn-star s6"></span>
+        <span class="vn-star s7"></span>
+        <span class="vn-star s8"></span>
+      </div>
+      <button type="button" class="vn-splash-skip" data-splash-skip>Bỏ qua →</button>
+      <div class="vn-splash-card">
+        <div class="vn-splash-lunar" aria-hidden="true">
+          <span class="vn-lunar-halo"></span>
+          <span class="vn-lunar-orbit"><i class="vn-lunar-bead"></i></span>
+          <svg class="vn-lunar-svg" viewBox="0 0 100 100" focusable="false">
+            <circle cx="50" cy="50" r="34" fill="#f7e8a6" opacity="0.2" />
+            <path d="M 60 18 A 34 34 0 1 0 60 82 A 28 34 0 0 1 60 18 Z" fill="#f7e8a6" />
+          </svg>
+        </div>
+        <span class="vn-splash-badge" data-splash-badge>LuuKyNiem.com</span>
+        <h1 class="vn-splash-title" data-splash-title>Lưu Kỷ Niệm</h1>
+        <p class="vn-splash-greeting" data-splash-greeting>Lưu giữ trọn vẹn từng khoảnh khắc đáng nhớ của riêng bạn và người thương.</p>
+        <p class="vn-splash-slogan" data-splash-slogan>Lưu Kỷ Niệm — Lưu giữ trọn vẹn từng khoảnh khắc đáng nhớ</p>
+      </div>
+      <div class="vn-splash-progress" aria-hidden="true">
+        <div class="vn-splash-progress-fill" data-splash-progress-fill>
+          <span class="vn-splash-progress-spark"></span>
+        </div>
+      </div>
+    </div>
     <div id="app-bg-layer" aria-hidden="true">
       <div class="app-bg-img"></div>
       <div class="app-bg-scrim"></div>

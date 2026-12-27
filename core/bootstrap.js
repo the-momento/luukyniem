@@ -105,7 +105,9 @@ function renderAdminShellState(root, { heading, message, showRetry = false }) {
 }
 
 async function mountAdminWorkspace(context, user = null, { preVerified = false } = {}) {
-  document.documentElement.classList.remove('has-auth-gate', 'is-guest-trial', 'is-maintenance-mode')
+  context?.getFeature?.('splash')?.dismissHolidaySplash?.({ immediate: true })
+  document.getElementById('vn-holiday-splash')?.remove()
+  document.documentElement.classList.remove('has-active-splash', 'has-auth-gate', 'is-guest-trial', 'is-maintenance-mode')
   document.documentElement.classList.add('is-admin-workspace')
   const maint = document.getElementById('maintenance-gate')
   if (maint) maint.remove()
@@ -156,8 +158,9 @@ async function mountAdminWorkspace(context, user = null, { preVerified = false }
 }
 
 function renderMaintenanceGate(message, onAdminSignIn) {
+  document.getElementById('vn-holiday-splash')?.remove()
+  document.documentElement.classList.remove('has-active-splash', 'has-auth-gate', 'is-guest-trial')
   document.documentElement.classList.add('is-maintenance-mode')
-  document.documentElement.classList.remove('has-auth-gate', 'is-guest-trial')
   let el = document.getElementById('maintenance-gate')
   if (!el) {
     el = document.createElement('section')

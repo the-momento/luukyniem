@@ -76,7 +76,7 @@ export const FEATURE_MANIFEST = {
   },
   splash: {
     entry: './features/splash/splash.js',
-    styles: ['./features/splash/splash.css'],
+    styles: [],
     optional: true,
   },
   portfolio: {
