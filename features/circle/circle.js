@@ -99,15 +99,26 @@ function renderTopMenuDrawerContent() {
   const activeTimerCount = timers.filter((t) => t && t.enabled !== false).length
   const audioSummary = st.isAudioPlaying ? 'Đang phát' : hasAudio ? 'Tạm dừng' : 'Chưa có'
   const particleSummary = particlesEnabled ? activeParticle.name : 'Đang tắt'
-  const bgSummary = st.activeBgDataUrl ? 'Đang dùng ảnh riêng' : 'Mặc định'
+  const bgSummary = st.activeBgDataUrl
+    ? 'Đang dùng ảnh riêng'
+    : st.defaultBgHidden
+      ? 'Đã ẩn ảnh bìa'
+      : 'Ảnh bìa mặc định'
   const hasCustomColor =
     /^#[0-9a-fA-F]{6}$/.test(String(prefs.customColor || '').trim()) ||
     /^#[0-9a-fA-F]{6}$/.test(String(prefs.customSurface || '').trim())
   const appearanceSummary = hasCustomColor ? 'Đã tùy chỉnh' : activeTheme.name
-  const currentOpen = typeof st.openMenuSection === 'string' ? st.openMenuSection : null
+  const openSet =
+    st.openMenuSections instanceof Set
+      ? st.openMenuSections
+      : Array.isArray(st.openMenuSections)
+        ? new Set(st.openMenuSections)
+        : typeof st.openMenuSection === 'string' && st.openMenuSection
+          ? new Set([st.openMenuSection])
+          : new Set()
 
   const accordion = (key, title, summary, ariaLabel, bodyHtml) => {
-    const isOpen = currentOpen === key
+    const isOpen = openSet.has(key)
     return `<section class="menu-acc${isOpen ? ' is-open' : ''}" aria-label="${escapeHtml(ariaLabel)}" data-menu-acc="${escapeHtml(key)}">
       <button type="button" class="menu-acc-trigger" data-menu-accordion="${escapeHtml(key)}" aria-expanded="${isOpen}" aria-controls="menu-panel-${escapeHtml(key)}">
         <span class="menu-acc-title">${escapeHtml(title)}</span>
@@ -298,10 +309,14 @@ function renderTopMenuDrawerContent() {
 
   const bgBody = `<div class="menu-btn-row">
       <label class="menu-file-label">
-        ${st.activeBgDataUrl ? 'Đổi ảnh nền' : 'Tải ảnh nền'}
+        ${st.activeBgDataUrl ? 'Đổi ảnh nền' : 'Tải ảnh nền riêng'}
         <input type="file" accept="image/*" data-bg-upload hidden />
       </label>
-      ${st.activeBgDataUrl ? `<button type="button" class="menu-btn-outline" data-bg-clear>Gỡ ảnh nền</button>` : ''}
+      ${
+        st.activeBgDataUrl
+          ? `<button type="button" class="menu-btn-outline" data-bg-clear>Gỡ ảnh nền</button>`
+          : `<button type="button" class="menu-btn-outline" data-toggle-default-bg>${st.defaultBgHidden ? 'Hiện ảnh bìa mặc định' : 'Ẩn ảnh bìa (nền tối giản)'}</button>`
+      }
     </div>
     ${
       st.activeBgDataUrl

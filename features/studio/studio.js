@@ -167,10 +167,13 @@ function renderSharedPicker() {
 
 function studioPreviewHtml() {
   const palette = PALETTES[studioState.paletteIndex] || PALETTES[0]
+  const hasRealPhoto = Boolean(
+    studioState.photos[studioState.coverIndex]?.previewSrc || studioState.photos[studioState.coverIndex]?.src,
+  )
   const coverSrc =
     studioState.photos[studioState.coverIndex]?.previewSrc ||
     studioState.photos[studioState.coverIndex]?.src ||
-    IMAGES.coupleDalat
+    './pic/anh2.jpg'
   const titleText = studioState.title.trim() || 'Tên kỷ niệm'
   const catLabel = CATEGORY_MAP[studioState.category] || 'Cặp đôi'
   const isSolo = studioState.category === 'solo'
@@ -185,7 +188,8 @@ function studioPreviewHtml() {
   return `<div class="preview-label"><span>Xem trước bìa album của ${escapeHtml(active.name)}</span><span>${escapeHtml(shareLabel)}</span></div>
     <div class="live-preview" style="background:${palette.surface};color:${palette.color};">
       <div class="preview-img-wrap">
-        <img src="${escapeHtml(coverSrc)}" alt="Xem trước ảnh bìa" />
+        <img src="${escapeHtml(coverSrc)}" alt="${hasRealPhoto ? 'Xem trước ảnh bìa' : 'Ảnh mẫu minh họa xem trước'}" />
+        ${!hasRealPhoto ? '<span class="preview-sample-badge">Ảnh mẫu minh họa · Chưa lưu vào album</span>' : ''}
       </div>
       <div class="preview-title">${escapeHtml(titleText)}</div>
       <div class="preview-meta">

@@ -89,11 +89,30 @@ let themesMap = {}
 let memberPrefsMap = {}
 let activeMemberId = ''
 let activeBgDataUrl = null
+const DEFAULT_HERO_BG = './pic/anh1.jpg'
+const HIDE_DEFAULT_BG_KEY = 'lkn_hide_default_bg_v1'
+
+function isDefaultBgHidden() {
+  try {
+    return globalThis.localStorage?.getItem(HIDE_DEFAULT_BG_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function setDefaultBgHidden(hidden) {
+  try {
+    if (hidden) globalThis.localStorage?.setItem(HIDE_DEFAULT_BG_KEY, '1')
+    else globalThis.localStorage?.removeItem(HIDE_DEFAULT_BG_KEY)
+  } catch {
+    // ignore
+  }
+}
 let activeAudioRec = null
 let activeAudioUrl = ''
 let isAudioPlaying = false
 let isTopMenuOpen = false
-let openMenuSection = null
+let openMenuSections = new Set()
 let editingTimerId = null
 let timerNotice = ''
 let timerTickHandle = 0
@@ -193,6 +212,10 @@ function updateBrandMetrics() {
   const labelW = brandLabelEl.scrollWidth || brandLabelEl.getBoundingClientRect().width || 96
   const compactLabelW = labelW * compactScale
   const stackCx = Math.max(logoSz / 2, compactLabelW / 2)
+  const fullW = Math.ceil(logoSz + gap + labelW + 4)
+  const compactW = Math.ceil(Math.max(logoSz, compactLabelW) + 4)
+  headerEl.style.setProperty('--brand-full-w', `${fullW}px`)
+  headerEl.style.setProperty('--brand-compact-w', `${compactW}px`)
   headerEl.style.setProperty('--stack-shift-x', `${(stackCx - logoSz / 2).toFixed(2)}px`)
   headerEl.style.setProperty('--label-expanded-x', `${(logoSz + gap).toFixed(2)}px`)
   headerEl.style.setProperty('--label-compact-x', `${(stackCx - labelW / 2).toFixed(2)}px`)
@@ -224,23 +247,12 @@ function updateBrandLabel() {
   syncHeaderCompactState()
 }
 
-// Device-aware moon illumination:
-// - PC (mouse): hover fills crescent -> full glowing moon; leaving eases back.
-// - Touch/Mobile: press-and-hold fills crescent -> full glowing moon; releasing eases back (no stuck hover).
-let moonProgress = 0
+// Device-aware slow 3-second lunar phase illumination:
+// - PC (mouse): hover slides shadow circle aside over 3.0s cubic-bezier(0.25, 0.1, 0.25, 1) -> full #f7e8a6 moon.
+// - Touch/Mobile: press-and-hold (>150ms) slides shadow aside over 3.0s; releasing eases smoothly back to crescent.
 let moonHolding = false
-let moonHovering = false
-let moonRaf = 0
-let moonLastTs = 0
-let moonHoldStartTs = 0
+let moonHoldTimer = 0
 let moonDidLongPress = false
-
-function applyMoonPhase(p) {
-  const clamped = Math.max(0, Math.min(1, p))
-  const root = document.documentElement
-  root.style.setProperty('--moon-p', clamped.toFixed(4))
-  root.classList.toggle('is-moon-glowing', clamped > 0.005)
-}
 
 function updateMoonGlowOrigin() {
   if (!brandMoonEl) return
@@ -252,65 +264,43 @@ function updateMoonGlowOrigin() {
   root.style.setProperty('--glow-y', `${cy.toFixed(1)}px`)
 }
 
-function stepMoonAnimation(ts) {
-  if (!moonLastTs) moonLastTs = ts
-  const dt = Math.min(0.05, (ts - moonLastTs) / 1000)
-  moonLastTs = ts
-
-  if (moonHovering) {
-    moonProgress = Math.min(1, moonProgress + dt / 0.55)
-    updateMoonGlowOrigin()
-  } else if (moonHolding) {
-    const heldMs = performance.now() - moonHoldStartTs
-    if (heldMs > 180) {
-      moonDidLongPress = true
-      moonProgress = Math.min(1, moonProgress + dt / 1.1)
-      updateMoonGlowOrigin()
-    }
-  } else {
-    moonProgress = Math.max(0, moonProgress - dt / 0.42)
-  }
-
-  applyMoonPhase(moonProgress)
-  if (moonHovering || moonHolding || moonProgress > 0.002) {
-    moonRaf = requestAnimationFrame(stepMoonAnimation)
-  } else {
-    moonRaf = 0
-    moonLastTs = 0
-    applyMoonPhase(0)
-  }
+function setMoonWaxing(active) {
+  const root = document.documentElement
+  if (active) updateMoonGlowOrigin()
+  root.classList.toggle('is-moon-waxing', Boolean(active))
+  root.classList.toggle('is-moon-glowing', Boolean(active))
 }
 
 function startMoonHover(e) {
   if (e.pointerType !== 'mouse') return
-  moonHovering = true
-  moonLastTs = 0
-  updateMoonGlowOrigin()
-  if (!moonRaf) moonRaf = requestAnimationFrame(stepMoonAnimation)
+  setMoonWaxing(true)
 }
 
 function stopMoonHover(e) {
   if (e && e.pointerType && e.pointerType !== 'mouse') return
-  moonHovering = false
-  moonLastTs = 0
-  if (!moonRaf && moonProgress > 0) moonRaf = requestAnimationFrame(stepMoonAnimation)
+  setMoonWaxing(false)
 }
 
 function startMoonHold(e) {
   if (e.pointerType === 'mouse') return
   moonHolding = true
   moonDidLongPress = false
-  moonHoldStartTs = performance.now()
-  moonLastTs = 0
-  updateMoonGlowOrigin()
-  if (!moonRaf) moonRaf = requestAnimationFrame(stepMoonAnimation)
+  if (moonHoldTimer) clearTimeout(moonHoldTimer)
+  moonHoldTimer = setTimeout(() => {
+    if (!moonHolding) return
+    moonDidLongPress = true
+    setMoonWaxing(true)
+  }, 150)
 }
 
 function releaseMoonHold() {
+  if (moonHoldTimer) {
+    clearTimeout(moonHoldTimer)
+    moonHoldTimer = 0
+  }
   if (!moonHolding) return
   moonHolding = false
-  moonLastTs = 0
-  if (!moonRaf && moonProgress > 0) moonRaf = requestAnimationFrame(stepMoonAnimation)
+  setMoonWaxing(false)
 }
 
 let scrollAnimRaf = 0
@@ -395,9 +385,11 @@ if (brandLinkEl) {
     }
     e.preventDefault()
     moonHolding = false
-    moonHovering = false
-    moonProgress = 0
-    applyMoonPhase(0)
+    if (moonHoldTimer) {
+      clearTimeout(moonHoldTimer)
+      moonHoldTimer = 0
+    }
+    setMoonWaxing(false)
     const currentRoute = location.hash.slice(1) || 'work'
     if (currentRoute === 'work') {
       smoothScrollToY(0)
@@ -416,7 +408,7 @@ if (brandLinkEl) {
   })
   window.addEventListener('pointerup', releaseMoonHold)
   window.addEventListener('blur', () => {
-    moonHovering = false
+    setMoonWaxing(false)
     releaseMoonHold()
   })
 }
@@ -426,12 +418,16 @@ function work() {
   if (!total) {
     if (allAlbums.length === 0) {
       const isGuestTrial = !context.state?.currentUser
+      const defaultBgToggleHtml = !activeBgDataUrl
+        ? `<button type="button" class="welcome-bg-toggle" data-toggle-default-bg>${isDefaultBgHidden() ? 'Hiện ảnh bìa mặc định' : 'Ẩn ảnh bìa (nền tối giản)'}</button>`
+        : ''
       if (isGuestTrial) {
         return `<section class="empty-book-welcome guest-welcome-screen" aria-label="Chào mừng đến với Lưu Kỷ Niệm">
           <div class="welcome-inner">
             <h1>LƯU GIỮ TRỌN VẸN TỪNG KHOẢNH KHẮC</h1>
             <p class="copy">Không gian lưu giữ ảnh kỷ niệm riêng tư và chia sẻ qua đường dẫn, mã QR tinh tế.<br/>Dùng thử trực tiếp ngay trên trình duyệt trước khi đăng ký lưu vĩnh viễn.</p>
             <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+            ${defaultBgToggleHtml}
           </div>
         </section>`
       }
@@ -441,6 +437,7 @@ function work() {
           <h1>Chào mừng ${escapeHtml(ownerName)} đến với Lưu Kỷ Niệm</h1>
           <p class="copy">Trang của bạn hiện đang hoàn toàn riêng tư và chưa có trang kỷ niệm nào. Hãy tải những bức ảnh đầu tiên lên để lưu giữ hoặc tạo đường dẫn chia sẻ.</p>
           <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+          ${defaultBgToggleHtml}
         </div>
       </section>`
     }
@@ -1295,7 +1292,7 @@ let topMenuCloseTimer = 0
 function openTopMenu(scrollTargetSelector) {
   isTopMenuOpen = true
   if (scrollTargetSelector && scrollTargetSelector.includes('Đồng hồ')) {
-    openMenuSection = 'timers'
+    openMenuSections.add('timers')
   }
   if (topMenuCloseTimer) {
     clearTimeout(topMenuCloseTimer)
@@ -1424,9 +1421,14 @@ function setPageColors(album) {
   const root = document.documentElement
   const themeMeta = document.querySelector('meta[name="theme-color"]')
   const icon = document.querySelector('.brand img')
-  const hasBg = Boolean(activeBgDataUrl)
+  const useDefaultCover = !activeBgDataUrl && page === 'work' && !isDefaultBgHidden()
+  const effectiveBgUrl = activeBgDataUrl || (useDefaultCover ? DEFAULT_HERO_BG : null)
+  const hasBg = Boolean(effectiveBgUrl)
 
-  applyCustomAppearance(prefs, activeBgDataUrl, true)
+  const appearancePrefs = useDefaultCover
+    ? { ...prefs, bgOverlay: prefs.bgOverlay ?? 0.44, bgBlur: prefs.bgBlur ?? 0 }
+    : prefs
+  applyCustomAppearance(appearancePrefs, effectiveBgUrl, true)
 
   const hasCustomSurface = /^#[0-9a-fA-F]{6}$/.test(String(prefs.customSurface || '').trim())
   const hasCustomColor = /^#[0-9a-fA-F]{6}$/.test(String(prefs.customColor || '').trim())
@@ -1457,8 +1459,8 @@ function setPageColors(album) {
     color = '#ffffff'
   }
 
-  if (hasCustomSurface) surface = prefs.customSurface.trim()
-  if (hasCustomColor) color = prefs.customColor.trim()
+  if (hasCustomSurface && !useDefaultCover) surface = prefs.customSurface.trim()
+  if (hasCustomColor && !useDefaultCover) color = prefs.customColor.trim()
 
   root.style.setProperty('--surface', surface)
   root.style.setProperty('--color', color)
@@ -1788,7 +1790,7 @@ main.addEventListener('submit', async (e) => {
     const status = e.target.querySelector('[data-studio-status]')
     const targetId = e.target.elements.namedItem('targetAlbumId').value
     if (!studioState.photos.length) {
-      if (status) status.textContent = 'Vui lòng chọn ít nhất 1 bức ảnh để thêm.'
+      if (status) status.textContent = 'Ảnh xem trước chỉ mang tính minh họa — vui lòng chọn ít nhất 1 bức ảnh thật để thêm.'
       return
     }
     try {
@@ -1815,7 +1817,7 @@ main.addEventListener('submit', async (e) => {
       return
     }
     if (!studioState.photos.length) {
-      if (status) status.textContent = 'Vui lòng tải lên hoặc chọn ít nhất 1 bức ảnh.'
+      if (status) status.textContent = 'Ảnh đang hiển thị chỉ là ảnh mẫu minh họa — vui lòng tải lên hoặc chọn ít nhất 1 bức ảnh thật trước khi lưu.'
       return
     }
     const isEdit = studioState.mode === 'edit' && studioState.editingId
@@ -1959,22 +1961,23 @@ document.addEventListener('click', async (e) => {
     return
   }
 
-  // Smooth in-place accordion toggle inside Menu drawer (zero scroll jump, single open group)
+  // Smooth independent accordion toggle inside Menu drawer (keep other open sections expanded)
   const accBtn = e.target.closest('[data-menu-accordion]')
   if (accBtn && topMenuDrawer) {
     const key = accBtn.dataset.menuAccordion
-    openMenuSection = openMenuSection === key ? null : key
-    topMenuDrawer.querySelectorAll('[data-menu-acc]').forEach((sec) => {
-      const isNowOpen = sec.dataset.menuAcc === openMenuSection
+    const isNowOpen = !openMenuSections.has(key)
+    if (isNowOpen) openMenuSections.add(key)
+    else openMenuSections.delete(key)
+    const sec = accBtn.closest('[data-menu-acc]')
+    if (sec) {
       sec.classList.toggle('is-open', isNowOpen)
-      const trig = sec.querySelector('[data-menu-accordion]')
-      if (trig) trig.setAttribute('aria-expanded', String(isNowOpen))
+      accBtn.setAttribute('aria-expanded', String(isNowOpen))
       const panel = sec.querySelector('.menu-acc-panel')
       if (panel) {
         if (isNowOpen) panel.removeAttribute('inert')
         else panel.setAttribute('inert', '')
       }
-    })
+    }
     return
   }
 
@@ -2122,6 +2125,19 @@ document.addEventListener('click', async (e) => {
     await saveMemberPrefPatch({ audioName: '' })
     activeAudioRec = null
     syncAudioElement(false)
+    syncTopMenuUI()
+    return
+  }
+
+  // Toggle default homepage cover image (pic/anh1.jpg) on/off
+  const toggleDefaultBgBtn = e.target.closest('[data-toggle-default-bg]')
+  if (toggleDefaultBgBtn) {
+    const nextHidden = !isDefaultBgHidden()
+    setDefaultBgHidden(nextHidden)
+    setPageColors(getCurrentColorAlbum())
+    document.querySelectorAll('[data-toggle-default-bg]').forEach((btn) => {
+      btn.textContent = nextHidden ? 'Hiện ảnh bìa mặc định' : 'Ẩn ảnh bìa (nền tối giản)'
+    })
     syncTopMenuUI()
     return
   }
@@ -3285,6 +3301,7 @@ async function bootstrap() {
     get themesMap() { return themesMap },
     get activeMemberId() { return activeMemberId },
     get activeBgDataUrl() { return activeBgDataUrl },
+    get defaultBgHidden() { return isDefaultBgHidden() },
     get activeAudioRec() { return activeAudioRec },
     get isAudioPlaying() { return isAudioPlaying },
     get projects() { return projects },
@@ -3294,7 +3311,8 @@ async function bootstrap() {
     get circleScope() { return circleScope },
     get circleTab() { return circleTab },
     get showHiddenPanel() { return showHiddenPanel },
-    get openMenuSection() { return openMenuSection },
+    get openMenuSection() { return [...openMenuSections][0] || null },
+    get openMenuSections() { return openMenuSections },
     get editingTimerId() { return editingTimerId },
     get timerNotice() { return timerNotice },
     get main() { return main },

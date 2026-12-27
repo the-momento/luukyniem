@@ -14,6 +14,7 @@ export const ENABLED_FEATURES = [
   'studio',
   'auth',
   'legal',
+  'splash',
   'portfolio',
 ]
 
@@ -72,6 +73,11 @@ export const FEATURE_MANIFEST = {
     entry: './features/legal/legal.js',
     styles: ['./features/legal/legal.css'],
     optional: false,
+  },
+  splash: {
+    entry: './features/splash/splash.js',
+    styles: ['./features/splash/splash.css'],
+    optional: true,
   },
   portfolio: {
     entry: './features/portfolio/portfolio.js',

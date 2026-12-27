@@ -287,6 +287,11 @@ async function startApp() {
     return
   }
 
+  const splashFeature = context.getFeature('splash')
+  if (splashFeature && typeof splashFeature.showHolidaySplash === 'function') {
+    splashFeature.showHolidaySplash()
+  }
+
   const params = new URLSearchParams(globalThis.location?.search || '')
   const publicId = String(params.get('id') || '').trim()
   const portfolioFeature = context.getFeature('portfolio')

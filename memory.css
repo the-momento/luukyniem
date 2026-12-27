@@ -1957,6 +1957,52 @@ body[data-page='circle'] .brand img {
   transform: translateY(-1px);
 }
 
+.welcome-bg-toggle {
+  margin-top: 0.4rem;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  background: color-mix(in srgb, var(--surface, #000) 46%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: inherit;
+  font: 500 12.5px / 1 var(--grotesk);
+  text-transform: none;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  opacity: 0.82;
+  transition: opacity 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.welcome-bg-toggle:hover {
+  opacity: 1;
+  border-color: color-mix(in srgb, currentColor 60%, transparent);
+  background: color-mix(in srgb, var(--surface, #000) 68%, transparent);
+}
+
+.preview-img-wrap {
+  position: relative;
+}
+
+.preview-sample-badge {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(12, 12, 16, 0.72);
+  color: #fffdf4;
+  border: 1px solid rgba(255, 252, 240, 0.28);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font: 600 11.5px / 1.2 var(--grotesk);
+  text-transform: none;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+}
+
 .mobile-bottom-nav {
   display: none;
 }
@@ -2259,6 +2305,22 @@ html.is-admin-workspace .mobile-bottom-nav {
 @media (max-width: 900px) {
   .guest-trial-inner {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1024px) {
+  .header-primary-nav {
+    gap: 0.2rem;
+    margin-right: 0.25rem;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
+  .header-nav-link {
+    min-height: 32px;
+    padding: 0 0.58rem;
+    font-size: 12px;
+    letter-spacing: 0.01em;
   }
 }
 

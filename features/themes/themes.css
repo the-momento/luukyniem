@@ -128,27 +128,32 @@ article h1 {
   }
 }
 
-/* Full-viewport warm illumination spreading from the moon logo while holding */
+/* Subtle warm moonlight halo spreading from the moon logo while waxing */
 #moon-glow-overlay {
   position: fixed;
   inset: 0;
   z-index: 58;
   pointer-events: none;
-  opacity: var(--moon-p, 0);
+  opacity: 0;
   background:
     radial-gradient(
       circle at var(--glow-x, 48px) var(--glow-y, 34px),
-      rgba(255, 252, 224, 0.92) 0%,
-      rgba(255, 244, 186, 0.68) calc(4% + var(--moon-p, 0) * 34vmax),
-      rgba(255, 246, 206, 0.36) calc(12% + var(--moon-p, 0) * 72vmax),
-      rgba(255, 250, 228, 0.14) calc(24% + var(--moon-p, 0) * 115vmax),
-      rgba(255, 250, 228, 0) calc(38% + var(--moon-p, 0) * 150vmax)
+      rgba(247, 232, 166, 0.34) 0%,
+      rgba(247, 232, 166, 0.18) 16vmax,
+      rgba(247, 232, 166, 0.06) 36vmax,
+      rgba(247, 232, 166, 0) 60vmax
     );
-  will-change: opacity, background;
+  transition: opacity 3s cubic-bezier(0.25, 0.1, 0.25, 1);
+  will-change: opacity;
 }
-html.is-moon-glowing main {
-  filter: brightness(calc(1 + var(--moon-p, 0) * 0.38)) saturate(calc(1 + var(--moon-p, 0) * 0.12));
-  transition: none;
+html.is-moon-waxing #moon-glow-overlay {
+  opacity: 1;
+}
+main {
+  transition: filter 3s cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+html.is-moon-waxing main {
+  filter: brightness(1.06) saturate(1.04);
 }
 
 /* Header sticky positioning & top-left morphing brand across desktop, tablet, and mobile */
@@ -174,9 +179,9 @@ header {
   box-sizing: border-box;
   height: var(--head);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: clamp(12px, 2vw, 24px);
   padding: 0 max(clamp(20px, 3vw, 40px), env(safe-area-inset-right)) 0 clamp(14px, 2.4vw, 32px);
   background: color-mix(in srgb, var(--surface) 95%, transparent);
   backdrop-filter: blur(8px);
@@ -196,8 +201,10 @@ header .brand {
   justify-self: start !important;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   height: 48px;
-  min-width: calc(var(--logo-sz) + var(--brand-gap) + 84px);
+  width: var(--brand-full-w, calc(var(--logo-sz) + var(--brand-gap) + 108px));
+  min-width: var(--brand-full-w, calc(var(--logo-sz) + var(--brand-gap) + 108px));
   min-height: 0;
   line-height: 1 !important;
   overflow: visible;
@@ -206,6 +213,10 @@ header .brand {
   -webkit-touch-callout: none;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+header.is-compact .brand {
+  width: var(--brand-compact-w, var(--logo-sz));
+  min-width: var(--brand-compact-w, var(--logo-sz));
 }
 .brand-moon {
   position: relative;
@@ -222,18 +233,30 @@ header .brand {
 }
 .moon-aura {
   position: absolute;
-  inset: -45%;
+  inset: -48%;
   border-radius: 50%;
   pointer-events: none;
-  opacity: calc(var(--moon-p, 0) * 0.95);
+  opacity: 0;
   background: radial-gradient(
     circle,
-    rgba(255, 248, 200, 0.92) 0%,
-    rgba(255, 236, 152, 0.52) 42%,
-    rgba(255, 236, 152, 0) 72%
+    rgba(247, 232, 166, 0.85) 0%,
+    rgba(247, 232, 166, 0.42) 44%,
+    rgba(247, 232, 166, 0) 74%
   );
-  transform: scale(calc(0.6 + var(--moon-p, 0) * 1.45));
+  transform: scale(0.65);
+  transition:
+    opacity 3s cubic-bezier(0.25, 0.1, 0.25, 1),
+    transform 3s cubic-bezier(0.25, 0.1, 0.25, 1);
   will-change: transform, opacity;
+}
+.moon-shadow-cut {
+  transform-box: view-box;
+  transform: translateX(0px);
+  transition: transform 3s cubic-bezier(0.25, 0.1, 0.25, 1);
+  will-change: transform;
+}
+.moon-disc {
+  filter: drop-shadow(0 0 2px rgba(247, 232, 166, 0.35));
 }
 .moon-full-disc {
   opacity: 0;
@@ -241,8 +264,8 @@ header .brand {
   transform-origin: center;
   transform: scale(0.88);
   transition:
-    opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 3s cubic-bezier(0.25, 0.1, 0.25, 1),
+    transform 3s cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 .brand-moon-svg {
   position: relative;
@@ -252,22 +275,16 @@ header .brand {
   display: block;
   overflow: visible;
   color: inherit;
-  filter: drop-shadow(0 0 calc(var(--moon-p, 0) * 18px) rgba(255, 244, 180, calc(var(--moon-p, 0) * 0.95)));
-  transition: transform 0.45s var(--ease);
-}
-.brand-moon-svg .moon-full-disc {
-  opacity: var(--moon-p, 0);
-  transform: scale(calc(0.9 + var(--moon-p, 0) * 0.1));
-  transition: none;
+  filter: drop-shadow(0 0 3px rgba(247, 232, 166, 0.28));
+  transition:
+    transform 3s cubic-bezier(0.25, 0.1, 0.25, 1),
+    filter 3s cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 .brand-logo-svg {
   overflow: visible;
-  transition: filter 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: filter 1.2s ease, transform 1.2s cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 @media (hover: hover) and (pointer: fine) {
-  header .brand:hover .brand-moon-svg {
-    transform: rotate(-10deg) scale(1.06);
-  }
   .skn-footer-logo:hover .moon-full-disc,
   .auth-modal-brand:hover .moon-full-disc,
   .maint-card:hover .moon-full-disc {
@@ -276,13 +293,28 @@ header .brand {
   }
   .skn-footer-logo:hover .brand-logo-svg,
   .auth-modal-brand:hover .brand-logo-svg {
-    filter: drop-shadow(0 0 10px rgba(255, 244, 180, 0.72));
+    filter: drop-shadow(0 0 12px rgba(247, 232, 166, 0.78));
     transform: scale(1.06);
   }
 }
-html.is-moon-glowing header .brand .brand-moon-svg {
-  transform: scale(calc(1 + var(--moon-p, 0) * 0.14));
-  transition: none;
+html.is-moon-waxing header .brand .moon-shadow-cut {
+  transform: translateX(74px);
+}
+html.is-moon-waxing header .brand .moon-aura {
+  opacity: 0.96;
+  transform: scale(1.85);
+}
+html.is-moon-waxing header .brand .brand-moon-svg {
+  transform: rotate(8deg) scale(1.1);
+  filter: drop-shadow(0 0 18px rgba(247, 232, 166, 0.92));
+}
+@media (prefers-reduced-motion: reduce) {
+  .moon-shadow-cut,
+  .moon-aura,
+  .brand-moon-svg,
+  .moon-full-disc {
+    transition-duration: 0.25s !important;
+  }
 }
 
 /* Unified diagonal glide from large beside moon to small beneath moon */
@@ -336,7 +368,8 @@ header nav a {
     --label-compact-scale: 0.56;
   }
   header {
-    padding: 0 20px;
+    gap: 14px;
+    padding: 0 max(20px, env(safe-area-inset-right)) 0 16px;
   }
 }
 @media (max-width: 700px) {
@@ -349,7 +382,7 @@ header nav a {
     --label-compact-scale: 0.58;
   }
   header {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 8px;
     padding: 0 max(16px, env(safe-area-inset-right)) 0 12px;
   }
@@ -543,6 +576,8 @@ header nav a {
   top: 0;
   right: 0;
   bottom: 0;
+  height: 100dvh;
+  max-height: 100dvh;
   z-index: 90;
   width: min(414px, 94vw);
   background: var(--surface);
@@ -576,6 +611,7 @@ html.has-custom-bg .top-menu-drawer {
   display: none;
 }
 .top-menu-head {
+  flex: 0 0 auto;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -653,11 +689,13 @@ html.has-custom-bg .top-menu-drawer {
 }
 
 .top-menu-body {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 14px 18px 40px;
+  padding: 14px 18px max(56px, calc(env(safe-area-inset-bottom, 0px) + 32px));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -665,7 +703,11 @@ html.has-custom-bg .top-menu-drawer {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color) 28%, transparent) transparent;
 }
+.top-menu-body > * {
+  flex-shrink: 0;
+}
 .menu-section {
+  flex: 0 0 auto;
   border-bottom: 1px solid color-mix(in srgb, var(--color) 16%, transparent);
   padding-bottom: 14px;
 }
@@ -675,13 +717,21 @@ html.has-custom-bg .top-menu-drawer {
 .menu-acc-group {
   display: flex;
   flex-direction: column;
+  flex: 0 0 auto;
   border: 1.5px solid color-mix(in srgb, var(--color) 18%, transparent);
   border-radius: 12px;
-  overflow: hidden;
+  overflow: visible;
   background: color-mix(in srgb, var(--color) 3%, var(--surface));
 }
 .menu-acc {
+  flex: 0 0 auto;
   border-bottom: 1px solid color-mix(in srgb, var(--color) 14%, transparent);
+}
+.menu-acc:first-child > .menu-acc-trigger {
+  border-radius: 10.5px 10.5px 0 0;
+}
+.menu-acc:last-child:not(.is-open) > .menu-acc-trigger {
+  border-radius: 0 0 10.5px 10.5px;
 }
 .menu-acc:last-child {
   border-bottom: 0;
@@ -753,6 +803,7 @@ html.has-custom-bg .top-menu-drawer {
 .menu-acc-panel {
   display: grid;
   grid-template-rows: 0fr;
+  min-height: 0;
   transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .menu-acc.is-open > .menu-acc-panel {
@@ -760,6 +811,7 @@ html.has-custom-bg .top-menu-drawer {
 }
 .menu-acc-inner {
   overflow: hidden;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -768,7 +820,8 @@ html.has-custom-bg .top-menu-drawer {
   transition: opacity 0.2s ease, padding 0.26s ease;
 }
 .menu-acc.is-open > .menu-acc-panel > .menu-acc-inner {
-  padding: 4px 14px 14px;
+  overflow: visible;
+  padding: 4px 14px 16px;
   opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {

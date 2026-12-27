@@ -61,6 +61,21 @@ try {
   // No local generated images directory
 }
 
+const picDir = join(root, 'pic')
+let copiedPicFiles = 0
+try {
+  const pics = await readdir(picDir)
+  const validPics = pics.filter((name) => /^[\w-]+\.(?:webp|jpg|jpeg|png|svg)$/i.test(name))
+  if (validPics.length) {
+    const destPicDir = join(distDir, 'pic')
+    await mkdir(destPicDir, { recursive: true })
+    await Promise.all(validPics.map((img) => copyFile(join(picDir, img), join(destPicDir, img))))
+    copiedPicFiles = validPics.length
+  }
+} catch {
+  // No pic directory
+}
+
 console.log(
-  `Built static site to dist/ (${staticFiles.length} root files, ${moduleFiles} module files, ${copiedImages} images)`,
+  `Built static site to dist/ (${staticFiles.length} root files, ${moduleFiles} module files, ${copiedImages} images, ${copiedPicFiles} pic assets)`,
 )
