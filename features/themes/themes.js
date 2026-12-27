@@ -279,6 +279,71 @@ export function renderClockUnits(timerId, parts, styleId, scope) {
   </span>`
 }
 
+export const COLOR_SCHEME_KEY = 'lkn_color_scheme'
+
+export const COLOR_SCHEME_OPTIONS = [
+  { id: 'dark', name: 'Tối', desc: 'Mặc định · Nền đen sâu, dịu mắt' },
+  { id: 'light', name: 'Sáng', desc: 'Nền kem trắng thanh lịch, rõ nét' },
+  { id: 'system', name: 'Theo trình duyệt', desc: 'Tự động theo thiết bị' },
+]
+
+export function getColorSchemePref() {
+  try {
+    const saved = globalThis.localStorage?.getItem(COLOR_SCHEME_KEY)
+    if (saved === 'dark' || saved === 'light' || saved === 'system') return saved
+  } catch {
+    // Ignore storage quota issues
+  }
+  return 'dark'
+}
+
+export function resolveColorScheme(pref = getColorSchemePref()) {
+  if (pref === 'light') return 'light'
+  if (pref === 'dark') return 'dark'
+  if (typeof globalThis.matchMedia === 'function') {
+    return globalThis.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+  }
+  return 'dark'
+}
+
+export function getSchemePalette(resolved = resolveColorScheme()) {
+  if (resolved === 'light') {
+    return {
+      scheme: 'light',
+      surface: '#f8f6f0',
+      elevated: '#ffffff',
+      color: '#141414',
+      accent: '#141414',
+      accentWarm: '#f7d046',
+      metaColor: '#f8f6f0',
+    }
+  }
+  return {
+    scheme: 'dark',
+    surface: '#0d0d0d',
+    elevated: '#121212',
+    color: '#f5f5f5',
+    accent: '#f7d046',
+    accentWarm: '#f7d046',
+    metaColor: '#0d0d0d',
+  }
+}
+
+export function applyColorScheme(pref = getColorSchemePref()) {
+  const safePref = pref === 'light' || pref === 'system' ? pref : 'dark'
+  const resolved = resolveColorScheme(safePref)
+  try {
+    globalThis.localStorage?.setItem(COLOR_SCHEME_KEY, safePref)
+  } catch {
+    // Ignore storage quota issues
+  }
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.colorSchemePref = safePref
+    document.documentElement.dataset.colorScheme = resolved
+  }
+  return { pref: safePref, resolved, palette: getSchemePalette(resolved) }
+}
+
 export function applyThemeToDocument(themeId) {
   const def = getThemeDef(themeId)
   document.documentElement.dataset.theme = def.id
@@ -290,11 +355,12 @@ export function applyThemeToDocument(themeId) {
   return def
 }
 
-export function applyCustomAppearance(prefs, bgDataUrl, showBg = true) {
+export function applyCustomAppearance(prefs, bgDataUrl, showBg = true, resolvedScheme) {
   const root = document.documentElement
   const bgLayer = document.getElementById('app-bg-layer')
   const bgImg = bgLayer?.querySelector('.app-bg-img')
   const bgScrim = bgLayer?.querySelector('.app-bg-scrim')
+  const scheme = resolvedScheme || root.dataset.colorScheme || 'dark'
 
   const hasBg = Boolean(bgDataUrl) && showBg
   root.classList.toggle('has-custom-bg', hasBg)
@@ -304,8 +370,15 @@ export function applyCustomAppearance(prefs, bgDataUrl, showBg = true) {
     bgImg.style.transform = hasBg && prefs.bgBlur > 0 ? 'scale(1.06)' : 'none'
   }
   if (bgScrim) {
-    const alpha = Math.max(0, Math.min(0.88, Number(prefs.bgOverlay ?? 0.48)))
-    bgScrim.style.background = hasBg ? `rgba(0, 0, 0, ${alpha})` : 'transparent'
+    const rawOverlay = Number(prefs.bgOverlay ?? 0.42)
+    const alpha = Math.max(0.12, Math.min(0.85, Number.isFinite(rawOverlay) ? rawOverlay : 0.42))
+    if (!hasBg) {
+      bgScrim.style.background = 'transparent'
+    } else if (scheme === 'light') {
+      bgScrim.style.background = `rgba(248, 246, 240, ${Math.min(0.72, Math.max(0.28, alpha * 0.82))})`
+    } else {
+      bgScrim.style.background = `rgba(8, 8, 10, ${alpha})`
+    }
   }
 
   const scale = Math.max(85, Math.min(115, Number(prefs.titleScale || 100)))
@@ -313,5 +386,30 @@ export function applyCustomAppearance(prefs, bgDataUrl, showBg = true) {
 }
 
 export function init() {
-  return { THEMES, DEFAULT_MEMBER_THEMES, getThemeDef, getActiveThemeId, MAX_VISIBLE_TIMERS, TIMER_STYLES, getTimerStyleDef, PARTICLE_TYPES, getParticleTypeDef, getDefaultAppearancePrefs, getMemberAppearance, toLocalDatetimeInput, formatTimerTargetDate, getTimerParts, formatTimerDuration, renderClockUnits, applyThemeToDocument, applyCustomAppearance };
+  return {
+    THEMES,
+    DEFAULT_MEMBER_THEMES,
+    COLOR_SCHEME_KEY,
+    COLOR_SCHEME_OPTIONS,
+    getThemeDef,
+    getActiveThemeId,
+    getColorSchemePref,
+    resolveColorScheme,
+    getSchemePalette,
+    applyColorScheme,
+    MAX_VISIBLE_TIMERS,
+    TIMER_STYLES,
+    getTimerStyleDef,
+    PARTICLE_TYPES,
+    getParticleTypeDef,
+    getDefaultAppearancePrefs,
+    getMemberAppearance,
+    toLocalDatetimeInput,
+    formatTimerTargetDate,
+    getTimerParts,
+    formatTimerDuration,
+    renderClockUnits,
+    applyThemeToDocument,
+    applyCustomAppearance,
+  }
 }

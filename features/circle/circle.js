@@ -445,14 +445,35 @@ function renderTopMenuDrawerContent() {
             </button>`
           : ''
       }
-      <div class="menu-acc-group">
-        ${accordion('categories', 'Mục kỷ niệm', activeCatLabel, 'Các mục kỷ niệm', categoriesBody)}
-        ${accordion('timers', 'Đồng hồ mốc', activeTimerCount > 0 ? 'Đang hiện 1 mốc' : 'Chưa chọn', 'Đồng hồ mốc thời gian', timersBody)}
-        ${accordion('audio', 'Nhạc nền', audioSummary, 'Nhạc nền', audioBody)}
-        ${accordion('particles', 'Hiệu ứng hạt bay', particleSummary, 'Hiệu ứng hạt bay', particlesBody)}
-        ${accordion('background', 'Ảnh nền', bgSummary, 'Thay ảnh nền', bgBody)}
-        ${accordion('appearance', 'Màu sắc & Giao diện', appearanceSummary, 'Sửa giao diện', appearanceBody)}
-      </div>
+      ${(() => {
+        const schemePref = st.colorSchemePref || 'dark'
+        const schemeSummary =
+          schemePref === 'light' ? 'Sáng' : schemePref === 'system' ? 'Theo trình duyệt' : 'Tối'
+        const schemeBody = `<div class="menu-scheme-grid" role="group" aria-label="Chọn giao diện hiển thị">
+            <button type="button" class="menu-scheme-btn" data-color-scheme-pick="dark" aria-pressed="${schemePref === 'dark'}">
+              <strong>Tối</strong>
+              <small>Mặc định</small>
+            </button>
+            <button type="button" class="menu-scheme-btn" data-color-scheme-pick="light" aria-pressed="${schemePref === 'light'}">
+              <strong>Sáng</strong>
+              <small>Thanh lịch</small>
+            </button>
+            <button type="button" class="menu-scheme-btn" data-color-scheme-pick="system" aria-pressed="${schemePref === 'system'}">
+              <strong>Theo trình duyệt</strong>
+              <small>Tự động</small>
+            </button>
+          </div>
+          <p class="menu-hint">Đồng bộ xuyên suốt mọi trang (Trang chủ, Mục lục, Đăng ảnh, Liên kết) và lưu lại cho lần truy cập sau.</p>`
+        return `<div class="menu-acc-group">
+          ${accordion('colorScheme', 'Giao diện hiển thị', schemeSummary, 'Chọn giao diện hiển thị', schemeBody)}
+          ${accordion('categories', 'Mục kỷ niệm', activeCatLabel, 'Các mục kỷ niệm', categoriesBody)}
+          ${accordion('timers', 'Đồng hồ mốc', activeTimerCount > 0 ? 'Đang hiện 1 mốc' : 'Chưa chọn', 'Đồng hồ mốc thời gian', timersBody)}
+          ${accordion('audio', 'Nhạc nền', audioSummary, 'Nhạc nền', audioBody)}
+          ${accordion('particles', 'Hiệu ứng hạt bay', particleSummary, 'Hiệu ứng hạt bay', particlesBody)}
+          ${accordion('background', 'Ảnh nền', bgSummary, 'Thay ảnh nền', bgBody)}
+          ${accordion('appearance', 'Màu sắc & Cỡ chữ', appearanceSummary, 'Sửa giao diện', appearanceBody)}
+        </div>`
+      })()}
     </div>`
 }
 
@@ -475,7 +496,7 @@ function renderCirclePage() {
   )
 
   const localMembersSection = `<div class="circle-section-head">
-        <h2>Trang thành viên (${num(st.members.length)})</h2>
+        <h2>Trang thành viên</h2>
         <span class="folio">Đang xem trang của ${escapeHtml(active.name)} (${escapeHtml(active.code)})</span>
       </div>
       <div class="member-grid">
@@ -617,7 +638,7 @@ function renderCirclePage() {
     }
   </div>
 
-  ${isCloudUser ? '' : `<div class="circle-section">${localMembersSection}</div>`}`
+  ${isCloudUser || !st.members.length ? '' : `<div class="circle-section">${localMembersSection}</div>`}`
 
   const minePanel = `<div class="circle-section">
     <div class="circle-section-head">

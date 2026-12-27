@@ -480,12 +480,12 @@ article h1 .poster-word {
 /* Upload / Post Studio (#post) */
 body[data-page='post'],
 body[data-page='edit'] {
-  background: #f5efe2;
-  color: #141210;
+  background: var(--surface);
+  color: var(--color);
 }
 body[data-page='post'] .brand img,
 body[data-page='edit'] .brand img {
-  filter: grayscale(1) invert(1) contrast(1.6);
+  filter: none;
 }
 .studio {
   margin: 0 var(--margin);
@@ -1354,11 +1354,11 @@ a.print-caption {
 
 /* Linked Circle Page (#circle) */
 body[data-page='circle'] {
-  background: #f5efe2;
-  color: #141210;
+  background: var(--surface);
+  color: var(--color);
 }
 body[data-page='circle'] .brand img {
-  filter: grayscale(1) invert(1) contrast(1.6);
+  filter: none;
 }
 .circle-page {
   margin: 0 var(--margin);

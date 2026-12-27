@@ -29,8 +29,31 @@ export function init(context) {
   const toLocalDatetimeInput = (...a) => context.callFeature('themes', 'toLocalDatetimeInput', '', ...a)
   const getTimerParts = (...a) => context.callFeature('themes', 'getTimerParts', () => ({ d: '00', h: '00', m: '00', s: '00', sub: '', reached: false, modeLabel: '' }), ...a)
   const renderClockUnits = (...a) => context.callFeature('themes', 'renderClockUnits', '', ...a)
-  const applyThemeToDocument = (...a) => context.callFeature('themes', 'applyThemeToDocument', () => ({ id: 'poster', surface: '#000000', color: '#ffffff', keepDynamicAlbumColors: true }), ...a)
+  const applyThemeToDocument = (...a) => context.callFeature('themes', 'applyThemeToDocument', () => ({ id: 'poster', surface: '#0d0d0d', color: '#f5f5f5', keepDynamicAlbumColors: false }), ...a)
   const applyCustomAppearance = (...a) => context.callFeature('themes', 'applyCustomAppearance', null, ...a)
+  const getColorSchemePref = () => context.callFeature('themes', 'getColorSchemePref', () => {
+    try {
+      const s = globalThis.localStorage?.getItem('lkn_color_scheme')
+      return s === 'light' || s === 'system' ? s : 'dark'
+    } catch {
+      return 'dark'
+    }
+  })
+  const applyColorScheme = (pref) => context.callFeature('themes', 'applyColorScheme', () => {
+    const safe = pref === 'light' || pref === 'system' ? pref : 'dark'
+    const isLight = safe === 'light' || (safe === 'system' && globalThis.matchMedia?.('(prefers-color-scheme: light)').matches)
+    const resolved = isLight ? 'light' : 'dark'
+    try { globalThis.localStorage?.setItem('lkn_color_scheme', safe) } catch {}
+    document.documentElement.dataset.colorSchemePref = safe
+    document.documentElement.dataset.colorScheme = resolved
+    return {
+      pref: safe,
+      resolved,
+      palette: isLight
+        ? { scheme: 'light', surface: '#f8f6f0', elevated: '#ffffff', color: '#141414', metaColor: '#f8f6f0' }
+        : { scheme: 'dark', surface: '#0d0d0d', elevated: '#121212', color: '#f5f5f5', metaColor: '#0d0d0d' },
+    }
+  }, pref)
 
   const markSvg = (...a) => context.callFeature('spreads', 'markSvg', './mark.svg', ...a)
   const smile = spr().smile || ''
@@ -1416,60 +1439,51 @@ function suggestPaletteForBackground(src, overlayAlpha = 0.48) {
 
 function setPageColors(album) {
   const themeId = getActiveThemeId(activeMemberId, themesMap)
-  const themeDef = applyThemeToDocument(themeId)
+  applyThemeToDocument(themeId)
+  const { resolved: resolvedScheme, palette: schemePalette } = applyColorScheme(getColorSchemePref())
   const prefs = getActivePrefs()
   const root = document.documentElement
   const themeMeta = document.querySelector('meta[name="theme-color"]')
   const icon = document.querySelector('.brand img')
-  const useDefaultCover = !activeBgDataUrl && page === 'work' && !isDefaultBgHidden()
+  const useDefaultCover = !activeBgDataUrl && !isDefaultBgHidden()
   const effectiveBgUrl = activeBgDataUrl || (useDefaultCover ? DEFAULT_HERO_BG : null)
   const hasBg = Boolean(effectiveBgUrl)
 
   const appearancePrefs = useDefaultCover
     ? { ...prefs, bgOverlay: prefs.bgOverlay ?? 0.44, bgBlur: prefs.bgBlur ?? 0 }
     : prefs
-  applyCustomAppearance(appearancePrefs, effectiveBgUrl, true)
+  applyCustomAppearance(appearancePrefs, effectiveBgUrl, true, resolvedScheme)
 
   const hasCustomSurface = /^#[0-9a-fA-F]{6}$/.test(String(prefs.customSurface || '').trim())
   const hasCustomColor = /^#[0-9a-fA-F]{6}$/.test(String(prefs.customColor || '').trim())
 
-  let surface = themeDef.surface || '#000000'
-  let color = themeDef.color || '#ffffff'
-
-  if (themeDef.keepDynamicAlbumColors && !hasBg) {
-    if (album) {
-      surface = album.surface
-      color = album.color
-    } else if (page === 'index') {
-      surface = '#000000'
-      color = '#fff2a9'
-    } else if (page === 'about') {
-      surface = '#b2f4ae'
-      color = '#10100f'
-    } else if (page === 'contact') {
-      surface = '#fff2a9'
-      color = '#10100f'
-    } else if (page === 'post' || page === 'edit' || page === 'circle') {
-      surface = '#f5efe2'
-      color = '#141210'
-    }
-  } else if (hasBg) {
-    // High-contrast safe defaults across all pages when a background image is active
-    surface = '#141210'
-    color = '#ffffff'
-  }
+  let surface = schemePalette.surface
+  let color = schemePalette.color
 
   if (hasCustomSurface && !useDefaultCover) surface = prefs.customSurface.trim()
   if (hasCustomColor && !useDefaultCover) color = prefs.customColor.trim()
 
   root.style.setProperty('--surface', surface)
   root.style.setProperty('--color', color)
-  if (themeMeta) themeMeta.content = surface
+  if (themeMeta) themeMeta.content = schemePalette.metaColor || surface
   if (icon && icon.tagName === 'IMG') {
     if (!album && !hasBg && page !== 'work' && !hasCustomSurface && !hasCustomColor) icon.src = './mark.svg'
     else icon.src = markSvg(color, surface)
   }
   syncAmbientParticles()
+}
+
+if (typeof globalThis.matchMedia === 'function') {
+  const schemeMq = globalThis.matchMedia('(prefers-color-scheme: light)')
+  const handleSystemSchemeChange = () => {
+    if (getColorSchemePref() === 'system') {
+      setPageColors(getCurrentColorAlbum())
+      if (isTopMenuOpen) syncTopMenuUI()
+    }
+  }
+  if (typeof schemeMq.addEventListener === 'function') {
+    schemeMq.addEventListener('change', handleSystemSchemeChange)
+  }
 }
 
 function render(initial = false, keepScroll = false) {
@@ -2126,6 +2140,18 @@ document.addEventListener('click', async (e) => {
     activeAudioRec = null
     syncAudioElement(false)
     syncTopMenuUI()
+    return
+  }
+
+  // Color scheme switcher (Tối / Sáng / Theo trình duyệt)
+  const schemePickBtn = e.target.closest('[data-color-scheme-pick]')
+  if (schemePickBtn) {
+    const nextPref = schemePickBtn.dataset.colorSchemePick
+    if (nextPref === 'dark' || nextPref === 'light' || nextPref === 'system') {
+      applyColorScheme(nextPref)
+      setPageColors(getCurrentColorAlbum())
+      syncTopMenuUI()
+    }
     return
   }
 
@@ -3302,6 +3328,8 @@ async function bootstrap() {
     get activeMemberId() { return activeMemberId },
     get activeBgDataUrl() { return activeBgDataUrl },
     get defaultBgHidden() { return isDefaultBgHidden() },
+    get colorSchemePref() { return getColorSchemePref() },
+    get resolvedColorScheme() { return document.documentElement.dataset.colorScheme || 'dark' },
     get activeAudioRec() { return activeAudioRec },
     get isAudioPlaying() { return isAudioPlaying },
     get projects() { return projects },

@@ -222,9 +222,18 @@ export function init(context) {
     try {
       const loaded = await storage.siteConfig.getPublicConfig()
       if (loaded && typeof loaded === 'object') {
+        const normalizeBrandText = (val, fallback) => {
+          const raw = String(val || fallback || '').trim()
+          return raw
+            .replace(/SỔ KỶ NIỆM/g, 'LƯU KỶ NIỆM')
+            .replace(/Sổ Kỷ Niệm/g, 'Lưu Kỷ Niệm')
+            .replace(/sổ kỷ niệm/gi, 'Lưu Kỷ Niệm')
+        }
         cachedConfig = {
           ...DEFAULT_SITE_CONFIG,
           ...loaded,
+          brandName: normalizeBrandText(loaded.brandName, DEFAULT_SITE_CONFIG.brandName),
+          ownerName: normalizeBrandText(loaded.ownerName, DEFAULT_SITE_CONFIG.ownerName),
           billingEnabled: Boolean(loaded.billingEnabled === true),
           siteLocked: Boolean(loaded.siteLocked === true),
           bctBadgeEnabled: Boolean(loaded.bctBadgeEnabled === true),
