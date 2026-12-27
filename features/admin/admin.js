@@ -1,17 +1,17 @@
-// Trang Quản Trị Hệ Thống (Admin Dashboard — Zero-Knowledge):
+// Trang Quản Trị Hệ Thống (Admin Dashboard — Zero-Knowledge, lazy-loaded sau xác thực server-side):
 // - Chỉ hiển thị siêu dữ liệu vận hành từ nhánh admin_quotas (không đọc được nội dung riêng tư đã mã hóa hay mật khẩu khách).
-// - Kiểm tra quyền Admin (custom claim admin === true, ADMIN_UIDS, hoặc Gmail Admin đã xác minh).
-// - Ở chế độ localProvider fallback (chưa bật Firebase Email/Password), cho phép kiểm thử qua phiên cục bộ với cảnh báo rõ ràng.
+// - Chỉ được nạp động sau khi Firestore Rules xác nhận quyền Admin thực tế trên máy chủ.
 // - Tự động đăng xuất sau 20 phút không thao tác chuột/phím/chạm.
-// - Quản lý vòng đời Active -> Suspended -> Trash (đếm ngược 30 ngày) & Dọn rác có kiểm soát qua Worker chuẩn hóa.
+// - Quản lý vòng đời Active -> Suspended -> Trash (đếm ngược 30 ngày), khóa bảo trì toàn trang & biểu tượng Bộ Công Thương.
 
-import { isAdminIdentity, isCleanupWorkerConfigured, SECURITY_CONFIG } from '../../config/security.js'
+import { isCleanupWorkerConfigured, SECURITY_CONFIG } from '../../config/security.js'
 import { escapeHtml } from '../../core/dom.js'
 import { formatBytes } from '../../core/guard.js'
 import { defaultStorage } from '../../storage/storage.js'
 import { buildPublicAlbumUrl, DEFAULT_SITE_CONFIG, formatVnd, normalizePlans } from '../legal/legal.js'
 
 const LOCAL_SESSION_KEY = 'skn_active_session_v1'
+const DEFAULT_ADMIN_SUPPORT_EMAIL = 'themomento.vn@gmail.com'
 const MODE_LABELS = {
   editorial: 'Tạp chí',
   grids: 'Lưới ảnh',
@@ -63,10 +63,24 @@ function statusBadgeHtml(status) {
   return '<span class="ad-badge is-active">Hoạt động</span>'
 }
 
-function createAdminController() {
-  const root = document.getElementById('admin-root')
-  let session = null
-  let isDemoMode = false
+export async function mountAdminDashboard({
+  root: providedRoot = null,
+  user = null,
+  storage = defaultStorage,
+  onSignOut = null,
+} = {}) {
+  const root = providedRoot || document.getElementById('admin-root')
+  if (!root) return
+  const store = storage || defaultStorage
+  let session = user
+    ? {
+        uid: user.uid,
+        email: user.email || '',
+        gmailVerified: Boolean(user.emailVerified),
+        isCloud: true,
+      }
+    : null
+  const isDemoMode = false
   let quotas = []
   let pages = []
   let siteConfig = { ...DEFAULT_SITE_CONFIG }
@@ -77,7 +91,7 @@ function createAdminController() {
   let notice = { text: '', kind: 'info' }
   let lastActivityAt = Date.now()
   let idleIntervalId = null
-  let signedOutDueToIdle = false
+  let eventsBound = false
 
   function resetIdleTimer() {
     lastActivityAt = Date.now()
@@ -88,7 +102,7 @@ function createAdminController() {
     const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart']
     events.forEach((evt) => document.addEventListener(evt, resetIdleTimer, { passive: true }))
     idleIntervalId = setInterval(() => {
-      if (!session && !isDemoMode) return
+      if (!session) return
       const elapsed = Date.now() - lastActivityAt
       const remainMs = Math.max(0, SECURITY_CONFIG.adminSessionTimeoutMs - elapsed)
       const timerEl = root.querySelector('[data-idle-timer]')
@@ -104,120 +118,41 @@ function createAdminController() {
   }
 
   async function handleLogout(isIdle = false) {
+    if (idleIntervalId) clearInterval(idleIntervalId)
     try {
-      await defaultStorage.auth.signOut()
+      await store.auth.signOut()
     } catch {
       // Ignore if offline/local
     }
-    await defaultStorage.setMeta(LOCAL_SESSION_KEY, null)
-    defaultStorage.setCloudSession?.({ enabled: false, uid: null })
+    try {
+      await store.setMeta(LOCAL_SESSION_KEY, null)
+    } catch {
+      // ignore
+    }
+    store.setCloudSession?.({ enabled: false, uid: null })
     session = null
-    isDemoMode = false
-    signedOutDueToIdle = Boolean(isIdle)
-    if (idleIntervalId) clearInterval(idleIntervalId)
-    renderGate(
-      isIdle
-        ? 'Phiên quản trị đã tự động đăng xuất sau 20 phút không thao tác để bảo mật hệ thống.'
-        : 'Bạn đã đăng xuất khỏi bảng quản trị.',
-    )
+    if (typeof onSignOut === 'function') {
+      await onSignOut(isIdle)
+      return
+    }
+    globalThis.location?.assign?.('./')
   }
 
   async function loadQuotas() {
-    quotas = await defaultStorage.admin.listQuotas()
-
-    // Đồng bộ mọi tài khoản cục bộ đã đăng ký ở trang đăng nhập (skn_local_accounts_v1)
-    const localAccounts = await defaultStorage.getMeta('skn_local_accounts_v1', [])
-    if (Array.isArray(localAccounts) && localAccounts.length) {
-      const existingKeys = new Set(quotas.map((q) => q.username || q.uid))
-      for (const acc of localAccounts) {
-        if (!acc?.username) continue
-        if (!existingKeys.has(acc.username)) {
-          await defaultStorage.admin.ensureQuota({
-            uid: acc.memberId || acc.id || `local_${acc.username}`,
-            username: acc.username,
-            email: acc.linkedGmail || '',
-          })
-        }
+    try {
+      quotas = await store.admin.listQuotas()
+    } catch (err) {
+      quotas = []
+      notice = {
+        text: err?.message || 'Không thể tải danh sách tài khoản từ Cloud Firestore. Kiểm tra quyền Admin.',
+        kind: 'error',
       }
-      quotas = await defaultStorage.admin.listQuotas()
-    }
-
-    // Ở chế độ kiểm thử cục bộ khi chưa có dữ liệu trên trình duyệt -> tạo dữ liệu mẫu cục bộ để thao tác thử đầy đủ tính năng
-    if (isDemoMode && quotas.length === 0) {
-      const now = Date.now()
-      const dayMs = 24 * 60 * 60 * 1000
-      const samples = [
-        {
-          uid: 'member-a',
-          username: 'an_demo',
-          email: 'an.demo@gmail.com',
-          storageUsedBytes: 14_680_064, // ~14 MB
-          storageLimitBytes: 52_428_800,
-          dailyUploadCount: 6,
-          dailyUploadLimit: 20,
-          trafficViews: 148,
-          allowedModes: [...SECURITY_CONFIG.manageableModes],
-          status: 'active',
-          deletedAt: null,
-          createdAt: now - 45 * dayMs,
-          lastActiveAt: now - 2 * 60 * 60 * 1000,
-        },
-        {
-          uid: 'member-b',
-          username: 'binh_family',
-          email: 'binh.family@gmail.com',
-          storageUsedBytes: 36_175_872, // ~34.5 MB
-          storageLimitBytes: 104_857_600, // 100 MB
-          dailyUploadCount: 11,
-          dailyUploadLimit: 20,
-          trafficViews: 94,
-          allowedModes: SECURITY_CONFIG.manageableModes.filter((m) => m !== 'proofs'),
-          status: 'active',
-          deletedAt: null,
-          createdAt: now - 30 * dayMs,
-          lastActiveAt: now - 1 * dayMs,
-        },
-        {
-          uid: 'member-c',
-          username: 'chi_archive',
-          email: 'chi.archive@gmail.com',
-          storageUsedBytes: 51_380_224, // ~49 MB
-          storageLimitBytes: 52_428_800,
-          dailyUploadCount: 20,
-          dailyUploadLimit: 20,
-          trafficViews: 23,
-          allowedModes: ['editorial', 'grids', 'letters'],
-          status: 'suspended',
-          deletedAt: null,
-          createdAt: now - 90 * dayMs,
-          lastActiveAt: now - 18 * dayMs,
-        },
-        {
-          uid: 'member-trash-demo',
-          username: 'spam_trial_01',
-          email: '',
-          storageUsedBytes: 8_388_608, // 8 MB
-          storageLimitBytes: 52_428_800,
-          dailyUploadCount: 0,
-          dailyUploadLimit: 20,
-          trafficViews: 2,
-          allowedModes: [],
-          status: 'trash',
-          deletedAt: now - 35 * dayMs, // quá hạn 30 ngày để kiểm thử dọn dẹp
-          createdAt: now - 70 * dayMs,
-          lastActiveAt: now - 35 * dayMs,
-        },
-      ]
-      for (const s of samples) {
-        await defaultStorage.admin.updateQuota(s.uid, s, { asAdmin: true })
-      }
-      quotas = await defaultStorage.admin.listQuotas()
     }
 
     quotas.sort((a, b) => toMillis(b.lastActiveAt || b.updatedAt) - toMillis(a.lastActiveAt || a.updatedAt))
 
     try {
-      const loadedCfg = await defaultStorage.siteConfig.getPublicConfig()
+      const loadedCfg = await store.siteConfig.getPublicConfig()
       if (loadedCfg && typeof loadedCfg === 'object') {
         siteConfig = { ...DEFAULT_SITE_CONFIG, ...loadedCfg }
       }
@@ -226,42 +161,12 @@ function createAdminController() {
     }
 
     try {
-      pages = await defaultStorage.publicPages.listAllPages()
-      if (isDemoMode && pages.length === 0) {
-        pages = [
-          {
-            id: 'da-lat-demo',
-            title: 'Chuyến đi Đà Lạt mùa sương',
-            ownerId: 'member-a',
-            ownerDisplay: 'an_demo',
-            category: 'couple',
-            shareMode: 'linked',
-            isPaid: true,
-            planName: siteConfig.defaultPlanName,
-            priceVnd: siteConfig.defaultPriceVnd,
-            paidAt: Date.now() - 3 * 24 * 60 * 60 * 1000,
-          },
-          {
-            id: 'com-nha-demo',
-            title: 'Mâm cơm gia đình cuối tuần',
-            ownerId: 'member-b',
-            ownerDisplay: 'binh_family',
-            category: 'family',
-            shareMode: 'linked',
-            isPaid: false,
-            planName: siteConfig.defaultPlanName,
-            priceVnd: siteConfig.defaultPriceVnd,
-            paidAt: null,
-          },
-        ]
-      }
+      pages = await store.publicPages.listAllPages()
     } catch (err) {
       pages = []
-      if (!isDemoMode) {
-        notice = {
-          text: err?.message || 'Không thể tải danh sách trang từ Cloud Firestore. Kiểm tra quyền Admin.',
-          kind: 'error',
-        }
+      notice = {
+        text: err?.message || 'Không thể tải danh sách trang từ Cloud Firestore. Kiểm tra quyền Admin.',
+        kind: 'error',
       }
     }
   }
@@ -282,24 +187,17 @@ function createAdminController() {
     return { totalAccounts, totalStorage, totalTraffic, suspendedOrTrash, expiredTrash }
   }
 
-  function renderGate(message = '') {
+  function renderAccessDenied(message = '') {
     root.innerHTML = `<div class="ad-gate">
       <div class="ad-gate-card">
         <img src="./mark.svg" alt="Sổ Kỷ Niệm" />
-        <h1>Quản trị Zero-Knowledge</h1>
+        <h1>Không có quyền truy cập</h1>
         <p>${escapeHtml(
           message ||
-            'Khu vực dành riêng cho Admin hệ thống để giám sát dung lượng, bật/tắt mode từ xa và dọn rác có kiểm soát sau 30 ngày.',
+            'Khu vực quản trị chỉ mở cho tài khoản đã được máy chủ Firestore xác thực quyền Admin.',
         )}</p>
-        ${
-          signedOutDueToIdle
-            ? '<div class="ad-notice">Vì lý do an toàn, hệ thống tự động khóa phiên sau 20 phút không thao tác.</div>'
-            : ''
-        }
         <div class="ad-gate-actions">
-          <button type="button" class="ad-btn ad-btn-primary" data-gate-google>Đăng nhập bằng Google Admin</button>
-          <button type="button" class="ad-btn" data-gate-demo>Vào chế độ kiểm thử cục bộ (localProvider)</button>
-          <a href="./index.html" class="ad-btn">← Quay lại Sổ Kỷ Niệm</a>
+          <button type="button" class="ad-btn ad-btn-danger" data-logout>Đăng xuất về trang chủ</button>
         </div>
       </div>
     </div>`
@@ -542,6 +440,25 @@ function createAdminController() {
       </div>
       <form class="ad-settings-form" data-site-config-form>
         <div class="ad-settings-section">
+          <h3>Khóa bảo trì toàn trang</h3>
+          <label class="ad-toggle-row">
+            <input type="checkbox" name="siteLocked" value="1" ${cfg.siteLocked === true ? 'checked' : ''} />
+            <span>
+              <strong>Bật chế độ bảo trì / Đang hoàn thiện trang web</strong>
+              <small>${
+                cfg.siteLocked === true
+                  ? 'Đang KHÓA: khách thường chỉ thấy màn hình bảo trì. Chỉ tài khoản Quản trị viên vẫn đăng nhập và mở khóa được.'
+                  : 'Đang MỞ: trang web hoạt động bình thường cho khách dùng thử và người dùng.'
+              }</small>
+            </span>
+          </label>
+          <label class="ad-field" style="margin-top:0.85rem">
+            <span>Nội dung thông báo bảo trì hiển thị cho khách</span>
+            <input type="text" name="maintenanceMessage" maxlength="240" value="${escapeHtml(cfg.maintenanceMessage || '')}" placeholder="Hệ thống đang được nâng cấp & hoàn thiện, vui lòng quay lại sau." />
+          </label>
+        </div>
+
+        <div class="ad-settings-section">
           <h3>Thông tin chủ sở hữu &amp; Pháp lý</h3>
           <div class="ad-form-grid">
             <label class="ad-field">
@@ -553,8 +470,8 @@ function createAdminController() {
               <input type="text" name="taxCode" maxlength="60" value="${escapeHtml(cfg.taxCode || 'Đang cập nhật')}" placeholder="Đang cập nhật" />
             </label>
             <label class="ad-field">
-              <span>Email hỗ trợ (để trống nếu chưa điền)</span>
-              <input type="email" name="supportEmail" maxlength="120" value="${escapeHtml(cfg.supportEmail || '')}" placeholder="hotro@luukyniem.com" />
+              <span>Email hỗ trợ (gợi ý sẵn — bấm Lưu để đẩy lên Firestore)</span>
+              <input type="email" name="supportEmail" maxlength="120" value="${escapeHtml(cfg.supportEmail || DEFAULT_ADMIN_SUPPORT_EMAIL)}" placeholder="${escapeHtml(DEFAULT_ADMIN_SUPPORT_EMAIL)}" />
             </label>
             <label class="ad-field">
               <span>Zalo / Số điện thoại</span>
@@ -563,6 +480,27 @@ function createAdminController() {
             <label class="ad-field is-full">
               <span>Địa chỉ liên hệ</span>
               <input type="text" name="address" maxlength="240" value="${escapeHtml(cfg.address || '')}" placeholder="Số nhà, đường, phường/xã, tỉnh/thành" />
+            </label>
+          </div>
+        </div>
+
+        <div class="ad-settings-section">
+          <h3>Biểu tượng "Đã thông báo Bộ Công Thương" (Tùy chọn)</h3>
+          <label class="ad-toggle-row">
+            <input type="checkbox" name="bctBadgeEnabled" value="1" ${cfg.bctBadgeEnabled === true ? 'checked' : ''} />
+            <span>
+              <strong>Hiển thị biểu tượng Bộ Công Thương ở Footer</strong>
+              <small>Chỉ bật sau khi website đã hoàn tất thủ tục và được cấp ảnh + đường dẫn xác nhận.</small>
+            </span>
+          </label>
+          <div class="ad-form-grid" style="margin-top:0.85rem">
+            <label class="ad-field">
+              <span>URL ảnh biểu tượng Bộ Công Thương</span>
+              <input type="url" name="bctBadgeUrl" maxlength="512" value="${escapeHtml(cfg.bctBadgeUrl || '')}" placeholder="https://media.luukyniem.com/logo-bct.png" />
+            </label>
+            <label class="ad-field">
+              <span>Đường dẫn xác nhận trên online.gov.vn</span>
+              <input type="url" name="bctBadgeLink" maxlength="512" value="${escapeHtml(cfg.bctBadgeLink || '')}" placeholder="http://online.gov.vn/Home/WebDetails/..." />
             </label>
           </div>
         </div>
@@ -689,27 +627,26 @@ function createAdminController() {
       )
     })
 
-    const activeEmail = session?.email || session?.linkedGmail || (isDemoMode ? 'Chế độ kiểm thử cục bộ' : 'Admin')
+    const activeEmail = session?.email || 'Admin'
 
     root.innerHTML = `<header class="ad-header">
-        <a href="./index.html" class="ad-brand">
+        <div class="ad-brand">
           <img src="./mark.svg" alt="" />
           <div class="ad-brand-text">
             <h1>Sổ Kỷ Niệm · Admin</h1>
             <p>Zero-Knowledge · ${escapeHtml(activeEmail)}</p>
           </div>
-        </a>
+        </div>
         <div class="ad-header-actions">
           <span class="ad-session-timer" data-idle-timer>Tự đăng xuất: 20:00</span>
-          <a href="./index.html" class="ad-btn">← Về Sổ Kỷ Niệm</a>
           <button type="button" class="ad-btn" data-refresh>Làm mới</button>
-          <button type="button" class="ad-btn ad-btn-danger" data-logout>Đăng xuất</button>
+          <button type="button" class="ad-btn ad-btn-danger" data-logout>Đăng xuất về trang chủ</button>
         </div>
       </header>
       <main class="ad-main">
         ${
-          isDemoMode
-            ? '<div class="ad-notice">Bạn đang xem Admin Dashboard trên dữ liệu dự phòng <strong>localProvider</strong>. Khi đăng nhập Google Admin (claim <code>admin: true</code> hoặc Gmail đã xác minh trong <code>config/security.js</code>), trang sẽ đọc/ghi trực tiếp nhánh <code>admin_quotas</code> trên Cloud Firestore.</div>'
+          siteConfig.siteLocked === true
+            ? '<div class="ad-notice">Trang web hiện đang ở <strong>chế độ bảo trì (khóa truy cập khách)</strong>. Vào mục <strong>Pháp lý &amp; Thanh toán</strong> để mở lại khi đã hoàn tất.</div>'
             : ''
         }
         ${
@@ -817,56 +754,17 @@ function createAdminController() {
     </div>`
   }
 
-  async function enterDashboard({ demo = false } = {}) {
-    isDemoMode = demo
-    signedOutDueToIdle = false
+  async function enterDashboard() {
     resetIdleTimer()
     await loadQuotas()
     renderDashboard()
     startIdleWatcher()
   }
 
-  async function handleGoogleAdminLogin() {
-    try {
-      const user = await defaultStorage.auth.signInWithGoogle()
-      const tokenRes = typeof user.getIdTokenResult === 'function' ? await user.getIdTokenResult() : null
-      const identity = {
-        uid: user.uid,
-        email: user.email,
-        gmailVerified: Boolean(user.emailVerified),
-        customClaims: tokenRes?.claims || {},
-      }
-      if (!isAdminIdentity(identity)) {
-        await defaultStorage.auth.signOut().catch(() => {})
-        renderGate(
-          'Tài khoản Google này chưa được cấp quyền Admin. Hãy dùng Gmail quản trị hoặc cấu hình ADMIN_UIDS / custom claim admin: true.',
-        )
-        return
-      }
-      session = identity
-      defaultStorage.setCloudSession?.({ enabled: true, uid: user.uid })
-      notice = { text: 'Đã xác thực quyền Admin thành công.', kind: 'success' }
-      await enterDashboard({ demo: false })
-    } catch (err) {
-      renderGate(
-        err?.code === 'auth/popup-closed-by-user'
-          ? 'Bạn đã đóng cửa sổ đăng nhập Google.'
-          : 'Không thể đăng nhập Google Admin lúc này. Bạn có thể vào chế độ kiểm thử cục bộ.',
-      )
-    }
-  }
-
   function bindEvents() {
+    if (eventsBound) return
+    eventsBound = true
     root.addEventListener('click', async (e) => {
-      if (e.target.closest('[data-gate-google]')) {
-        handleGoogleAdminLogin()
-        return
-      }
-      if (e.target.closest('[data-gate-demo]')) {
-        notice = { text: '', kind: 'info' }
-        await enterDashboard({ demo: true })
-        return
-      }
       if (e.target.closest('[data-logout]')) {
         await handleLogout(false)
         return
@@ -1046,14 +944,17 @@ function createAdminController() {
         bankTransferPrefix: String(fd.get('bankTransferPrefix') || 'SKN').trim() || 'SKN',
         bankQrUrl: String(fd.get('bankQrUrl') || '').trim(),
         bankQrPayload: String(fd.get('bankQrPayload') || '').trim(),
+        siteLocked: fd.get('siteLocked') === '1',
+        maintenanceMessage: String(fd.get('maintenanceMessage') || '').trim().slice(0, 240),
+        bctBadgeEnabled: fd.get('bctBadgeEnabled') === '1',
+        bctBadgeUrl: String(fd.get('bctBadgeUrl') || '').trim(),
+        bctBadgeLink: String(fd.get('bctBadgeLink') || '').trim(),
       }
       try {
-        const saved = await defaultStorage.siteConfig.savePublicConfig(nextCfg)
+        const saved = await store.siteConfig.savePublicConfig(nextCfg)
         siteConfig = { ...DEFAULT_SITE_CONFIG, ...saved, plans: normalizePlans(saved.plans) }
         notice = {
-          text: isDemoMode
-            ? 'Đã lưu cấu hình Pháp lý, 3 Gói dịch vụ & Thanh toán (cục bộ localProvider).'
-            : 'Đã lưu cấu hình Pháp lý, 3 Gói dịch vụ & Thanh toán lên Firestore (site_config/public).',
+          text: 'Đã lưu cấu hình Pháp lý, Bảo trì, Bộ Công Thương, 3 Gói dịch vụ & Thanh toán lên Firestore (site_config/public).',
           kind: 'success',
         }
       } catch (err) {
@@ -1101,30 +1002,12 @@ function createAdminController() {
     })
   }
 
-  async function init() {
-    bindEvents()
-    // Hỗ trợ ?demo=1 để xem nhanh trên trình duyệt / kiểm thử tự động
-    const params = new URLSearchParams(globalThis.location?.search || '')
-    if (params.get('demo') === '1') {
-      await enterDashboard({ demo: true })
-      return
-    }
-    const saved = await defaultStorage.getMeta(LOCAL_SESSION_KEY, null)
-    if (saved && isAdminIdentity(saved)) {
-      session = saved
-      if (saved.isCloud && saved.uid) {
-        defaultStorage.setCloudSession?.({ enabled: true, uid: saved.uid })
-      }
-      await enterDashboard({ demo: !saved.isCloud })
-      return
-    }
-    renderGate()
+  bindEvents()
+  const verified = await store.admin.checkIsServerAdmin().catch(() => false)
+  if (!verified) {
+    renderAccessDenied()
+    return
   }
-
-  init().catch((err) => {
-    console.error('Lỗi khởi động trang quản trị:', err)
-    renderGate('Không thể khởi tạo trang quản trị. Vui lòng thử tải lại.')
-  })
+  notice = { text: 'Đã xác thực quyền Quản trị viên từ máy chủ Firestore.', kind: 'success' }
+  await enterDashboard()
 }
-
-createAdminController()

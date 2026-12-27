@@ -17,7 +17,7 @@ const contentTypes = {
 }
 
 const allowedFilePattern =
-  /^(?:index\.html|admin\.html|mark\.svg|firebase-applet-config\.json|[\w-]+\.(?:css|js)|(?:config|core|storage|features)(?:\/[\w-]+)+\.(?:js|css)|(?:src\/assets\/)?images\/[\w-]+\.(?:webp|jpg|jpeg|png)|fonts\/[\w-]+\.woff2)$/
+  /^(?:index\.html|mark\.svg|firebase-applet-config\.json|[\w-]+\.(?:css|js)|(?:config|core|storage|features)(?:\/[\w-]+)+\.(?:js|css)|(?:src\/assets\/)?images\/[\w-]+\.(?:webp|jpg|jpeg|png)|fonts\/[\w-]+\.woff2)$/
 
 const rootDir = resolve(process.cwd())
 const distDir = resolve(rootDir, 'dist')
@@ -54,13 +54,14 @@ const server = createServer(async (req, res) => {
     return
   }
 
-  const file =
-    pathname === '/'
-      ? 'index.html'
-      : pathname === '/admin' || pathname === '/admin/'
-        ? 'admin.html'
-        : pathname.slice(1)
+  const file = pathname === '/' ? 'index.html' : pathname.slice(1)
   if (!allowedFilePattern.test(file)) {
+    const ext = extname(file)
+    if (!ext || ext === '.html') {
+      res.writeHead(302, { Location: '/', 'Cache-Control': 'no-cache' })
+      res.end()
+      return
+    }
     res.writeHead(404)
     res.end()
     return

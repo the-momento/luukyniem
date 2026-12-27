@@ -378,37 +378,58 @@ function renderTopMenuDrawerContent() {
         </div>
       </section>
 
-      <section class="menu-section menu-section-account" aria-label="Tài khoản đang đăng nhập">
+      <section class="menu-section menu-section-account" aria-label="Tài khoản">
         <div class="menu-section-head">
           <h3>Tài khoản</h3>
-          <span>${escapeHtml(authSession()?.gmailVerified ? 'Đã liên kết Gmail' : 'Chưa gắn Gmail')}</span>
+          <span>${
+            authSession()
+              ? escapeHtml(authSession()?.gmailVerified ? 'Đã liên kết Gmail' : 'Chưa gắn Gmail')
+              : 'Đang dùng thử'
+          }</span>
         </div>
-        <div class="menu-account-card">
-          <div class="menu-account-head">
-            <span class="menu-account-avatar" aria-hidden="true">${
-              authSession()?.avatarUrl
-                ? `<img src="${escapeHtml(authSession().avatarUrl)}" alt="" />`
-                : escapeHtml((authSession()?.displayName || active.name || 'B').trim().charAt(0).toUpperCase())
-            }</span>
-            <div class="menu-account-info">
-              <strong>${escapeHtml(authSession()?.displayName || active.name)}</strong>
-              <small>${escapeHtml(authSession()?.linkedGmail || authSession()?.username || 'Chưa liên kết Gmail')}</small>
-            </div>
-          </div>
-          <div class="menu-btn-row">
-            <button type="button" class="menu-btn-solid" data-open-account>Thông tin &amp; Cài đặt</button>
-            ${authSession()?.gmailVerified ? '' : '<button type="button" class="menu-btn-outline" data-auth-open-link>Liên kết Gmail</button>'}
-            <button type="button" class="menu-btn-outline" data-auth-signout>Đăng xuất</button>
-          </div>
-        </div>
+        ${
+          authSession()
+            ? `<div class="menu-account-card">
+                <div class="menu-account-head">
+                  <span class="menu-account-avatar" aria-hidden="true">${
+                    authSession()?.avatarUrl
+                      ? `<img src="${escapeHtml(authSession().avatarUrl)}" alt="" />`
+                      : escapeHtml((authSession()?.displayName || active.name || 'B').trim().charAt(0).toUpperCase())
+                  }</span>
+                  <div class="menu-account-info">
+                    <strong>${escapeHtml(authSession()?.displayName || active.name)}</strong>
+                    <small>${escapeHtml(authSession()?.linkedGmail || authSession()?.username || 'Chưa liên kết Gmail')}</small>
+                  </div>
+                </div>
+                <div class="menu-btn-row">
+                  <button type="button" class="menu-btn-solid" data-open-account>Thông tin &amp; Cài đặt</button>
+                  ${authSession()?.gmailVerified ? '' : '<button type="button" class="menu-btn-outline" data-auth-open-link>Liên kết Gmail</button>'}
+                  <button type="button" class="menu-btn-outline" data-auth-signout>Đăng xuất</button>
+                </div>
+              </div>`
+            : `<div class="menu-account-card">
+                <div class="menu-account-info">
+                  <strong>Chế độ dùng thử trên trình duyệt</strong>
+                  <small>Bạn đang trải nghiệm thử màu sắc, nhạc nền &amp; hiệu ứng. Đăng ký miễn phí để lưu vĩnh viễn.</small>
+                </div>
+                <div class="menu-btn-row" style="margin-top:8px">
+                  <button type="button" class="menu-btn-solid" data-open-auth="register">Đăng ký miễn phí</button>
+                  <button type="button" class="menu-btn-outline" data-open-auth="login">Đăng nhập</button>
+                </div>
+              </div>`
+        }
       </section>
-      <button type="button" class="menu-upgrade-btn" data-open-plans>
-        <span>
-          <strong>Nâng cấp gói dịch vụ</strong>
-          <small>${context.getFeature('legal')?.isBillingEnabled?.() ? 'Xem bảng giá 3 gói & thông tin kích hoạt' : 'Đang trải nghiệm đặc quyền VIP miễn phí'}</small>
-        </span>
-        <span class="menu-upgrade-pill">${context.getFeature('legal')?.isBillingEnabled?.() ? 'BẢNG GIÁ' : 'VIP 0Đ'}</span>
-      </button>
+      ${
+        context.getFeature('legal')?.isBillingEnabled?.() === true
+          ? `<button type="button" class="menu-upgrade-btn" data-open-plans>
+              <span>
+                <strong>Nâng cấp gói dịch vụ</strong>
+                <small>Xem bảng giá 3 gói &amp; thông tin kích hoạt</small>
+              </span>
+              <span class="menu-upgrade-pill">BẢNG GIÁ</span>
+            </button>`
+          : ''
+      }
       <div class="menu-acc-group">
         ${accordion('categories', 'Mục kỷ niệm', activeCatLabel, 'Các mục kỷ niệm', categoriesBody)}
         ${accordion('timers', 'Đồng hồ mốc', activeTimerCount > 0 ? 'Đang hiện 1 mốc' : 'Chưa chọn', 'Đồng hồ mốc thời gian', timersBody)}

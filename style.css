@@ -30,8 +30,24 @@ button {
   letter-spacing: -0.012em;
 }
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
   color: var(--color);
   background: var(--surface);
+}
+main {
+  flex: 1 0 auto;
+}
+html.is-maintenance-mode > body > header,
+html.is-maintenance-mode > body > main,
+html.is-maintenance-mode > body > .mobile-bottom-nav,
+html.is-maintenance-mode > body > #intro,
+html.is-admin-workspace > body > header,
+html.is-admin-workspace > body > main,
+html.is-admin-workspace > body > .mobile-bottom-nav,
+html.is-admin-workspace > body > #intro {
+  display: none !important;
 }
 img,
 svg {
@@ -165,7 +181,7 @@ nav button,
 footer > * {
   position: relative;
 }
-nav a:not(.header-nav-link)[aria-current]:before {
+nav a:not(.header-nav-link):not(.mobile-nav-item)[aria-current]:before {
   content: '';
   position: absolute;
   background: currentColor;
@@ -174,7 +190,7 @@ nav a:not(.header-nav-link)[aria-current]:before {
   left: -0.76em;
   border-radius: 100%;
 }
-nav > *:not(.header-primary-nav):not(.top-menu-btn):after,
+nav > *:not(.header-primary-nav):not(.top-menu-btn):not(.mobile-nav-item):not(.header-auth-actions):after,
 footer > *:after,
 .index-link:after {
   content: '';
@@ -506,7 +522,7 @@ body[data-page='about'] .brand img {
   .sticker:hover {
     transform: rotate(-35deg);
   }
-  nav > *:not(.header-primary-nav):not(.top-menu-btn):hover:after,
+  nav > *:not(.header-primary-nav):not(.top-menu-btn):not(.mobile-nav-item):not(.header-auth-actions):hover:after,
   footer > *:hover:after,
   .index-link:hover:after {
     transform: scaleX(1);

@@ -1,7 +1,6 @@
 // Feature Auth: Trang đăng nhập Sổ Kỷ Niệm (Google/Gmail hoặc tài khoản riêng)
 // & bắt buộc liên kết Gmail để bảo mật tài khoản và tìm/liên kết tài khoản khác theo Gmail/tên đăng nhập.
 
-import { isAdminIdentity } from '../../config/security.js'
 import { generateSecureId, verifyPasswordPbkdf2 } from '../../core/crypto.js'
 import { escapeHtml } from '../../core/dom.js'
 import {
@@ -181,149 +180,211 @@ function buildForgotPasswordMarkup({
 
 function buildAuthMarkup({
   mode = 'login',
+  showForm = false,
   status = '',
   isError = false,
   session = null,
   resetState = null,
 } = {}) {
   const needsGmailLink = Boolean(session && !isGmailSecuritySatisfied(session))
+  const closeBtn = needsGmailLink
+    ? ''
+    : '<button type="button" class="auth-modal-close" data-auth-close aria-label="Đóng">×</button>'
 
-  const rightBody = needsGmailLink
-    ? `<div class="auth-card">
-        <p class="auth-card-eyebrow">Bảo mật tài khoản</p>
-        <h2>Liên kết Gmail</h2>
-        <p class="auth-card-sub">
-          Tài khoản <strong>${escapeHtml(session.displayName)} (${escapeHtml(session.username || '')})</strong> chưa liên kết Gmail. Hãy liên kết một địa chỉ Gmail để bảo vệ tài khoản và mở khóa tính năng kết nối với bạn bè, người thương và gia đình.
-        </p>
-        <div class="auth-link-box">
-          <button type="button" class="auth-google-btn" data-auth-link-google>
-            ${googleIconSvg()}
-            <span>Liên kết nhanh bằng Google / Gmail</span>
-          </button>
-          <div class="auth-divider">hoặc nhập Gmail xác nhận</div>
-          <form class="auth-form" data-auth-link-form>
-            <label class="auth-field">
-              <span>Địa chỉ Gmail liên kết *</span>
-              <input type="email" name="gmail" required autocomplete="email" placeholder="tenban@gmail.com" />
-              <small>Dùng để bảo mật và giúp người thân tìm đúng tài khoản của bạn.</small>
-            </label>
-            <button type="submit" class="auth-submit-btn">Lưu &amp; Liên kết Gmail</button>
-          </form>
-          <button type="button" class="auth-secondary-btn" data-auth-continue-limited>
-            Tạm vào chỉ xem ngăn Bản thân (riêng tư)
-          </button>
-          <button type="button" class="auth-secondary-btn" data-auth-logout>
-            Đăng xuất / đổi tài khoản khác
-          </button>
-        </div>
-        <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
-      </div>`
-    : mode === 'forgot'
-      ? buildForgotPasswordMarkup({ ...(resetState || {}), status, isError })
-      : `<div class="auth-card">
-        <p class="auth-card-eyebrow">Sổ Kỷ Niệm</p>
-        <h2>Đăng nhập vào sổ của bạn</h2>
-        <p class="auth-card-sub">
-          Mỗi tài khoản có không gian kỷ niệm riêng và kết nối độc lập theo từng ngăn bằng Gmail hoặc tên đăng nhập.
-        </p>
-        <button type="button" class="auth-google-btn" data-auth-google>
-          ${googleIconSvg()}
-          <span>Tiếp tục bằng Google / Gmail</span>
-        </button>
-        <p class="auth-google-terms">
-          Bằng việc tiếp tục với Google, bạn đồng ý với
-          <button type="button" class="skn-inline-link" data-open-legal="terms">Điều khoản sử dụng</button>
-          &amp;
-          <button type="button" class="skn-inline-link" data-open-legal="privacy">Chính sách bảo mật</button>
-          của LuuKyNiem.com.
-        </p>
-        <div class="auth-divider">hoặc tài khoản riêng</div>
-        <div class="auth-tabs" role="tablist" aria-label="Chọn đăng nhập hoặc tạo tài khoản">
-          <button type="button" class="auth-tab" role="tab" data-auth-tab="login" aria-selected="${mode === 'login'}">Đăng nhập</button>
-          <button type="button" class="auth-tab" role="tab" data-auth-tab="register" aria-selected="${mode === 'register'}">Tạo tài khoản riêng</button>
-        </div>
-        ${
-          mode === 'register'
-            ? `<form class="auth-form" data-auth-form="register">
-                <label class="auth-field">
-                  <span>Tên hiển thị *</span>
-                  <input type="text" name="displayName" required maxlength="40" autocomplete="name" placeholder="Ví dụ: An, Bình, Chi…" />
-                </label>
-                <label class="auth-field">
-                  <span>Tên đăng nhập *</span>
-                  <input type="text" name="username" required minlength="3" maxlength="32" autocomplete="username" placeholder="ví dụ: minhan_2026" />
-                </label>
-                <label class="auth-field">
-                  <span>Mật khẩu *</span>
-                  <input type="password" name="password" required minlength="6" autocomplete="new-password" placeholder="Tối thiểu 6 ký tự" />
-                </label>
-                <label class="auth-field">
-                  <span>Gmail liên kết bảo mật (nên nhập ngay)</span>
-                  <input type="email" name="gmail" autocomplete="email" placeholder="tenban@gmail.com" />
-                  <small>Nếu bỏ trống, hệ thống sẽ nhắc liên kết Gmail sau khi đăng nhập để bảo mật và kết nối bạn bè.</small>
-                </label>
-                <label class="auth-terms-row">
-                  <input type="checkbox" name="acceptTerms" value="1" required data-auth-terms-check />
-                  <span>
-                    Tôi đã đọc và đồng ý với
-                    <button type="button" class="skn-inline-link" data-open-legal="terms">Điều khoản sử dụng</button>
-                    &amp;
-                    <button type="button" class="skn-inline-link" data-open-legal="privacy">Chính sách bảo vệ dữ liệu cá nhân</button>
-                    của LuuKyNiem.com.
-                  </span>
-                </label>
-                <button type="submit" class="auth-submit-btn" data-auth-register-submit disabled>Tạo tài khoản &amp; Vào sổ</button>
-              </form>`
-            : `<form class="auth-form" data-auth-form="login">
-                <label class="auth-field">
-                  <span>Tên đăng nhập hoặc Gmail *</span>
-                  <input type="text" name="identifier" required autocomplete="username" placeholder="minhan_2026 hoặc tenban@gmail.com" />
-                </label>
-                <label class="auth-field">
-                  <span>Mật khẩu *</span>
-                  <input type="password" name="password" required autocomplete="current-password" placeholder="Nhập mật khẩu" />
-                </label>
-                <div class="auth-forgot-row">
-                  <button type="button" class="auth-text-link" data-auth-forgot-open>Quên mật khẩu?</button>
-                </div>
-                <button type="submit" class="auth-submit-btn">Đăng nhập</button>
-              </form>`
-        }
-        <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
-        <p class="auth-security-note">
-          <strong>Yêu cầu bảo mật:</strong> Tài khoản tạo bằng tên đăng nhập cần liên kết Gmail để bảo vệ quyền riêng tư, giải mã ảnh bảo mật và kết nối đúng ngăn với người thân.
-        </p>
-        <div class="auth-legal-footer">
-          ${renderLegalLinksRow()}
-        </div>
-      </div>`
-
-  return `<div class="auth-visual">
-      <img class="auth-visual-bg" src="./src/assets/images/mem_couple_dalat_1798262047897.jpg" alt="Hai người đi giữa rừng thông Đà Lạt" />
-      <div class="auth-visual-scrim" aria-hidden="true"></div>
-      <div class="auth-brand-top">
-        <img src="./mark.svg" alt="" />
+  if (needsGmailLink) {
+    return `<div class="auth-modal-card">
+      ${closeBtn}
+      <div class="auth-modal-brand">
+        <img src="./mark.svg" alt="" width="38" height="38" />
         <span>Sổ Kỷ Niệm</span>
       </div>
-      <div class="auth-visual-copy">
-        <h1>Giữ trọn từng khoảnh khắc</h1>
-        <p>Ngăn Bản thân luôn giữ kín tuyệt đối. Ngăn Cặp đôi, Gia đình và Bạn bè kết nối độc lập bằng Gmail hoặc tên đăng nhập.</p>
-        <div class="auth-visual-tags">
-          <span>Bản thân riêng tư</span>
-          <span>Liên kết theo ngăn</span>
-          <span>Mã hóa AES-GCM</span>
-        </div>
+      <h2>Liên kết Gmail bảo mật</h2>
+      <p class="auth-card-sub">
+        Tài khoản <strong>${escapeHtml(session.displayName)} (${escapeHtml(session.username || '')})</strong> chưa liên kết Gmail. Hãy liên kết Gmail để bảo vệ tài khoản và mở khóa kết nối.
+      </p>
+      <div class="auth-link-box">
+        <button type="button" class="auth-google-btn" data-auth-link-google>
+          ${googleIconSvg()}
+          <span>Liên kết nhanh bằng Google / Gmail</span>
+        </button>
+        <div class="auth-divider">hoặc nhập Gmail xác nhận</div>
+        <form class="auth-form" data-auth-link-form>
+          <label class="auth-field">
+            <span>Địa chỉ Gmail liên kết *</span>
+            <input type="email" name="gmail" required autocomplete="email" placeholder="tenban@gmail.com" />
+          </label>
+          <button type="submit" class="auth-submit-btn">Lưu &amp; Liên kết Gmail</button>
+        </form>
+        <button type="button" class="auth-secondary-btn" data-auth-continue-limited>
+          Tạm vào chỉ xem ngăn Bản thân (riêng tư)
+        </button>
+        <button type="button" class="auth-secondary-btn" data-auth-logout>
+          Đăng xuất / đổi tài khoản khác
+        </button>
       </div>
+      <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
+    </div>`
+  }
+
+  if (mode === 'forgot') {
+    return `<div class="auth-modal-card">
+      ${closeBtn}
+      <div class="auth-modal-brand">
+        <img src="./mark.svg" alt="" width="36" height="36" />
+        <span>Sổ Kỷ Niệm</span>
+      </div>
+      ${buildForgotPasswordMarkup({ ...(resetState || {}), status, isError })}
+    </div>`
+  }
+
+  if (mode === 'register') {
+    return `<div class="auth-modal-card">
+      ${closeBtn}
+      <div class="auth-modal-brand">
+        <img src="./mark.svg" alt="" width="40" height="40" />
+        <span>Sổ Kỷ Niệm</span>
+      </div>
+      <h2>Đăng ký tài khoản Sổ Kỷ Niệm</h2>
+      <p class="auth-card-sub">
+        Tạo không gian lưu giữ kỷ niệm riêng tư, đồng bộ mọi thiết bị và tạo mã QR chia sẻ khi cần.
+      </p>
+      ${
+        showForm
+          ? `<button type="button" class="auth-back-link" data-auth-back-options>← Quay lại chọn cách đăng ký</button>
+             <form class="auth-form" data-auth-form="register">
+               <label class="auth-field">
+                 <span>Tên hiển thị *</span>
+                 <input type="text" name="displayName" required maxlength="40" autocomplete="name" placeholder="Ví dụ: An, Bình, Chi…" />
+               </label>
+               <label class="auth-field">
+                 <span>Tên đăng nhập *</span>
+                 <input type="text" name="username" required minlength="3" maxlength="32" autocomplete="username" placeholder="ví dụ: minhan_2026" />
+               </label>
+               <label class="auth-field">
+                 <span>Mật khẩu *</span>
+                 <input type="password" name="password" required minlength="6" autocomplete="new-password" placeholder="Tối thiểu 6 ký tự" />
+               </label>
+               <label class="auth-field">
+                 <span>Gmail liên kết bảo mật (nên nhập ngay)</span>
+                 <input type="email" name="gmail" autocomplete="email" placeholder="tenban@gmail.com" />
+               </label>
+               <label class="auth-terms-row">
+                 <input type="checkbox" name="acceptTerms" value="1" required data-auth-terms-check />
+                 <span>
+                   Tôi đã đọc và đồng ý với
+                   <button type="button" class="skn-inline-link" data-open-legal="terms">Điều khoản sử dụng</button>
+                   &amp;
+                   <button type="button" class="skn-inline-link" data-open-legal="privacy">Chính sách bảo vệ dữ liệu cá nhân</button>
+                   của LuuKyNiem.com.
+                 </span>
+               </label>
+               <button type="submit" class="auth-submit-btn" data-auth-register-submit disabled>Đăng ký &amp; Vào sổ</button>
+             </form>`
+          : `<div class="auth-f8-options">
+               <button type="button" class="auth-f8-btn is-google" data-auth-google>
+                 ${googleIconSvg()}
+                 <span>Đăng ký với Google</span>
+               </button>
+               <button type="button" class="auth-f8-btn" data-auth-show-form="register">
+                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                   <circle cx="12" cy="8" r="4" /><path d="M4 20c1.5-4 14.5-4 16 0" />
+                 </svg>
+                 <span>Sử dụng Email / Tên tài khoản</span>
+               </button>
+               <label class="auth-terms-row" style="margin-top:4px">
+                 <input type="checkbox" data-auth-terms-preview checked />
+                 <span>
+                   Tôi đã đọc và đồng ý với
+                   <button type="button" class="skn-inline-link" data-open-legal="terms">Điều khoản sử dụng</button>
+                   &amp;
+                   <button type="button" class="skn-inline-link" data-open-legal="privacy">Chính sách bảo vệ dữ liệu cá nhân</button>
+                   của LuuKyNiem.com.
+                 </span>
+               </label>
+             </div>`
+      }
+      <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
+      <p class="auth-switch-row">
+        Bạn đã có tài khoản?
+        <button type="button" class="auth-text-link is-strong" data-auth-tab="login">Đăng nhập</button>
+      </p>
+      <p class="auth-security-note">
+        <strong>Lưu ý bảo mật:</strong> Mọi ảnh tải lên đều tự động xóa dữ liệu định vị EXIF/GPS ngay trên máy của bạn.
+      </p>
+      <div class="auth-legal-footer">
+        ${renderLegalLinksRow()}
+      </div>
+    </div>`
+  }
+
+  return `<div class="auth-modal-card">
+    ${closeBtn}
+    <div class="auth-modal-brand">
+      <img src="./mark.svg" alt="" width="40" height="40" />
+      <span>Sổ Kỷ Niệm</span>
     </div>
-    <div class="auth-panel">${rightBody}</div>`
+    <h2>Đăng nhập vào Sổ Kỷ Niệm</h2>
+    <p class="auth-card-sub">
+      Đăng nhập để tiếp tục lưu giữ và quản lý các trang kỷ niệm của riêng bạn.
+    </p>
+    ${
+      showForm
+        ? `<button type="button" class="auth-back-link" data-auth-back-options>← Quay lại chọn cách đăng nhập</button>
+           <form class="auth-form" data-auth-form="login">
+             <label class="auth-field">
+               <span>Tên đăng nhập hoặc Gmail *</span>
+               <input type="text" name="identifier" required autocomplete="username" placeholder="minhan_2026 hoặc tenban@gmail.com" />
+             </label>
+             <label class="auth-field">
+               <span>Mật khẩu *</span>
+               <input type="password" name="password" required autocomplete="current-password" placeholder="Nhập mật khẩu" />
+             </label>
+             <div class="auth-forgot-row">
+               <button type="button" class="auth-text-link" data-auth-forgot-open>Quên mật khẩu?</button>
+             </div>
+             <button type="submit" class="auth-submit-btn">Đăng nhập</button>
+           </form>`
+        : `<div class="auth-f8-options">
+             <button type="button" class="auth-f8-btn is-google" data-auth-google>
+               ${googleIconSvg()}
+               <span>Đăng nhập với Google</span>
+             </button>
+             <button type="button" class="auth-f8-btn" data-auth-show-form="login">
+               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                 <circle cx="12" cy="8" r="4" /><path d="M4 20c1.5-4 14.5-4 16 0" />
+               </svg>
+               <span>Sử dụng Email / Tên tài khoản</span>
+             </button>
+           </div>
+           <p class="auth-google-terms">
+             Bằng việc tiếp tục với Google, bạn đồng ý với
+             <button type="button" class="skn-inline-link" data-open-legal="terms">Điều khoản sử dụng</button>
+             &amp;
+             <button type="button" class="skn-inline-link" data-open-legal="privacy">Chính sách bảo mật</button>.
+           </p>`
+    }
+    <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
+    <p class="auth-switch-row">
+      Bạn chưa có tài khoản?
+      <button type="button" class="auth-text-link is-strong" data-auth-tab="register">Đăng ký</button>
+    </p>
+    <div class="auth-forgot-row is-center">
+      <button type="button" class="auth-text-link" data-auth-forgot-open>Quên mật khẩu?</button>
+    </div>
+    <div class="auth-legal-footer">
+      ${renderLegalLinksRow()}
+    </div>
+  </div>`
 }
 
 export function init(context) {
   const storage = context?.storage
   let currentSession = null
   let currentMode = 'login'
+  let showAuthForm = false
   let authGateEl = null
   let eventsBound = false
+  let globalEventsBound = false
   let resolveGatePromise = null
   let otpIntervalId = null
   let resetState = {
@@ -553,6 +614,7 @@ export function init(context) {
     try {
       const markup = buildAuthMarkup({
         mode: currentMode,
+        showForm: showAuthForm,
         status,
         isError,
         session,
@@ -560,12 +622,10 @@ export function init(context) {
       })
       el.innerHTML = markup
     } catch {
-      el.innerHTML = `<div class="auth-panel"><div class="auth-card">
-        <p class="auth-card-eyebrow">Sổ Kỷ Niệm</p>
-        <h2>Đăng nhập vào sổ của bạn</h2>
-        <p class="auth-card-sub">Đã xảy ra lỗi hiển thị tạm thời. Vui lòng thử tải lại trang.</p>
+      el.innerHTML = `<div class="auth-modal-card">
+        <h2>Đăng nhập Sổ Kỷ Niệm</h2>
         <p class="auth-status is-error" role="status">${escapeHtml(status || 'Không thể dựng biểu mẫu đăng nhập.')}</p>
-      </div></div>`
+      </div>`
     }
     if (el.innerHTML.trim().length > 0) {
       el.removeAttribute('hidden')
@@ -574,11 +634,20 @@ export function init(context) {
     }
   }
 
+  function openAuthModal(mode = 'login', { status = '', isError = false, form = false } = {}) {
+    bindEvents()
+    stopOtpTimer()
+    currentMode = mode === 'register' ? 'register' : mode === 'forgot' ? 'forgot' : 'login'
+    showAuthForm = Boolean(form)
+    renderGate({ status, isError })
+  }
+
   function hideGate() {
     stopOtpTimer()
     if (authGateEl) {
       authGateEl.hidden = true
       authGateEl.setAttribute('hidden', '')
+      authGateEl.innerHTML = ''
     }
     document.documentElement.classList.remove('has-auth-gate')
   }
@@ -666,6 +735,17 @@ export function init(context) {
     renderGate({ status: 'Đang mở đăng nhập Google / Gmail…' })
     try {
       const user = await storage.auth.signInWithGoogle()
+      // Xác thực quyền Quản trị trực tiếp từ máy chủ Firestore (không lưu email Admin ở client)
+      const isServerAdmin = Boolean(await storage.admin?.checkIsServerAdmin?.())
+      if (isServerAdmin) {
+        storage.setCloudSession?.({ enabled: true, uid: user.uid })
+        hideGate()
+        const portal = context?.getService?.('adminPortal')
+        if (portal && typeof portal.open === 'function') {
+          await portal.open(user)
+          return
+        }
+      }
       const session = await syncFirebaseProfile(user, {
         termsAcceptedAt: new Date().toISOString(),
         termsVersion: CURRENT_TERMS_VERSION,
@@ -784,7 +864,6 @@ export function init(context) {
       gmailVerified: Boolean(found.gmailVerified && isGmailAddress(found.linkedGmail)),
       authProvider: 'local',
       isCloud: false,
-      isAdmin: isAdminIdentity({ email: found.linkedGmail, gmailVerified: found.gmailVerified }),
       memberId: found.memberId || `member-${found.username}`,
     }
     applyAccountNamespace(session)
@@ -862,7 +941,7 @@ export function init(context) {
         renderGate({
           status:
             code === 'auth/email-already-in-use'
-              ? 'Email / tên đăng nhập này đã được đăng ký.'
+              ? 'Email này đã được đăng ký hoặc thuộc tài khoản Google. Vui lòng chọn "Đăng nhập với Google".'
               : cloudErr?.message || 'Không thể tạo tài khoản lúc này.',
           isError: true,
         })
@@ -989,7 +1068,7 @@ export function init(context) {
     finishGate(updated)
   }
 
-  async function signOut({ notice = 'Đã đăng xuất khỏi tài khoản.', isError = false } = {}) {
+  async function signOut({ notice = 'Đã đăng xuất khỏi tài khoản.', isError = false, openModal = false } = {}) {
     try {
       await storage.auth.signOut()
     } catch {
@@ -1004,7 +1083,11 @@ export function init(context) {
     if (writer) await withTimeout(writer(LOCAL_SESSION_KEY, null), 1500, null)
     if (context?.emit) context.emit('auth:changed', null)
     closeAccountModal()
-    renderGate({ status: notice, isError })
+    if (openModal) {
+      openAuthModal('login', { status: notice, isError })
+    } else {
+      hideGate()
+    }
   }
 
   let accountModalEl = null
@@ -1449,16 +1532,36 @@ export function init(context) {
     if (eventsBound) return
     eventsBound = true
     el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-auth-close]') || e.target === el) {
+        if (!currentSession || isGmailSecuritySatisfied(currentSession)) {
+          hideGate()
+        }
+        return
+      }
       const tab = e.target.closest('[data-auth-tab]')
       if (tab) {
         stopOtpTimer()
         currentMode = tab.dataset.authTab === 'register' ? 'register' : 'login'
+        showAuthForm = false
+        renderGate()
+        return
+      }
+      const showFormBtn = e.target.closest('[data-auth-show-form]')
+      if (showFormBtn) {
+        currentMode = showFormBtn.dataset.authShowForm === 'register' ? 'register' : 'login'
+        showAuthForm = true
+        renderGate()
+        return
+      }
+      if (e.target.closest('[data-auth-back-options]')) {
+        showAuthForm = false
         renderGate()
         return
       }
       if (e.target.closest('[data-auth-forgot-open]')) {
         stopOtpTimer()
         currentMode = 'forgot'
+        showAuthForm = false
         resetState = {
           step: 1,
           email: '',
@@ -1475,6 +1578,7 @@ export function init(context) {
       if (e.target.closest('[data-auth-back-login]')) {
         stopOtpTimer()
         currentMode = 'login'
+        showAuthForm = false
         renderGate()
         return
       }
@@ -1530,46 +1634,25 @@ export function init(context) {
         if (btn) btn.disabled = !e.target.checked
       }
     })
+    if (!globalEventsBound && typeof document !== 'undefined') {
+      globalEventsBound = true
+      document.addEventListener('click', (e) => {
+        const trigger = e.target.closest('[data-open-auth]')
+        if (trigger) {
+          e.preventDefault()
+          openAuthModal(trigger.dataset.openAuth === 'register' ? 'register' : 'login')
+        }
+      })
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && authGateEl && !authGateEl.hidden) {
+          if (!currentSession || isGmailSecuritySatisfied(currentSession)) hideGate()
+        }
+      })
+    }
   }
 
-  async function requireAuth() {
+  async function getInitialSession() {
     bindEvents()
-    // Support ?autostart=1 for automated browser verification
-    const params = new URLSearchParams(globalThis.location?.search || '')
-    if (params.get('autostart') === '1') {
-      let existing = null
-      try {
-        existing = await loadSavedSession()
-      } catch {
-        existing = null
-      }
-      if (existing) {
-        currentSession = existing
-        if (context?.state) context.state.currentUser = existing
-        hideGate()
-        return existing
-      }
-      const demo = {
-        uid: '',
-        username: 'an_demo',
-        displayName: 'An',
-        email: 'an.demo@gmail.com',
-        linkedGmail: 'an.demo@gmail.com',
-        gmailVerified: true,
-        authProvider: 'local',
-        isCloud: false,
-        memberId: 'member-a',
-      }
-      try {
-        await saveSession(demo)
-      } catch {
-        currentSession = demo
-        if (context?.state) context.state.currentUser = demo
-      }
-      hideGate()
-      return demo
-    }
-
     let saved = null
     try {
       saved = await loadSavedSession()
@@ -1584,30 +1667,34 @@ export function init(context) {
       }
       applyAccountNamespace(saved)
       saved.memberId = await ensureMemberForSession(saved)
-      if (!isGmailSecuritySatisfied(saved)) {
-        renderGate({
-          session: saved,
-          status: 'Tài khoản chưa liên kết Gmail. Hãy liên kết để bảo mật và mở khóa chia sẻ.',
-        })
-        return new Promise((resolve) => {
-          resolveGatePromise = resolve
-        })
-      }
       hideGate()
       return saved
     }
+    hideGate()
+    return null
+  }
 
-    renderGate()
+  async function requireAuth() {
+    const existing = await getInitialSession()
+    if (existing) return existing
+    openAuthModal('login')
     return new Promise((resolve) => {
       resolveGatePromise = resolve
     })
   }
 
+  if (typeof document !== 'undefined') {
+    bindEvents()
+  }
+
   return {
+    getInitialSession,
     requireAuth,
     getSession: () => currentSession,
     isGmailVerified: () => isGmailSecuritySatisfied(currentSession),
-    openLoginModal: () => renderGate(),
+    openLoginModal: () => openAuthModal('login'),
+    openRegisterModal: () => openAuthModal('register'),
+    openAuthModal,
     openLinkGmailModal: () => renderGate({ session: currentSession }),
     openAccountModal,
     signOut,

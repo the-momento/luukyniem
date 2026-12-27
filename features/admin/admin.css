@@ -29,6 +29,24 @@ body {
 
 .admin-root {
   min-height: 100vh;
+  background: var(--ad-bg);
+  color: var(--ad-ink);
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.admin-root button,
+.admin-root a {
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+}
+
+.admin-root main {
+  display: grid;
 }
 
 /* Header */

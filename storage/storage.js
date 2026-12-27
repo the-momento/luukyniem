@@ -691,10 +691,20 @@ export function createStorageAdapter(deps = {}) {
     }
   }
 
+  async function checkIsServerAdmin() {
+    if (!firebase?.checkIsServerAdmin) return false
+    try {
+      return Boolean(await firebase.checkIsServerAdmin())
+    } catch {
+      return false
+    }
+  }
+
   const adminApi = {
     getQuota,
     ensureQuota,
     listQuotas,
+    checkIsServerAdmin,
     updateQuota,
     suspendAccount,
     restoreAccount,

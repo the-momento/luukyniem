@@ -36,7 +36,7 @@ await mkdir(distDir, { recursive: true })
 
 const entries = await readdir(root)
 const staticFiles = entries.filter((name) =>
-  /^(?:index\.html|admin\.html|mark\.svg|firebase-applet-config\.json|[\w-]+\.(?:css|js))$/.test(name),
+  /^(?:index\.html|mark\.svg|firebase-applet-config\.json|[\w-]+\.(?:css|js))$/.test(name),
 )
 
 await Promise.all(staticFiles.map((file) => copyFile(join(root, file), join(distDir, file))))

@@ -407,6 +407,45 @@ function work() {
   const total = projects.length
   if (!total) {
     if (allAlbums.length === 0) {
+      const isGuestTrial = !context.state?.currentUser
+      if (isGuestTrial) {
+        return `<section class="guest-trial-hero" aria-label="Giới thiệu & Dùng thử Sổ Kỷ Niệm">
+          <div class="guest-trial-inner">
+            <div class="guest-trial-copy">
+              <span class="guest-trial-eyebrow">Sổ Kỷ Niệm · LuuKyNiem.com</span>
+              <h1>Giữ trọn từng khoảnh khắc đáng nhớ</h1>
+              <p class="copy">Dùng thử ngay không cần đăng ký: tự thêm ảnh mẫu, chọn nhạc nền, đổi màu giao diện và hiệu ứng hạt bay trực tiếp trên trình duyệt. Khi ưng ý, đăng ký miễn phí để lưu giữ vĩnh viễn và tạo mã QR chia sẻ.</p>
+              <div class="guest-trial-ctas">
+                <a href="#post" class="empty-book-cta">+ Thử tạo trang kỷ niệm</a>
+                <button type="button" class="guest-trial-sec-btn" data-open-menu-trial>Thử đổi màu &amp; nhạc nền</button>
+                <button type="button" class="guest-trial-save-btn" data-open-auth="register">Đăng ký lưu vĩnh viễn →</button>
+              </div>
+              <div class="guest-trial-features">
+                <article class="gtf-card">
+                  <strong>Ảnh sắc nét &amp; Bảo mật</strong>
+                  <span>Tự nén &amp; xóa vị trí EXIF/GPS ngay trên máy trước khi lưu.</span>
+                </article>
+                <article class="gtf-card">
+                  <strong>Nhạc nền &amp; Hiệu ứng</strong>
+                  <span>Chọn bản nhạc yêu thích, hạt bay, màu sắc &amp; phông chữ riêng.</span>
+                </article>
+                <article class="gtf-card">
+                  <strong>Chia sẻ Link &amp; Mã QR</strong>
+                  <span>Gửi người thương, gia đình hoặc in mã QR lên thiệp kỷ niệm.</span>
+                </article>
+                <article class="gtf-card">
+                  <strong>Riêng tư tuyệt đối</strong>
+                  <span>Ngăn Bản thân luôn giữ kín, phân quyền rõ ràng từng ngăn.</span>
+                </article>
+              </div>
+            </div>
+            <div class="guest-trial-visual">
+              <img src="./src/assets/images/mem_couple_dalat_1798262047897.jpg" alt="Xem trước trang Sổ Kỷ Niệm phong cách tạp chí" />
+              <div class="guest-trial-badge">Bản xem trước · Dùng thử miễn phí</div>
+            </div>
+          </div>
+        </section>`
+      }
       const ownerName = getMemberById(activeMemberId)?.name || 'bạn'
       return `<section class="empty-book-welcome" aria-label="Bắt đầu Sổ Kỷ Niệm">
         <h1>Chào mừng ${escapeHtml(ownerName)} đến với Sổ Kỷ Niệm</h1>
@@ -1873,6 +1912,14 @@ document.addEventListener('click', async (e) => {
     if (isTopMenuOpen) closeTopMenu()
     return
   }
+  if (e.target.closest('[data-open-auth]')) {
+    if (isTopMenuOpen) closeTopMenu()
+    return
+  }
+  if (e.target.closest('[data-open-menu-trial]')) {
+    openTopMenu('[aria-label="Sửa giao diện"]')
+    return
+  }
   const visBtn = e.target.closest('[data-studio-visibility]')
   if (visBtn) {
     studioState.mediaVisibility = visBtn.dataset.studioVisibility === 'encrypted' ? 'encrypted' : 'public'
@@ -3328,13 +3375,21 @@ async function bootstrap() {
       const nextSession = evt?.detail
       resetInMemoryAccountState()
       if (!nextSession) {
+        activeMemberId = 'guest-trial'
         setPageColors(null)
         renderMilestoneBar()
+        render(true)
         return
       }
       if (nextSession.memberId) activeMemberId = nextSession.memberId
       await bootstrap()
     })
+    context.on('siteconfig:changed', () => {
+      if (isTopMenuOpen) syncTopMenuUI()
+    })
+    if (!session) {
+      activeMemberId = 'guest-trial'
+    }
     await bootstrap()
   }
 

@@ -133,17 +133,11 @@ test('Cooldown and default low quota (50MB / 20 uploads per day) are enforced', 
   assert.equal(suspended.code, 'ACCOUNT_SUSPENDED')
 })
 
-test('isAdminIdentity checks custom claims and verified admin Gmail', () => {
+test('isAdminIdentity relies on explicit claims/flags and exposes no hardcoded admin email', () => {
   assert.equal(isAdminIdentity({ customClaims: { admin: true } }), true)
-  assert.equal(
-    isAdminIdentity({ email: 'huynh.van.chuong.hvc@gmail.com', gmailVerified: true }),
-    true,
-  )
-  assert.equal(
-    isAdminIdentity({ email: 'huynh.van.chuong.hvc@gmail.com', gmailVerified: false }),
-    false,
-  )
+  assert.equal(isAdminIdentity({ isAdmin: true }), true)
   assert.equal(isAdminIdentity({ email: 'random@gmail.com', gmailVerified: true }), false)
+  assert.equal(SECURITY_CONFIG.adminEmails, undefined)
 })
 
 test('4-step OTP recovery, encrypted room unlock, and 30-day trash cleanup', async () => {

@@ -13,11 +13,8 @@ export const SECURITY_CONFIG = Object.freeze({
     siteKey: '',
   }),
 
-  // Danh sách UID tài khoản Admin bổ sung (kết hợp với custom claim admin === true trong Firebase Auth)
-  // Lưu ý: Trên môi trường localProvider fallback, tài khoản demo 'm1' được xem là chủ sổ để kiểm thử.
+  // Danh sách UID tài khoản Admin bổ sung (kết hợp với xác thực phía máy chủ Firestore rules / custom claim admin === true)
   adminUids: Object.freeze([]),
-  // Email Admin khởi tạo (chỉ dùng so khớp khi custom claim chưa được gắn trên Firebase console)
-  adminEmails: Object.freeze(['huynh.van.chuong.hvc@gmail.com']),
 
   // Endpoint Worker gửi email OTP / mật khẩu mới & dọn rác quá hạn 30 ngày
   workers: Object.freeze({
@@ -91,13 +88,5 @@ export function isAdminIdentity(user) {
   if (user.isAdmin === true || user.customClaims?.admin === true) return true
   const uid = String(user.uid || user.memberId || '').trim()
   if (uid && SECURITY_CONFIG.adminUids.includes(uid)) return true
-  const email = String(user.email || user.linkedGmail || '').trim().toLowerCase()
-  if (
-    email &&
-    user.gmailVerified !== false &&
-    SECURITY_CONFIG.adminEmails.some((e) => e.toLowerCase() === email)
-  ) {
-    return true
-  }
   return false
 }

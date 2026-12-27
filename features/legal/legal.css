@@ -3,6 +3,8 @@
 .skn-legal-bar {
   position: relative;
   z-index: 10;
+  margin-top: auto;
+  flex-shrink: 0;
   border-top: 1px solid rgba(255, 255, 255, 0.14);
   background: #101012;
   color: rgba(246, 243, 235, 0.8);
@@ -12,7 +14,8 @@
   line-height: 1.6;
 }
 
-html.has-auth-gate .skn-legal-bar {
+html.is-maintenance-mode .skn-legal-bar,
+html.is-admin-workspace .skn-legal-bar {
   display: none !important;
 }
 
@@ -47,9 +50,33 @@ html.has-auth-gate .skn-legal-bar {
 }
 
 .skn-footer-meta {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   font-size: 0.8rem;
   color: rgba(246, 243, 235, 0.78);
+  line-height: 1.5;
+}
+
+.skn-footer-contact {
+  margin-top: 10px !important;
+}
+
+.skn-bct-wrap {
+  margin-top: 12px;
+}
+
+.skn-bct-badge {
+  display: inline-block;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 3px;
+}
+
+.skn-bct-badge img {
+  display: block;
+  max-height: 44px;
+  width: auto;
+  object-fit: contain;
 }
 
 .skn-footer-col h3 {
@@ -506,35 +533,51 @@ html.has-skn-modal {
   color: #86efac;
 }
 
-/* Cookie Banner (bottom-left, subtle, non-blocking) */
+/* Cookie Banner (F8 full-width horizontal bar at bottom) */
 .skn-cookie-banner {
   position: fixed;
-  left: 14px;
-  bottom: 14px;
-  z-index: 950;
-  width: min(350px, calc(100vw - 28px));
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 980;
+  width: 100%;
+  background: rgba(16, 16, 20, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.42);
+  color: rgba(246, 243, 235, 0.9);
+  font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+  font-size: 0.82rem;
+  line-height: 1.52;
+}
+
+html.is-maintenance-mode .skn-cookie-banner,
+html.is-admin-workspace .skn-cookie-banner {
+  display: none !important;
+}
+
+.skn-cookie-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 13px clamp(16px, 4vw, 48px);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(18, 18, 22, 0.94);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-  color: rgba(246, 243, 235, 0.88);
-  font-family: 'Be Vietnam Pro', system-ui, sans-serif;
-  font-size: 0.74rem;
-  line-height: 1.48;
+  gap: 14px 24px;
 }
 
 .skn-cookie-banner p {
   margin: 0;
+  flex: 1 1 auto;
 }
 
 .skn-cookie-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 /* Guest public banner & share button */
@@ -646,12 +689,10 @@ html.has-skn-modal {
     grid-template-columns: 1fr;
   }
 
-  .skn-cookie-banner {
+  .skn-cookie-inner {
     flex-direction: column;
     align-items: flex-start;
-    bottom: 12px;
-    left: 12px;
-    width: calc(100vw - 24px);
+    padding: 12px 16px;
   }
 
   .skn-cookie-actions {

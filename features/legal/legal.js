@@ -87,6 +87,11 @@ export const DEFAULT_SITE_CONFIG = Object.freeze({
   bankTransferPrefix: 'SKN',
   bankQrUrl: '',
   bankQrPayload: '',
+  siteLocked: false,
+  maintenanceMessage: '',
+  bctBadgeEnabled: false,
+  bctBadgeUrl: '',
+  bctBadgeLink: '',
 })
 
 const LEGAL_TABS = [
@@ -221,9 +226,12 @@ export function init(context) {
           ...DEFAULT_SITE_CONFIG,
           ...loaded,
           billingEnabled: Boolean(loaded.billingEnabled === true),
+          siteLocked: Boolean(loaded.siteLocked === true),
+          bctBadgeEnabled: Boolean(loaded.bctBadgeEnabled === true),
           plans: normalizePlans(loaded.plans),
         }
         renderFooterContent()
+        context?.emit?.('siteconfig:changed', cachedConfig)
       }
     } catch {
       // Giữ cấu hình mặc định an toàn khi offline
@@ -274,6 +282,62 @@ export function init(context) {
         ).join('')}
       </div>
       <div class="skn-modal-body">${renderLegalTabContent(activeLegalTab, cfg)}</div>
+    </div>`
+    el.hidden = false
+    document.documentElement.classList.add('has-skn-modal')
+  }
+
+  function openGuideModal() {
+    const el = ensureOverlay()
+    el.setAttribute('aria-label', 'Hướng dẫn tạo trang kỷ niệm và chia sẻ mã QR')
+    el.innerHTML = `<div class="skn-modal-card skn-legal-modal">
+      <div class="skn-modal-head">
+        <div>
+          <p class="skn-modal-eyebrow">Bắt đầu nhanh</p>
+          <h2>Hướng dẫn tạo trang &amp; mã QR</h2>
+        </div>
+        <button type="button" class="skn-modal-close" data-skn-close aria-label="Đóng">Đóng ×</button>
+      </div>
+      <div class="skn-modal-body">
+        <div class="skn-legal-doc">
+          <h3>Chỉ với 3 bước đơn giản</h3>
+          <h4>Bước 1: Tạo trang kỷ niệm đầu tiên</h4>
+          <p>Nhấn <strong>+ Đăng ảnh</strong> trên thanh menu, tải ảnh lên (hệ thống tự nén nhẹ và xóa định vị GPS/EXIF ngay trên trình duyệt), đặt tiêu đề và chọn ngăn phù hợp (Bản thân, Cặp đôi, Gia đình, Bạn bè, Thú cưng).</p>
+          <h4>Bước 2: Tùy biến giao diện &amp; cảm xúc</h4>
+          <p>Mở biểu tượng <strong>Menu 2 gạch</strong> ở góc trên bên phải để đổi màu nền, kiểu hiển thị, nhạc nền nhẹ và hiệu ứng hạt bay riêng cho sổ kỷ niệm của bạn.</p>
+          <h4>Bước 3: Chia sẻ đường dẫn &amp; mã QR</h4>
+          <p>Mở chi tiết album (trừ ngăn Bản thân luôn giữ kín), chọn <strong>Chia sẻ &amp; Mã QR</strong> để sao chép đường dẫn <code>${escapeHtml(PUBLIC_BASE_URL)}/?id=...</code> hoặc tải ảnh mã QR sắc nét (PNG) về in thiệp, gửi người thân.</p>
+          <p class="skn-legal-note">Bạn chưa có tài khoản? Khách mới vẫn có thể trải nghiệm thêm ảnh thử, chọn nhạc và đổi giao diện ngay tại trang chủ trước khi đăng ký lưu vĩnh viễn.</p>
+        </div>
+      </div>
+    </div>`
+    el.hidden = false
+    document.documentElement.classList.add('has-skn-modal')
+  }
+
+  function openFaqModal() {
+    const el = ensureOverlay()
+    el.setAttribute('aria-label', 'Câu hỏi thường gặp về Sổ Kỷ Niệm')
+    el.innerHTML = `<div class="skn-modal-card skn-legal-modal">
+      <div class="skn-modal-head">
+        <div>
+          <p class="skn-modal-eyebrow">Hỗ trợ nhanh</p>
+          <h2>Câu hỏi thường gặp (FAQ)</h2>
+        </div>
+        <button type="button" class="skn-modal-close" data-skn-close aria-label="Đóng">Đóng ×</button>
+      </div>
+      <div class="skn-modal-body">
+        <div class="skn-legal-doc">
+          <h4>Dùng thử có cần đăng ký trước không?</h4>
+          <p>Không. Bạn có thể tự thêm ảnh thử, chọn nhạc nền và đổi giao diện xem trước ngay lập tức. Khi muốn lưu trữ đám mây lâu dài và tạo mã QR chia sẻ, hãy nhấn <strong>Đăng ký</strong> miễn phí.</p>
+          <h4>Ảnh cá nhân của tôi có bị lộ định vị hay bán cho bên thứ ba?</h4>
+          <p>Tuyệt đối không. Ảnh được nén và xóa sạch dữ liệu EXIF/GPS ngay trên máy của bạn trước khi tải lên. Với ngăn riêng tư, dữ liệu được mã hóa AES-GCM chuẩn Zero-Knowledge.</p>
+          <h4>Người nhận mã QR có cần tạo tài khoản để xem không?</h4>
+          <p>Không cần. Bất kỳ ai quét mã QR hoặc mở đường dẫn công khai bạn gửi đều có thể xem trang kỷ niệm đẹp mắt ngay trên điện thoại hoặc máy tính.</p>
+          <h4>Tôi có thể tự xóa tài khoản và dữ liệu của mình không?</h4>
+          <p>Có. Bạn có thể vào mục <strong>Cài đặt tài khoản</strong> trong Menu để gửi yêu cầu xóa tài khoản cùng dữ liệu theo Nghị định 13/2023/NĐ-CP.</p>
+        </div>
+      </div>
     </div>`
     el.hidden = false
     document.documentElement.classList.add('has-skn-modal')
@@ -546,47 +610,61 @@ export function init(context) {
     const cfg = cachedConfig
     const emailDisplay = cfg.supportEmail
       ? `<a href="mailto:${escapeHtml(cfg.supportEmail)}">${escapeHtml(cfg.supportEmail)}</a>`
-      : 'Cập nhật trong trang quản trị'
+      : 'Đang cập nhật'
+    const billingOn = isBillingEnabled()
+    const bctImgUrl = sanitizeUrl(cfg.bctBadgeUrl || '')
+    const bctLink = sanitizeUrl(cfg.bctBadgeLink || '')
+    const bctHtml =
+      cfg.bctBadgeEnabled === true && bctImgUrl
+        ? `<div class="skn-bct-wrap">${
+            bctLink
+              ? `<a href="${escapeHtml(bctLink)}" target="_blank" rel="noopener noreferrer" class="skn-bct-badge" aria-label="Đã thông báo Bộ Công Thương"><img src="${escapeHtml(bctImgUrl)}" alt="Đã thông báo Bộ Công Thương" /></a>`
+              : `<span class="skn-bct-badge"><img src="${escapeHtml(bctImgUrl)}" alt="Đã thông báo Bộ Công Thương" /></span>`
+          }</div>`
+        : ''
+
     legalBarEl.innerHTML = `<div class="skn-footer-grid">
       <div class="skn-footer-col skn-footer-brand">
         <a href="#work" class="skn-footer-logo">
           <img src="./mark.svg" alt="" width="28" height="28" />
-          <span>Sổ Kỷ Niệm · LuuKyNiem.com</span>
+          <span>Sổ Kỷ Niệm</span>
         </a>
-        <p class="skn-footer-tagline">Không gian lưu giữ ký ức cá nhân, cặp đôi, gia đình và chia sẻ trang kỷ niệm tinh tế bằng đường dẫn &amp; mã QR.</p>
-        <p class="skn-footer-meta"><strong>Đơn vị:</strong> ${escapeHtml(cfg.ownerName || DEFAULT_SITE_CONFIG.ownerName)}</p>
-        <p class="skn-footer-meta"><strong>MST:</strong> ${escapeHtml(cfg.taxCode || 'Đang cập nhật')}</p>
-      </div>
-      <div class="skn-footer-col">
-        <h3>Về chúng tôi &amp; Pháp lý</h3>
-        <ul>
-          <li><button type="button" data-open-legal="terms">Điều khoản sử dụng</button></li>
-          <li><button type="button" data-open-legal="privacy">Chính sách bảo mật (NĐ 13)</button></li>
-          <li><button type="button" data-open-legal="copyright">Bản quyền &amp; Nội dung</button></li>
-          <li><button type="button" data-open-legal="contact">Thông tin pháp lý đầy đủ</button></li>
-        </ul>
-      </div>
-      <div class="skn-footer-col">
-        <h3>Liên hệ &amp; Hỗ trợ</h3>
-        <ul>
-          <li><span>Hotline / Zalo:</span> <strong>${escapeHtml(cfg.supportPhone || 'Đang cập nhật')}</strong></li>
+        <p class="skn-footer-tagline">Lưu giữ trọn vẹn từng khoảnh khắc đáng nhớ và chia sẻ trang kỷ niệm tinh tế qua đường dẫn &amp; mã QR.</p>
+        <ul class="skn-footer-contact">
+          <li><span>Điện thoại / Zalo:</span> <strong>${escapeHtml(cfg.supportPhone || 'Đang cập nhật')}</strong></li>
           <li><span>Email:</span> ${emailDisplay}</li>
           <li><span>Địa chỉ:</span> ${escapeHtml(cfg.address || 'Đang cập nhật')}</li>
         </ul>
       </div>
       <div class="skn-footer-col">
-        <h3>Tiện ích</h3>
+        <h3>Về chúng tôi</h3>
         <ul>
-          <li><button type="button" data-open-plans>Nâng cấp gói (VIP miễn phí)</button></li>
-          <li><a href="#work">Trang Kỷ niệm</a></li>
-          <li><a href="#circle">Liên kết &amp; Chia sẻ</a></li>
-          <li><a href="./admin.html">Trang Quản trị (Admin)</a></li>
+          <li><button type="button" data-open-legal="contact">Giới thiệu &amp; Liên hệ</button></li>
+          <li><button type="button" data-open-legal="terms">Điều khoản sử dụng</button></li>
+          <li><button type="button" data-open-legal="privacy">Chính sách bảo mật (NĐ 13)</button></li>
+          <li><button type="button" data-open-legal="copyright">Bản quyền &amp; Nội dung</button></li>
         </ul>
+      </div>
+      <div class="skn-footer-col">
+        <h3>Hỗ trợ &amp; Công cụ</h3>
+        <ul>
+          <li><button type="button" data-open-guide>Hướng dẫn tạo trang &amp; QR</button></li>
+          <li><button type="button" data-open-faq>Câu hỏi thường gặp (FAQ)</button></li>
+          <li><a href="#post">Tạo trang kỷ niệm mới</a></li>
+          ${billingOn ? '<li><button type="button" data-open-plans>Nâng cấp gói dịch vụ</button></li>' : ''}
+        </ul>
+      </div>
+      <div class="skn-footer-col">
+        <h3>Pháp lý &amp; Chứng nhận</h3>
+        <p class="skn-footer-meta"><strong>Đơn vị:</strong> ${escapeHtml(cfg.ownerName || DEFAULT_SITE_CONFIG.ownerName)}</p>
+        <p class="skn-footer-meta"><strong>MST:</strong> ${escapeHtml(cfg.taxCode || 'Đang cập nhật')}</p>
+        <p class="skn-footer-meta"><strong>Website:</strong> ${escapeHtml(PUBLIC_BASE_URL.replace(/^https?:\/\//, ''))}</p>
+        ${bctHtml}
       </div>
     </div>
     <div class="skn-footer-bottom">
-      <span>© ${new Date().getFullYear()} LuuKyNiem.com · Bảo vệ dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP</span>
-      <span>Phiên bản ${escapeHtml(CURRENT_TERMS_VERSION)}</span>
+      <span>© 2026 Sổ Kỷ Niệm. Bảo lưu mọi quyền.</span>
+      <span>Bảo vệ dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP · Phiên bản ${escapeHtml(CURRENT_TERMS_VERSION)}</span>
     </div>`
   }
 
@@ -616,12 +694,15 @@ export function init(context) {
     cookieBannerEl.className = 'skn-cookie-banner'
     cookieBannerEl.setAttribute('role', 'region')
     cookieBannerEl.setAttribute('aria-label', 'Thông báo Cookie và lưu trữ cục bộ')
-    cookieBannerEl.innerHTML = `<p>
-      LuuKyNiem.com sử dụng Cookie/LocalStorage thiết yếu để duy trì phiên đăng nhập Firebase và lưu tùy chọn giao diện của bạn.
-      <button type="button" class="skn-inline-link" data-open-legal="privacy">Xem chi tiết</button>
-    </p>
-    <div class="skn-cookie-actions">
-      <button type="button" class="skn-btn skn-btn-primary skn-btn-sm" data-cookie-accept>Đồng ý</button>
+    cookieBannerEl.innerHTML = `<div class="skn-cookie-inner">
+      <p>
+        <strong>Cookie &amp; quyền riêng tư:</strong> Sổ Kỷ Niệm sử dụng Cookie / LocalStorage thiết yếu để duy trì phiên đăng nhập và lưu tùy chọn giao diện của bạn — không theo dõi quảng cáo.
+        <button type="button" class="skn-inline-link" data-open-legal="privacy">Chính sách bảo mật</button>
+      </p>
+      <div class="skn-cookie-actions">
+        <button type="button" class="skn-btn skn-btn-ghost skn-btn-sm" data-cookie-decline>Không, cảm ơn</button>
+        <button type="button" class="skn-btn skn-btn-primary skn-btn-sm" data-cookie-accept>Chấp nhận tất cả</button>
+      </div>
     </div>`
     document.body.appendChild(cookieBannerEl)
   }
@@ -661,6 +742,16 @@ export function init(context) {
       if (legalBtn) {
         e.preventDefault()
         openLegalModal(legalBtn.dataset.openLegal || 'terms')
+        return
+      }
+      if (e.target.closest('[data-open-guide]')) {
+        e.preventDefault()
+        openGuideModal()
+        return
+      }
+      if (e.target.closest('[data-open-faq]')) {
+        e.preventDefault()
+        openFaqModal()
         return
       }
       if (e.target.closest('[data-open-plans]')) {
@@ -758,11 +849,16 @@ export function init(context) {
         }
         return
       }
-      if (e.target.closest('[data-cookie-accept]')) {
+      if (e.target.closest('[data-cookie-accept]') || e.target.closest('[data-cookie-decline]')) {
+        const choice = e.target.closest('[data-cookie-accept]') ? 'accepted' : 'essential_only'
         try {
           globalThis.localStorage?.setItem(
             COOKIE_CONSENT_KEY,
-            JSON.stringify({ acceptedAt: new Date().toISOString(), version: CURRENT_TERMS_VERSION }),
+            JSON.stringify({
+              choice,
+              acceptedAt: new Date().toISOString(),
+              version: CURRENT_TERMS_VERSION,
+            }),
           )
         } catch {
           // Bỏ qua khi trình duyệt chặn localStorage

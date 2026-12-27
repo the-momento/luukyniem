@@ -453,6 +453,18 @@ export function createFirebaseProvider() {
       }
     },
 
+    async checkIsServerAdmin() {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      if (!auth.currentUser) return false
+      try {
+        const q = fsMod.query(fsMod.collection(db, 'admin_quotas'), fsMod.limit(1))
+        await fsMod.getDocs(q)
+        return true
+      } catch {
+        return false
+      }
+    },
+
     async listAdminQuotas() {
       const { auth, db, fsMod } = await getFirebaseClient()
       try {
@@ -757,6 +769,11 @@ export function createFirebaseProvider() {
         billingEnabled: Boolean(cfg.billingEnabled === true),
         activePlanNotice: String(cfg.activePlanNotice || '').trim().slice(0, 200),
         ...(cleanPlans.length ? { plans: cleanPlans } : {}),
+        siteLocked: Boolean(cfg.siteLocked === true),
+        maintenanceMessage: String(cfg.maintenanceMessage || '').trim().slice(0, 240),
+        bctBadgeEnabled: Boolean(cfg.bctBadgeEnabled === true),
+        bctBadgeUrl: String(cfg.bctBadgeUrl || '').trim().slice(0, 512),
+        bctBadgeLink: String(cfg.bctBadgeLink || '').trim().slice(0, 512),
         bankName: String(cfg.bankName || '').trim().slice(0, 80),
         bankAccountNumber: String(cfg.bankAccountNumber || '').trim().slice(0, 60),
         bankAccountHolder: String(cfg.bankAccountHolder || '').trim().slice(0, 120),

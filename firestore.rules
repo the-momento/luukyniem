@@ -34,7 +34,7 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         request.auth.token.admin == true ||
-        (request.auth.token.email_verified == true && request.auth.token.email == 'huynh.van.chuong.hvc@gmail.com')
+        (request.auth.token.email_verified == true && request.auth.token.email == 'themomento.vn@gmail.com')
       );
     }
 
@@ -122,6 +122,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerName', 'taxCode', 'supportEmail', 'supportPhone', 'address',
           'defaultPlanName', 'defaultPriceVnd', 'billingEnabled', 'activePlanNotice', 'plans',
+          'siteLocked', 'maintenanceMessage',
+          'bctBadgeEnabled', 'bctBadgeUrl', 'bctBadgeLink',
           'bankName', 'bankAccountNumber', 'bankAccountHolder', 'bankTransferPrefix',
           'bankQrUrl', 'bankQrPayload', 'updatedAt'
         ])
@@ -135,6 +137,11 @@ service cloud.firestore {
         && (!('billingEnabled' in data) || data.billingEnabled is bool)
         && isValidOptionalString(data, 'activePlanNotice', 200)
         && (!('plans' in data) || (data.plans is list && data.plans.size() <= 5 && (data.plans.size() == 0 || data.plans[0] is map)))
+        && (!('siteLocked' in data) || data.siteLocked is bool)
+        && isValidOptionalString(data, 'maintenanceMessage', 240)
+        && (!('bctBadgeEnabled' in data) || data.bctBadgeEnabled is bool)
+        && isValidOptionalString(data, 'bctBadgeUrl', 512)
+        && isValidOptionalString(data, 'bctBadgeLink', 512)
         && isValidOptionalString(data, 'bankName', 80)
         && isValidOptionalString(data, 'bankAccountNumber', 60)
         && isValidOptionalString(data, 'bankAccountHolder', 120)
@@ -237,6 +244,7 @@ service cloud.firestore {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
       allow create: if isValidId(userId) && isOwner(userId)
+        && !isAdmin()
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -282,6 +290,7 @@ service cloud.firestore {
         request.auth.uid in resource.data.allowedUids
       ));
       allow create: if isValidId(albumId) && isSignedIn()
+        && !isAdmin()
         && isValidAlbum(incoming(), albumId)
         && incoming().ownerId == request.auth.uid
         && (!('isPaid' in incoming()) || incoming().isPaid == false)
@@ -312,6 +321,7 @@ service cloud.firestore {
       allow get: if isValidId(albumId) && isSignedIn() && existing().ownerId == request.auth.uid;
       allow list: if false;
       allow create: if isValidId(albumId) && isSignedIn()
+        && !isAdmin()
         && isValidPrivateAlbum(incoming(), albumId)
         && incoming().ownerId == request.auth.uid
         && incoming().status == 'active'
@@ -333,6 +343,7 @@ service cloud.firestore {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(uid) && isOwner(uid)
+        && !isAdmin()
         && isValidAdminQuota(incoming(), uid)
         && incoming().storageLimitBytes <= 52428800
         && (!('dailyUploadLimit' in incoming()) || incoming().dailyUploadLimit <= 20)
@@ -364,6 +375,7 @@ service cloud.firestore {
       allow get: if isValidId(linkId) && isSignedIn() && request.auth.uid in existing().participants;
       allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
       allow create: if isValidId(linkId) && isVerified()
+        && !isAdmin()
         && isValidLink(incoming())
         && incoming().requestedBy == request.auth.uid
         && request.auth.uid in incoming().participants
@@ -416,6 +428,7 @@ service cloud.firestore {
       allow get: if isValidId(noteId) && isSignedIn() && existing().ownerId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isValidId(noteId) && isSignedIn()
+        && !isAdmin()
         && isValidGuestbookNote(incoming())
         && incoming().createdAt == request.time;
       allow update: if false;
@@ -427,6 +440,7 @@ service cloud.firestore {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
       allow create: if isValidId(userId) && isOwner(userId)
+        && !isAdmin()
         && isValidMemberPrefs(incoming(), userId)
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId) && isOwner(userId)
