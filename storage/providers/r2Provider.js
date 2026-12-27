@@ -1,11 +1,57 @@
-// Khung Provider Cloudflare R2 sẵn sàng nâng cấp sau này.
-// Khi chuyển defaultMediaProvider sang 'r2' trong config/storage.js,
-// dữ liệu mới sẽ lưu { provider: 'r2', path, isEncrypted, iv },
-// trong khi dữ liệu cũ { provider: 'cloudinary', ... } vẫn được đọc song song bình thường.
+// Provider lưu trữ media trên Cloudflare R2 Worker (xác thực qua Firebase ID Token).
+// Không sử dụng mật khẩu cứng; mỗi yêu cầu POST/DELETE gửi header: Authorization: Bearer <idToken>.
 
 import { isR2Configured, STORAGE_CONFIG } from '../../config/storage.js'
+import { generateSecureFileName } from '../../core/crypto.js'
+
+function inferResourceType(mimeType = '', isEncrypted = false) {
+  if (isEncrypted) return 'raw'
+  if (mimeType.startsWith('video/') || mimeType.startsWith('audio/')) return 'video'
+  return 'image'
+}
+
+function inferExtension(mimeType = '', isEncrypted = false) {
+  if (isEncrypted) return 'bin'
+  if (mimeType === 'image/webp') return 'webp'
+  if (mimeType === 'image/png') return 'png'
+  if (mimeType.startsWith('image/')) return 'jpg'
+  if (mimeType === 'video/webm') return 'webm'
+  if (mimeType.startsWith('video/')) return 'mp4'
+  if (mimeType.startsWith('audio/')) return 'webm'
+  return 'bin'
+}
+
+function extractKeyFromUrl(url, publicBaseUrl = '') {
+  const raw = String(url || '').trim()
+  if (!raw) return ''
+  try {
+    const parsed = new URL(raw)
+    const basePath = publicBaseUrl ? new URL(publicBaseUrl).pathname.replace(/\/+$/, '') : ''
+    let pathname = parsed.pathname.replace(/^\/+/, '')
+    if (basePath) {
+      const cleanBase = basePath.replace(/^\/+/, '')
+      if (pathname.startsWith(`${cleanBase}/`)) {
+        pathname = pathname.slice(cleanBase.length + 1)
+      }
+    }
+    return pathname
+  } catch {
+    return ''
+  }
+}
 
 export function createR2Provider(config = STORAGE_CONFIG.r2) {
+  async function requireBearerToken(getIdToken) {
+    if (typeof getIdToken !== 'function') {
+      throw new Error('Thiếu hàm lấy Firebase ID Token để xác thực Cloudflare R2.')
+    }
+    const token = String((await getIdToken()) || '').trim()
+    if (!token) {
+      throw new Error('Không lấy được Firebase ID Token. Vui lòng đăng nhập lại.')
+    }
+    return token
+  }
+
   return {
     name: 'r2',
 
@@ -13,31 +59,77 @@ export function createR2Provider(config = STORAGE_CONFIG.r2) {
       return isR2Configured(config)
     },
 
-    async upload(blob, { isEncrypted = false, mimeType = '', key = '' } = {}) {
+    async upload(blob, { isEncrypted = false, mimeType = '', fileName = '', getIdToken } = {}) {
       if (!isR2Configured(config)) {
         throw new Error('Cloudflare R2 chưa được cấu hình (publicBaseUrl & uploadEndpoint).')
       }
-      const objectKey = key || `media/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+      const idToken = await requireBearerToken(getIdToken)
+      const resolvedMime = mimeType || blob?.type || 'application/octet-stream'
+      const ext = inferExtension(resolvedMime, isEncrypted)
+      const finalFileName = String(fileName || generateSecureFileName(ext)).trim()
+      const formData = new FormData()
+      formData.append('file', blob, finalFileName)
+
       const res = await fetch(config.uploadEndpoint, {
         method: 'POST',
         headers: {
-          'X-Object-Key': objectKey,
-          'Content-Type': isEncrypted ? 'application/octet-stream' : mimeType || 'application/octet-stream',
+          Authorization: `Bearer ${idToken}`,
         },
-        body: blob,
+        body: formData,
       })
       if (!res.ok) {
-        throw new Error(`Tải lên Cloudflare R2 thất bại (${res.status}).`)
+        const errBody = await res.json().catch(() => ({}))
+        throw new Error(errBody.error || `Tải lên Cloudflare R2 thất bại (${res.status}).`)
       }
       const data = await res.json().catch(() => ({}))
+      if (data.success === false) {
+        throw new Error(data.error || 'Worker Cloudflare R2 từ chối tải tệp lên.')
+      }
+      const fileUrl = String(data.url || '').trim()
+      const key = String(data.key || extractKeyFromUrl(fileUrl, config.publicBaseUrl) || finalFileName).trim()
+      const resolvedUrl =
+        fileUrl || `${String(config.publicBaseUrl || '').replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`
+      if (!resolvedUrl) {
+        throw new Error('Worker Cloudflare R2 không trả về đường dẫn URL hợp lệ.')
+      }
       return {
         provider: 'r2',
-        path: data.key || objectKey,
-        resourceType: isEncrypted ? 'raw' : mimeType.startsWith('video/') ? 'video' : mimeType.startsWith('audio/') ? 'video' : 'image',
+        url: resolvedUrl,
+        path: key,
+        resourceType: inferResourceType(resolvedMime, isEncrypted),
       }
     },
 
+    async remove(fileOrUrl, { getIdToken } = {}) {
+      if (!isR2Configured(config)) {
+        throw new Error('Cloudflare R2 chưa được cấu hình.')
+      }
+      const targetUrl =
+        typeof fileOrUrl === 'string' ? fileOrUrl.trim() : this.buildUrl(fileOrUrl)
+      if (!targetUrl) {
+        throw new Error('Thiếu đường dẫn tệp Cloudflare R2 cần xóa.')
+      }
+      const idToken = await requireBearerToken(getIdToken)
+      const endpoint = config.deleteEndpoint || config.uploadEndpoint
+      const res = await fetch(endpoint, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ url: targetUrl }),
+      })
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}))
+        throw new Error(errBody.error || `Xóa tệp Cloudflare R2 thất bại (${res.status}).`)
+      }
+      const data = await res.json().catch(() => ({}))
+      return { ok: data.success !== false, url: targetUrl }
+    },
+
     buildUrl(mediaRecord) {
+      const directUrl = String(mediaRecord?.url || '').trim()
+      if (/^https?:\/\//i.test(directUrl)) return directUrl
       const base = String(config.publicBaseUrl || '').replace(/\/+$/, '')
       const path = String(mediaRecord?.path || '').replace(/^\/+/, '')
       if (!base || !path) return ''

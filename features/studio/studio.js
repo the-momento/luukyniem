@@ -165,7 +165,10 @@ function renderSharedPicker() {
 
 function studioPreviewHtml() {
   const palette = PALETTES[studioState.paletteIndex] || PALETTES[0]
-  const coverSrc = studioState.photos[studioState.coverIndex]?.src || IMAGES.coupleDalat
+  const coverSrc =
+    studioState.photos[studioState.coverIndex]?.previewSrc ||
+    studioState.photos[studioState.coverIndex]?.src ||
+    IMAGES.coupleDalat
   const titleText = studioState.title.trim() || 'Tên kỷ niệm'
   const catLabel = CATEGORY_MAP[studioState.category] || 'Cặp đôi'
   const isSolo = studioState.category === 'solo'
@@ -196,7 +199,7 @@ function renderUploadPhotosGrid() {
     ${studioState.photos
       .map(
         (ph, idx) => `<div class="upload-item${idx === studioState.coverIndex ? ' is-cover' : ''}">
-          <img src="${escapeHtml(ph.src)}" alt="${escapeHtml(ph.caption || `Ảnh ${idx + 1}`)}" />
+          <img src="${escapeHtml(ph.previewSrc || ph.src)}" alt="${escapeHtml(ph.caption || `Ảnh ${idx + 1}`)}" />
           <input type="text" data-photo-cap="${idx}" value="${escapeHtml(ph.caption)}" placeholder="Chú thích ảnh…" maxlength="140" />
           ${ph.credit ? `<small class="photo-credit">Từ ${escapeHtml(ph.credit)}</small>` : ''}
           <div class="upload-item-btns">
@@ -270,7 +273,7 @@ function renderStudioPage() {
             <button type="button" data-studio-visibility="public" aria-pressed="${studioState.mediaVisibility !== 'encrypted'}">Công khai (Public)</button>
             <button type="button" data-studio-visibility="encrypted" aria-pressed="${studioState.mediaVisibility === 'encrypted'}">Riêng tư · Mã hóa AES-GCM</button>
           </div>
-          <small class="circle-sub">Chế độ Mã hóa sẽ khóa file ngay trên trình duyệt trước khi tải lên Cloudinary/R2; chỉ tài khoản có quyền mới giải mã được.</small>
+          <small class="circle-sub">Chế độ Mã hóa sẽ khóa file ngay trên trình duyệt trước khi tải lên Cloudflare R2; chỉ tài khoản có quyền mới giải mã được.</small>
         </div>
         <div class="studio-field">
           <span>Chọn ngăn kỷ niệm</span>
@@ -431,12 +434,13 @@ async function handleStudioFiles(fileList) {
     if (statusEl) statusEl.textContent = guard.message
     return
   }
-  if (statusEl) statusEl.textContent = `Đang làm sạch EXIF/GPS và nén ${files.length} ảnh…`
+  if (statusEl) statusEl.textContent = `Đang khử EXIF/GPS, nén và tải lên ${files.length} ảnh…`
 
+  const isEncrypted = studioState.mediaVisibility === 'encrypted' || studioState.category === 'solo'
   let added = 0
   for (const file of files) {
     try {
-      // Khử sạch 100% tọa độ GPS & EXIF qua <canvas> -> .webp trước khi lưu hoặc mã hóa
+      // Khử sạch 100% tọa độ GPS & EXIF qua <canvas> -> .webp trước khi gửi lên Cloudflare R2
       let cleanFile = file
       try {
         const sanitized = await sanitizeImage(file, { maxDim: 1440, quality: 0.84 })
@@ -444,19 +448,17 @@ async function handleStudioFiles(fileList) {
       } catch {
         cleanFile = file
       }
-      const { src } = await MemoryStore.compressImage(cleanFile, 1440, 0.84)
-      let mediaRecord = null
-      if (studioState.mediaVisibility === 'encrypted' || studioState.category === 'solo') {
-        const blob = await fetch(src).then((r) => r.blob())
-        mediaRecord = await MemoryStore.uploadMedia(blob, {
-          visibility: 'encrypted',
-          mimeType: cleanFile.type || 'image/webp',
-          skipSanitize: true,
-        })
-      }
+      const mediaRecord = await MemoryStore.uploadMedia(cleanFile, {
+        visibility: isEncrypted ? 'encrypted' : 'public',
+        mimeType: cleanFile.type || 'image/webp',
+        skipSanitize: true,
+      })
+      const resolvedUrl = mediaRecord.url || (await MemoryStore.getMediaUrl(mediaRecord))
+      const previewSrc = isEncrypted ? await MemoryStore.getMediaUrl(mediaRecord) : resolvedUrl
       const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
       studioState.photos.push({
-        src,
+        src: resolvedUrl,
+        previewSrc,
         caption: baseName || `Ảnh ${studioState.photos.length + 1}`,
         alt: baseName || 'Ảnh kỷ niệm',
         credit: '',
@@ -464,12 +466,12 @@ async function handleStudioFiles(fileList) {
       })
       added++
     } catch (err) {
-      if (statusEl) statusEl.textContent = err.message || 'Không thể đọc một số ảnh.'
+      if (statusEl) statusEl.textContent = err.message || 'Không thể tải ảnh lên Cloudflare R2.'
     }
   }
   studioState.status = added
-    ? `Đã khử EXIF/GPS và thêm ${added} ảnh sẵn sàng đăng.`
-    : 'Không có ảnh hợp lệ.'
+    ? `Đã khử EXIF/GPS và tải ${added} ảnh lên Cloudflare R2 sẵn sàng đăng.`
+    : 'Không tải lên được ảnh nào.'
   syncStudioUploadList()
   if (statusEl) statusEl.textContent = studioState.status
 }

@@ -102,7 +102,7 @@ export function init(context) {
       <blockquote data-enter>“Mỗi bức ảnh là một cách nói rằng khoảnh khắc này đã từng thật đẹp.”</blockquote>
       <div class="answers">
         <h3>Cuốn sổ này lưu ảnh như thế nào?</h3>
-        <p class="copy">Ảnh, video và nhạc nền được quản lý qua tầng lưu trữ chuẩn hóa — hỗ trợ lưu cục bộ, Cloudinary và nâng cấp mượt lên Cloudflare R2, kèm chế độ mã hóa AES-GCM riêng tư ngay trên trình duyệt.</p>
+        <p class="copy">Ảnh, video và nhạc nền được quản lý qua tầng lưu trữ chuẩn hóa — ưu tiên lưu trữ trên Cloudflare R2 (kèm chế độ cục bộ khi cần) và hỗ trợ mã hóa AES-GCM riêng tư ngay trên trình duyệt.</p>
       </div>
     </section>`
   }

@@ -1,15 +1,15 @@
-// Chuẩn hóa đối tượng mediaRecord gắn nhãn nguồn để đọc song song dữ liệu cũ (Cloudinary)
-// và dữ liệu mới (Cloudflare R2 / local) mà không lưu cứng URL dài trong database.
+// Chuẩn hóa đối tượng mediaRecord gắn nhãn nguồn lưu trữ (Cloudflare R2 / local).
 // Mặc định sinh path ngẫu nhiên mật mã để chống dò quét ID tuần tự.
 
 import { generateSecureFileName, generateSecureId } from '../core/crypto.js'
 
-export const MEDIA_PROVIDERS = Object.freeze(['local', 'cloudinary', 'r2'])
+export const MEDIA_PROVIDERS = Object.freeze(['local', 'r2'])
 
 /**
  * @param {{
- *   provider: 'local' | 'cloudinary' | 'r2',
+ *   provider: 'local' | 'r2',
  *   path?: string,
+ *   url?: string,
  *   isEncrypted?: boolean,
  *   iv?: string,
  *   mimeType?: string,
@@ -31,11 +31,14 @@ export function createMediaRecord(input) {
       : 'bin'
   const rawPath = String(input?.path || '').trim()
   const safePath = rawPath || generateSecureFileName(fallbackExt)
+  const rawUrl = String(input?.url || '').trim()
+  const safeUrl = provider === 'r2' && /^https?:\/\//i.test(rawUrl) ? rawUrl : ''
 
   return {
     id: generateSecureId('med', 24),
     provider,
     path: safePath,
+    url: safeUrl || undefined,
     isEncrypted,
     iv: isEncrypted ? String(input?.iv || '') : '',
     mimeType: String(input?.mimeType || 'application/octet-stream'),

@@ -2,22 +2,33 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createMediaRecord, isMediaRecord } from './mediaRecord.js'
 import { createStorageAdapter } from './storage.js'
-import { createCloudinaryProvider } from './providers/cloudinaryProvider.js'
 import { createR2Provider } from './providers/r2Provider.js'
 
-test('createMediaRecord tags provider and strips iv/keyId when public', () => {
+test('createMediaRecord tags r2/local provider, preserves url, and strips iv/keyId when public', () => {
   const rec = createMediaRecord({
-    provider: 'cloudinary',
-    path: 'so-ky-niem/photo_1',
+    provider: 'r2',
+    path: '2026/dalat.webp',
+    url: 'https://media.luukyniem.com/2026/dalat.webp',
     isEncrypted: false,
     iv: 'should-be-cleared',
-    mimeType: 'image/jpeg',
+    mimeType: 'image/webp',
   })
-  assert.equal(rec.provider, 'cloudinary')
-  assert.equal(rec.path, 'so-ky-niem/photo_1')
+  assert.equal(rec.provider, 'r2')
+  assert.equal(rec.path, '2026/dalat.webp')
+  assert.equal(rec.url, 'https://media.luukyniem.com/2026/dalat.webp')
   assert.equal(rec.isEncrypted, false)
   assert.equal(rec.iv, '')
   assert.equal(isMediaRecord(rec), true)
+})
+
+test('createMediaRecord rejects removed cloudinary provider', () => {
+  const rec = createMediaRecord({
+    provider: 'cloudinary',
+    path: 'old/photo.jpg',
+    url: 'https://res.cloudinary.com/demo/image/upload/old/photo.jpg',
+  })
+  assert.equal(rec.provider, 'local')
+  assert.equal(rec.url, undefined)
 })
 
 test('storage adapter encrypts and decrypts private media locally with AES-GCM', async () => {
@@ -41,33 +52,79 @@ test('storage adapter encrypts and decrypts private media locally with AES-GCM',
   assert.equal(fetched, 'Bí mật gia đình')
 })
 
-test('cloudinary and r2 records coexist cleanly via getMediaUrl', async () => {
-  const cloudinary = createCloudinaryProvider({
-    cloudName: 'demo-cloud',
-    uploadPreset: 'unsigned_preset',
-    folder: 'so-ky-niem',
-  })
-  const r2 = createR2Provider({
-    publicBaseUrl: 'https://media.example.com',
-    uploadEndpoint: 'https://upload.example.com',
-  })
-  const adapter = createStorageAdapter({ cloudinary, r2 })
+test('r2Provider uploads via POST FormData and deletes via DELETE JSON with Firebase Bearer token', async () => {
+  const calls = []
+  const origFetch = globalThis.fetch
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url, init })
+    if (init.method === 'POST') {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          url: 'https://media.luukyniem.com/uploads/abc123.webp',
+          key: 'uploads/abc123.webp',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (init.method === 'DELETE') {
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    return new Response('not found', { status: 404 })
+  }
 
-  const cldUrl = await adapter.getMediaUrl({
-    provider: 'cloudinary',
-    path: 'so-ky-niem/dalat',
-    isEncrypted: false,
-    resourceType: 'image',
-  })
-  const r2Url = await adapter.getMediaUrl({
-    provider: 'r2',
-    path: 'albums/2026/tet.jpg',
-    isEncrypted: false,
-    resourceType: 'image',
-  })
+  try {
+    const r2 = createR2Provider({
+      publicBaseUrl: 'https://media.luukyniem.com',
+      uploadEndpoint: 'https://luukyniem-r2.the-momento.workers.dev',
+      deleteEndpoint: 'https://luukyniem-r2.the-momento.workers.dev',
+    })
+    const adapter = createStorageAdapter({ r2 })
+    const fakeToken = 'firebase-id-token-xyz'
+    const blob = new Blob(['webp-bytes'], { type: 'image/webp' })
 
-  assert.equal(cldUrl, 'https://res.cloudinary.com/demo-cloud/image/upload/f_auto,q_auto/so-ky-niem/dalat')
-  assert.equal(r2Url, 'https://media.example.com/albums/2026/tet.jpg')
+    const rec = await adapter.uploadMedia(blob, {
+      provider: 'r2',
+      mimeType: 'image/webp',
+      skipSanitize: true,
+      skipQuotaCheck: true,
+      getIdToken: async () => fakeToken,
+    })
+
+    assert.equal(rec.provider, 'r2')
+    assert.equal(rec.url, 'https://media.luukyniem.com/uploads/abc123.webp')
+    assert.equal(rec.path, 'uploads/abc123.webp')
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, 'https://luukyniem-r2.the-momento.workers.dev')
+    assert.equal(calls[0].init.method, 'POST')
+    assert.equal(calls[0].init.headers.Authorization, `Bearer ${fakeToken}`)
+    assert.ok(calls[0].init.body instanceof FormData)
+    assert.ok(calls[0].init.body.get('file'))
+
+    const resolvedUrl = await adapter.getMediaUrl(rec)
+    assert.equal(resolvedUrl, 'https://media.luukyniem.com/uploads/abc123.webp')
+
+    const delRes = await adapter.deleteMedia(rec, {
+      getIdToken: async () => fakeToken,
+    })
+    assert.equal(delRes.ok, true)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1].init.method, 'DELETE')
+    assert.equal(calls[1].init.headers['Content-Type'], 'application/json')
+    assert.equal(calls[1].init.headers.Authorization, `Bearer ${fakeToken}`)
+    assert.deepEqual(JSON.parse(calls[1].init.body), {
+      url: 'https://media.luukyniem.com/uploads/abc123.webp',
+    })
+
+    await assert.rejects(() =>
+      r2.upload(blob, { mimeType: 'image/webp', getIdToken: async () => '' }),
+    )
+  } finally {
+    globalThis.fetch = origFetch
+  }
 })
 
 test('solo privacy and scoped link access rules hold true', async () => {

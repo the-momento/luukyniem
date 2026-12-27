@@ -64,6 +64,15 @@ export function createFirebaseProvider() {
       return auth.currentUser || null
     },
 
+    async getIdToken(forceRefresh = false) {
+      const { auth } = await getFirebaseClient()
+      const user = auth.currentUser
+      if (!user || typeof user.getIdToken !== 'function') {
+        throw new Error('Bạn cần đăng nhập bằng tài khoản Firebase để tải lên hoặc xóa tệp trên Cloudflare R2.')
+      }
+      return user.getIdToken(Boolean(forceRefresh))
+    },
+
     async signInWithGoogle() {
       const { auth, authMod, googleProvider } = await getFirebaseClient()
       const cred = await authMod.signInWithPopup(auth, googleProvider)
@@ -238,7 +247,7 @@ export function createFirebaseProvider() {
         const now = fsMod.serverTimestamp()
         await fsMod.setDoc(ref, {
           ownerId: uid,
-          provider: ['cloudinary', 'r2', 'local'].includes(provider) ? provider : 'local',
+          provider: ['r2', 'local'].includes(provider) ? provider : 'local',
           path: String(path || '').slice(0, 512),
           keyBase64: String(keyBase64 || '').slice(0, 128),
           iv: String(iv || '').slice(0, 64),

@@ -1,9 +1,10 @@
 // Cổng lưu trữ & bảo mật duy nhất của ứng dụng (Adapter Pattern).
-// Giao diện tuyệt đối không gọi trực tiếp API của Firebase, Cloudinary hay Cloudflare R2.
+// Giao diện tuyệt đối không gọi trực tiếp API của Firebase hay Cloudflare R2.
 //
-// API chuẩn hóa cho đa nền tảng (sẵn sàng chuyển sang Cloudflare R2):
-//   - uploadMedia(file, options) -> { provider, path, isEncrypted, iv, mimeType, keyId, resourceType }
-//   - getMediaUrl(mediaRecord)   -> string (URL trực tiếp hoặc Blob URL đã giải mã AES-GCM)
+// API chuẩn hóa cho kho lưu trữ Cloudflare R2 / cục bộ:
+//   - uploadMedia(file, options) -> { provider, path, url, isEncrypted, iv, mimeType, keyId, resourceType }
+//   - deleteMedia(mediaOrUrl)    -> xóa tệp khỏi Cloudflare R2 (xác thực Firebase ID Token) hoặc cục bộ
+//   - getMediaUrl(mediaRecord)   -> string (URL trực tiếp https://media.luukyniem.com/... hoặc Blob URL đã giải mã)
 //   - saveRecord(data)           -> lưu bản ghi dữ liệu
 //   - loadRecord(id)             -> đọc bản ghi dữ liệu
 
@@ -40,7 +41,6 @@ import {
   recordFailedAttempt,
 } from '../core/guard.js'
 import { createMediaRecord, isMediaRecord } from './mediaRecord.js'
-import { createCloudinaryProvider } from './providers/cloudinaryProvider.js'
 import { createFirebaseProvider } from './providers/firebaseProvider.js'
 import {
   getMeta,
@@ -57,7 +57,6 @@ const objectUrlCache = new Map()
 
 export function createStorageAdapter(deps = {}) {
   const local = deps.local ?? createLocalProvider()
-  const cloudinary = deps.cloudinary ?? createCloudinaryProvider(STORAGE_CONFIG.cloudinary)
   const r2 = deps.r2 ?? createR2Provider(STORAGE_CONFIG.r2)
   const firebase = deps.firebase ?? createFirebaseProvider()
   const config = deps.config ?? STORAGE_CONFIG
@@ -83,13 +82,12 @@ export function createStorageAdapter(deps = {}) {
   }
 
   function getProviderByName(name) {
-    if (name === 'cloudinary') return cloudinary
     if (name === 'r2') return r2
     return local
   }
 
   // ==========================================================
-  // 1. API CHUẨN HÓA ĐA NỀN TẢNG (Cloudinary <-> Cloudflare R2)
+  // 1. API CHUẨN HÓA CLOUDFLARE R2 (Xác thực Firebase ID Token)
   // ==========================================================
 
   async function uploadMedia(file, options = {}) {
@@ -151,11 +149,16 @@ export function createStorageAdapter(deps = {}) {
       keyId = generateSecureId('mk', 24)
     }
 
+    const getIdToken = options.getIdToken || (() => firebase.getIdToken())
+
     let uploaded
-    if (preferredProvider === 'cloudinary' && cloudinary.isReady()) {
-      uploaded = await cloudinary.upload(payloadToUpload, { isEncrypted, mimeType })
-    } else if (preferredProvider === 'r2' && r2.isReady()) {
-      uploaded = await r2.upload(payloadToUpload, { isEncrypted, mimeType })
+    if (preferredProvider === 'r2' && r2.isReady()) {
+      uploaded = await r2.upload(payloadToUpload, {
+        isEncrypted,
+        mimeType,
+        fileName: options.fileName || '',
+        getIdToken,
+      })
     } else {
       const ext = isEncrypted
         ? 'bin'
@@ -213,6 +216,7 @@ export function createStorageAdapter(deps = {}) {
     return createMediaRecord({
       provider: uploaded.provider,
       path: uploaded.path,
+      url: uploaded.url,
       isEncrypted,
       iv,
       keyId,
@@ -223,6 +227,33 @@ export function createStorageAdapter(deps = {}) {
       sizeBytes: fileSize,
       sanitized,
     })
+  }
+
+  async function deleteMedia(mediaOrUrl, options = {}) {
+    if (!mediaOrUrl) return { ok: false, skipped: true }
+    const getIdToken = options.getIdToken || (() => firebase.getIdToken())
+    const r2Base = String(config?.r2?.publicBaseUrl || '').replace(/\/+$/, '')
+
+    if (typeof mediaOrUrl === 'string') {
+      const rawUrl = mediaOrUrl.trim()
+      if (!rawUrl || (r2Base && !rawUrl.startsWith(`${r2Base}/`))) {
+        return { ok: false, skipped: true }
+      }
+      return r2.remove(rawUrl, { getIdToken })
+    }
+
+    if (mediaOrUrl.provider === 'r2') {
+      const targetUrl = r2.buildUrl(mediaOrUrl)
+      if (!targetUrl) return { ok: false, skipped: true }
+      return r2.remove(targetUrl, { getIdToken })
+    }
+
+    if (mediaOrUrl.provider === 'local' && mediaOrUrl.path) {
+      await idbDelete(STORES.media, mediaOrUrl.path)
+      return { ok: true, provider: 'local' }
+    }
+
+    return { ok: false, skipped: true }
   }
 
   async function getMediaUrl(mediaRecord) {
@@ -236,9 +267,6 @@ export function createStorageAdapter(deps = {}) {
 
     // Trường hợp tệp CÔNG KHAI (Public)
     if (!mediaRecord.isEncrypted) {
-      if (mediaRecord.provider === 'cloudinary') {
-        return cloudinary.buildUrl(mediaRecord)
-      }
       if (mediaRecord.provider === 'r2') {
         return r2.buildUrl(mediaRecord)
       }
@@ -310,6 +338,7 @@ export function createStorageAdapter(deps = {}) {
   const authApi = {
     onAuthChange: (cb) => firebase.onAuthChange(cb),
     getCurrentAuthUser: () => firebase.getCurrentAuthUser(),
+    getIdToken: (forceRefresh) => firebase.getIdToken(forceRefresh),
     signInWithGoogle: () => firebase.signInWithGoogle(),
     registerWithPassword: (args) => firebase.registerWithPassword(args),
     signInWithPassword: (args) => firebase.signInWithPassword(args),
@@ -1209,6 +1238,7 @@ export function createStorageAdapter(deps = {}) {
   }
 
   async function deleteAlbum(id) {
+    const existing = (await idbGetAll(STORES.albums)).find((a) => a.id === id) || null
     const isSeed = (seedData.albums || []).some((s) => s.id === id)
     await idbDelete(STORES.albums, id)
     if (isSeed) {
@@ -1216,6 +1246,24 @@ export function createStorageAdapter(deps = {}) {
       if (!deleted.includes(id)) {
         deleted.push(id)
         await setMeta('deletedSeeds', deleted)
+      }
+    }
+    if (existing) {
+      const targets = new Map()
+      const addTarget = (item) => {
+        if (!item) return
+        if (typeof item === 'string') targets.set(item, item)
+        else if (item.provider === 'r2') {
+          const u = r2.buildUrl(item)
+          if (u) targets.set(u, item)
+        }
+      }
+      addTarget(existing.coverMedia || existing.cover)
+      for (const ph of Array.isArray(existing.gallery) ? existing.gallery : []) {
+        addTarget(ph?.media || ph?.src)
+      }
+      for (const target of targets.values()) {
+        deleteMedia(target).catch(() => {})
       }
     }
     return true
@@ -1247,7 +1295,11 @@ export function createStorageAdapter(deps = {}) {
     const [removed] = gallery.splice(photoIndex, 1)
     let cover = target.cover
     if (removed && cover === removed.src) cover = gallery[0].src
-    return saveAlbum({ ...target, gallery, cover })
+    const saved = await saveAlbum({ ...target, gallery, cover })
+    if (removed?.media || removed?.src) {
+      deleteMedia(removed.media || removed.src).catch(() => {})
+    }
+    return saved
   }
 
   async function getGuestbook() {
@@ -1465,6 +1517,7 @@ export function createStorageAdapter(deps = {}) {
   return {
     // Multi-provider adapter API
     uploadMedia,
+    deleteMedia,
     getMediaUrl,
     saveRecord,
     loadRecord,
@@ -1521,4 +1574,4 @@ export function createStorageAdapter(deps = {}) {
 }
 
 export const defaultStorage = createStorageAdapter()
-export const { uploadMedia, getMediaUrl, saveRecord, loadRecord } = defaultStorage
+export const { uploadMedia, deleteMedia, getMediaUrl, saveRecord, loadRecord } = defaultStorage

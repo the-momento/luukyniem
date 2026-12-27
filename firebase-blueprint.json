@@ -35,7 +35,7 @@
     },
     "AlbumRecord": {
       "title": "AlbumRecord",
-      "description": "Album kỷ niệm với quyền sở hữu, quyền chia sẻ theo ngăn và metadata media đa nền tảng (Cloudinary/R2).",
+      "description": "Album kỷ niệm với quyền sở hữu, quyền chia sẻ theo ngăn và metadata media trên Cloudflare R2 / cục bộ.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -84,7 +84,7 @@
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "provider": { "type": "string", "enum": ["cloudinary", "r2", "local"] },
+        "provider": { "type": "string", "enum": ["r2", "local"] },
         "path": { "type": "string", "maxLength": 512 },
         "keyBase64": { "type": "string", "minLength": 16, "maxLength": 128 },
         "iv": { "type": "string", "minLength": 8, "maxLength": 64 },

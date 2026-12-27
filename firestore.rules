@@ -156,7 +156,7 @@ service cloud.firestore {
       return data.keys().hasAll(['ownerId', 'provider', 'path', 'keyBase64', 'iv', 'mimeType', 'allowedUids', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['ownerId', 'provider', 'path', 'keyBase64', 'iv', 'mimeType', 'allowedUids', 'createdAt', 'updatedAt'])
         && data.ownerId is string && isValidId(data.ownerId)
-        && data.provider in ['cloudinary', 'r2', 'local']
+        && data.provider in ['r2', 'local']
         && data.path is string && data.path.size() >= 1 && data.path.size() <= 512
         && data.keyBase64 is string && data.keyBase64.size() >= 16 && data.keyBase64.size() <= 128
         && data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 64
