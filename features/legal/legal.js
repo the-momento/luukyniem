@@ -1,7 +1,7 @@
 // Feature Legal, Cookie Banner, Share/QR Modal & Payment Guide Modal for LuuKyNiem.com
 // Tuân thủ Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân và CSP nghiêm ngặt (không dùng API ngoài).
 
-import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
+import { escapeHtml, renderBrandLogoSvg, sanitizeUrl } from '../../core/dom.js'
 import { downloadQrPng, drawQrToCanvas } from '../../core/qr.js'
 
 const COOKIE_CONSENT_KEY = 'skn_cookie_consent_v1'
@@ -626,7 +626,7 @@ export function init(context) {
     legalBarEl.innerHTML = `<div class="skn-footer-grid">
       <div class="skn-footer-col skn-footer-brand">
         <a href="#work" class="skn-footer-logo">
-          <img src="./mark.svg" alt="" width="28" height="28" />
+          ${renderBrandLogoSvg({ size: 28, color: '#fff2a9' })}
           <span>Sổ Kỷ Niệm</span>
         </a>
         <p class="skn-footer-tagline">Lưu giữ trọn vẹn từng khoảnh khắc đáng nhớ và chia sẻ trang kỷ niệm tinh tế qua đường dẫn &amp; mã QR.</p>

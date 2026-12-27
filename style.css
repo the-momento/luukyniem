@@ -43,10 +43,14 @@ html.is-maintenance-mode > body > header,
 html.is-maintenance-mode > body > main,
 html.is-maintenance-mode > body > .mobile-bottom-nav,
 html.is-maintenance-mode > body > #intro,
+html.is-maintenance-mode > body > #ambient-particles,
+html.is-maintenance-mode > body > #moon-glow-overlay,
 html.is-admin-workspace > body > header,
 html.is-admin-workspace > body > main,
 html.is-admin-workspace > body > .mobile-bottom-nav,
-html.is-admin-workspace > body > #intro {
+html.is-admin-workspace > body > #intro,
+html.is-admin-workspace > body > #ambient-particles,
+html.is-admin-workspace > body > #moon-glow-overlay {
   display: none !important;
 }
 img,
@@ -369,7 +373,12 @@ footer,
   margin: 3svh 0 1.7svh;
 }
 .index-top h1 {
-  font-size: inherit;
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  font-size: clamp(20px, 1.85vw, 28px);
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: -0.015em;
+  text-transform: none;
 }
 .row {
   display: grid !important;

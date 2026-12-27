@@ -2,7 +2,7 @@
 // & bắt buộc liên kết Gmail để bảo mật tài khoản và tìm/liên kết tài khoản khác theo Gmail/tên đăng nhập.
 
 import { generateSecureId, verifyPasswordPbkdf2 } from '../../core/crypto.js'
-import { escapeHtml } from '../../core/dom.js'
+import { escapeHtml, renderBrandLogoSvg } from '../../core/dom.js'
 import {
   clearFailedAttempts,
   enforceActionGuard,
@@ -195,7 +195,7 @@ function buildAuthMarkup({
     return `<div class="auth-modal-card">
       ${closeBtn}
       <div class="auth-modal-brand">
-        <img src="./mark.svg" alt="" width="38" height="38" />
+        ${renderBrandLogoSvg({ size: 38, color: '#fff2a9' })}
         <span>Sổ Kỷ Niệm</span>
       </div>
       <h2>Liên kết Gmail bảo mật</h2>
@@ -230,7 +230,7 @@ function buildAuthMarkup({
     return `<div class="auth-modal-card">
       ${closeBtn}
       <div class="auth-modal-brand">
-        <img src="./mark.svg" alt="" width="36" height="36" />
+        ${renderBrandLogoSvg({ size: 36, color: '#fff2a9' })}
         <span>Sổ Kỷ Niệm</span>
       </div>
       ${buildForgotPasswordMarkup({ ...(resetState || {}), status, isError })}
@@ -241,7 +241,7 @@ function buildAuthMarkup({
     return `<div class="auth-modal-card">
       ${closeBtn}
       <div class="auth-modal-brand">
-        <img src="./mark.svg" alt="" width="40" height="40" />
+        ${renderBrandLogoSvg({ size: 40, color: '#fff2a9' })}
         <span>Sổ Kỷ Niệm</span>
       </div>
       <h2>Đăng ký tài khoản Sổ Kỷ Niệm</h2>
@@ -320,7 +320,7 @@ function buildAuthMarkup({
   return `<div class="auth-modal-card">
     ${closeBtn}
     <div class="auth-modal-brand">
-      <img src="./mark.svg" alt="" width="40" height="40" />
+      ${renderBrandLogoSvg({ size: 40, color: '#fff2a9' })}
       <span>Sổ Kỷ Niệm</span>
     </div>
     <h2>Đăng nhập vào Sổ Kỷ Niệm</h2>
@@ -742,7 +742,7 @@ export function init(context) {
         hideGate()
         const portal = context?.getService?.('adminPortal')
         if (portal && typeof portal.open === 'function') {
-          await portal.open(user)
+          await portal.open(user, { preVerified: true })
           return
         }
       }
@@ -752,6 +752,7 @@ export function init(context) {
       })
       finishGate(session)
     } catch (err) {
+      document.documentElement.classList.remove('is-admin-workspace')
       renderGate({
         status:
           err?.code === 'auth/popup-closed-by-user'

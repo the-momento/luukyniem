@@ -634,20 +634,20 @@
   }
 }
 
-/* Account Settings & 30-day self-deletion modal */
+/* Account Settings & 30-day self-deletion modal (light surface) */
 .skn-account-modal {
-  width: min(560px, 100%);
+  width: min(580px, 100%);
 }
 
 .acc-avatar-row {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 12px;
+  padding: 14px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #1b1b1f;
-  margin-bottom: 14px;
+  border: 1px solid #e5e7eb;
+  background: #f8fafc;
+  margin-bottom: 16px;
 }
 
 .acc-avatar-preview {
@@ -658,10 +658,10 @@
   display: grid;
   place-items: center;
   background: #ff5b36;
-  color: #14110f;
+  color: #ffffff;
   font: 700 24px / 1 'Be Vietnam Pro', sans-serif;
   overflow: hidden;
-  border: 2px solid rgba(255, 255, 255, 0.24);
+  border: 2px solid #e5e7eb;
 }
 
 .acc-avatar-preview img {
@@ -676,9 +676,9 @@
 }
 
 .acc-avatar-meta small {
-  font-size: 0.76rem;
-  color: rgba(246, 243, 235, 0.65);
-  line-height: 1.45;
+  font-size: 13.5px;
+  color: #4b5563;
+  line-height: 1.5;
 }
 
 .acc-avatar-actions {
@@ -690,8 +690,8 @@
 .acc-section {
   display: grid;
   gap: 10px;
-  padding: 14px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 16px 0;
+  border-top: 1px solid #e5e7eb;
 }
 
 .acc-section:first-of-type {
@@ -701,10 +701,9 @@
 
 .acc-section h3 {
   margin: 0;
-  font-size: 0.86rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #ffda36;
+  font-size: 15px;
+  font-weight: 700;
+  color: #111827;
 }
 
 .acc-field {
@@ -713,9 +712,9 @@
 }
 
 .acc-field span {
-  font-size: 0.8rem;
+  font-size: 14px;
   font-weight: 600;
-  color: rgba(246, 243, 235, 0.86);
+  color: #1f2937;
 }
 
 .acc-field input,
@@ -723,17 +722,18 @@
   width: 100%;
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: #0d0d0f;
-  color: #fffdf4;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111827;
   font: inherit;
-  font-size: 0.88rem;
+  font-size: 15px;
 }
 
 .acc-field input:focus,
 .acc-field select:focus {
   outline: none;
-  border-color: #ffda36;
+  border-color: #111827;
+  box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.1);
 }
 
 .acc-info-row {
@@ -742,40 +742,43 @@
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-radius: 10px;
-  background: #1b1b1f;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 0.84rem;
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+  color: #111827;
+  font-size: 14.5px;
 }
 
 .acc-danger-box {
-  padding: 14px;
+  padding: 16px;
   border-radius: 12px;
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid #fca5a5;
+  background: #fef2f2;
   display: grid;
   gap: 10px;
 }
 
 .acc-danger-box h3 {
-  color: #fca5a5;
+  color: #991b1b;
 }
 
 .acc-danger-box p {
   margin: 0;
-  font-size: 0.82rem;
-  line-height: 1.5;
-  color: rgba(254, 226, 226, 0.88);
+  font-size: 14px;
+  line-height: 1.58;
+  color: #7f1d1d;
 }
 
 .acc-danger-btn {
-  border: 1px solid rgba(239, 68, 68, 0.65);
-  background: rgba(239, 68, 68, 0.18);
-  color: #fecaca;
+  border: 1px solid #dc2626;
+  background: #dc2626;
+  color: #ffffff;
 }
 
 .acc-danger-btn:hover {
-  background: rgba(239, 68, 68, 0.34);
+  background: #b91c1c;
+  border-color: #b91c1c;
 }
+
 

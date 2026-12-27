@@ -9,6 +9,7 @@ import { ENABLED_FEATURES, FEATURE_MANIFEST } from '../config/features.js'
 import { SECURITY_CONFIG } from '../config/security.js'
 import { STORAGE_CONFIG } from '../config/storage.js'
 import { createAppContext } from './context.js'
+import { renderBrandLogoSvg } from './dom.js'
 import { loadFeatures } from './featureLoader.js'
 import { defaultStorage } from '../storage/storage.js'
 
@@ -52,17 +53,58 @@ function withTimeout(promise, ms, fallback = null) {
   })
 }
 
-function injectStylesheet(href) {
-  if (typeof document === 'undefined') return
-  if (document.querySelector(`link[data-dynamic-css="${href}"]`)) return
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = href
-  link.dataset.dynamicCss = href
-  document.head.appendChild(link)
+function injectStylesheet(href, timeoutMs = 2500) {
+  if (typeof document === 'undefined') return Promise.resolve()
+  const existing = document.querySelector(`link[data-dynamic-css="${href}"]`)
+  if (existing) return Promise.resolve()
+  return new Promise((resolve) => {
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(finish, timeoutMs)
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = href
+    link.dataset.dynamicCss = href
+    link.addEventListener('load', finish, { once: true })
+    link.addEventListener('error', finish, { once: true })
+    document.head.appendChild(link)
+  })
 }
 
-async function mountAdminWorkspace(context, user = null) {
+function renderAdminShellState(root, { heading, message, showRetry = false }) {
+  root.innerHTML = `<div style="min-height:100vh;display:grid;place-items:center;padding:24px;background:#0c0c0e;color:#f6f0e2;font-family:'Be Vietnam Pro',system-ui,sans-serif;text-transform:none;letter-spacing:0">
+    <div style="width:min(460px,100%);padding:32px 28px;border-radius:20px;background:#151519;border:1px solid rgba(246,240,226,0.16);display:grid;gap:14px;justify-items:center;text-align:center">
+      ${renderBrandLogoSvg({ size: 42, color: '#fff2a9', title: 'Sổ Kỷ Niệm' })}
+      <h1 style="margin:0;font-size:1.25rem;line-height:1.35;font-weight:700;color:#fffdf4">${heading}</h1>
+      <p style="margin:0;font-size:0.92rem;line-height:1.58;color:#b8b2a6">${message}</p>
+      ${
+        showRetry
+          ? `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:6px">
+               <button type="button" data-admin-shell-retry style="min-height:40px;padding:0 18px;border-radius:10px;border:0;background:#ff5b36;color:#140905;font:600 14px/1 'Be Vietnam Pro',sans-serif;text-transform:none;cursor:pointer">Tải lại</button>
+               <button type="button" data-admin-shell-home style="min-height:40px;padding:0 18px;border-radius:10px;border:1px solid rgba(246,240,226,0.28);background:#1c1c22;color:#f6f0e2;font:600 14px/1 'Be Vietnam Pro',sans-serif;text-transform:none;cursor:pointer">Về trang chủ</button>
+             </div>`
+          : ''
+      }
+    </div>
+  </div>`
+  if (showRetry) {
+    root.querySelector('[data-admin-shell-retry]')?.addEventListener('click', () => {
+      globalThis.location?.reload()
+    })
+    root.querySelector('[data-admin-shell-home]')?.addEventListener('click', () => {
+      document.documentElement.classList.remove('is-admin-workspace')
+      root.remove()
+      globalThis.location?.assign?.('./')
+    })
+  }
+}
+
+async function mountAdminWorkspace(context, user = null, { preVerified = false } = {}) {
   document.documentElement.classList.remove('has-auth-gate', 'is-guest-trial', 'is-maintenance-mode')
   document.documentElement.classList.add('is-admin-workspace')
   const maint = document.getElementById('maintenance-gate')
@@ -74,12 +116,22 @@ async function mountAdminWorkspace(context, user = null) {
     root.className = 'admin-root'
     document.body.appendChild(root)
   }
-  injectStylesheet('./features/admin/admin.css')
-  const adminMod = await import('../features/admin/admin.js')
-  if (typeof adminMod.mountAdminDashboard === 'function') {
+  renderAdminShellState(root, {
+    heading: 'Đang mở bảng Quản trị…',
+    message: 'Đang xác thực quyền Quản trị viên và tải dữ liệu vận hành từ máy chủ.',
+  })
+  try {
+    const [, adminMod] = await Promise.all([
+      injectStylesheet('./features/admin/admin.css'),
+      import('../features/admin/admin.js'),
+    ])
+    if (typeof adminMod?.mountAdminDashboard !== 'function') {
+      throw new Error('Không tìm thấy hàm khởi chạy bảng Quản trị.')
+    }
     await adminMod.mountAdminDashboard({
       root,
       user,
+      preVerified,
       storage: context.storage,
       onSignOut: async () => {
         try {
@@ -88,8 +140,17 @@ async function mountAdminWorkspace(context, user = null) {
           // ignore
         }
         context.storage.setCloudSession?.({ enabled: false, uid: null })
+        document.documentElement.classList.remove('is-admin-workspace')
+        root.remove()
         globalThis.location?.reload()
       },
+    })
+  } catch (err) {
+    console.error('Lỗi mở trang Quản trị:', err)
+    renderAdminShellState(root, {
+      heading: 'Không thể tải bảng Quản trị',
+      message: 'Đã xảy ra sự cố kết nối hoặc tải giao diện quản trị. Vui lòng thử tải lại trang hoặc quay về trang chủ.',
+      showRetry: true,
     })
   }
 }
@@ -108,7 +169,7 @@ function renderMaintenanceGate(message, onAdminSignIn) {
   }
   const safeMsg = String(message || '').trim() || 'Hệ thống đang được nâng cấp & hoàn thiện, vui lòng quay lại sau.'
   el.innerHTML = `<div class="maint-card">
-    <img src="./mark.svg" alt="Sổ Kỷ Niệm" width="48" height="48" />
+    ${renderBrandLogoSvg({ size: 48, color: '#fff2a9', title: 'Sổ Kỷ Niệm' })}
     <p class="maint-eyebrow">Sổ Kỷ Niệm · LuuKyNiem.com</p>
     <h1>Đang bảo trì &amp; nâng cấp</h1>
     <p class="maint-msg" data-maint-msg></p>
@@ -151,13 +212,13 @@ async function startApp() {
 
   // Đăng ký trình kích hoạt trang Quản trị khi auth xác thực thành công quyền server-side Admin
   context.registerService('adminPortal', {
-    open: (user) => mountAdminWorkspace(context, user),
+    open: (user, opts) => mountAdminWorkspace(context, user, opts),
   })
 
   // Đọc cấu hình công khai (bao gồm khóa bảo trì siteLocked & chế độ thu phí billingEnabled)
   let siteCfg = null
   if (defaultStorage.siteConfig?.getPublicConfig) {
-    siteCfg = await withTimeout(defaultStorage.siteConfig.getPublicConfig(), 2500, null)
+    siteCfg = await withTimeout(defaultStorage.siteConfig.getPublicConfig(), 3500, null)
   }
 
   // Nếu trình duyệt đã đăng nhập Google Admin hợp lệ -> mở thẳng bảng Quản trị kể cả khi đang bảo trì
@@ -184,14 +245,14 @@ async function startApp() {
             }
           })
       }),
-      2000,
+      6000,
       null,
     )
     if (firebaseUser) {
-      const isServerAdmin = await withTimeout(defaultStorage.admin.checkIsServerAdmin(), 2500, false)
+      const isServerAdmin = await withTimeout(defaultStorage.admin.checkIsServerAdmin(), 4500, false)
       if (isServerAdmin) {
         defaultStorage.setCloudSession?.({ enabled: true, uid: firebaseUser.uid })
-        await mountAdminWorkspace(context, firebaseUser)
+        await mountAdminWorkspace(context, firebaseUser, { preVerified: true })
         return
       }
     }
@@ -205,7 +266,7 @@ async function startApp() {
         const isServerAdmin = await defaultStorage.admin.checkIsServerAdmin()
         if (isServerAdmin) {
           defaultStorage.setCloudSession?.({ enabled: true, uid: user.uid })
-          await mountAdminWorkspace(context, user)
+          await mountAdminWorkspace(context, user, { preVerified: true })
           return
         }
         await defaultStorage.auth.signOut().catch(() => {})

@@ -5,7 +5,7 @@
 // - Quản lý vòng đời Active -> Suspended -> Trash (đếm ngược 30 ngày), khóa bảo trì toàn trang & biểu tượng Bộ Công Thương.
 
 import { isCleanupWorkerConfigured, SECURITY_CONFIG } from '../../config/security.js'
-import { escapeHtml } from '../../core/dom.js'
+import { escapeHtml, renderBrandLogoSvg } from '../../core/dom.js'
 import { formatBytes } from '../../core/guard.js'
 import { defaultStorage } from '../../storage/storage.js'
 import { buildPublicAlbumUrl, DEFAULT_SITE_CONFIG, formatVnd, normalizePlans } from '../legal/legal.js'
@@ -66,6 +66,7 @@ function statusBadgeHtml(status) {
 export async function mountAdminDashboard({
   root: providedRoot = null,
   user = null,
+  preVerified = false,
   storage = defaultStorage,
   onSignOut = null,
 } = {}) {
@@ -92,6 +93,21 @@ export async function mountAdminDashboard({
   let lastActivityAt = Date.now()
   let idleIntervalId = null
   let eventsBound = false
+
+  function withTimeout(promise, ms, label = 'Hết thời gian chờ kết nối máy chủ.') {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(label)), ms)
+      Promise.resolve(promise)
+        .then((val) => {
+          clearTimeout(timer)
+          resolve(val)
+        })
+        .catch((err) => {
+          clearTimeout(timer)
+          reject(err)
+        })
+    })
+  }
 
   function resetIdleTimer() {
     lastActivityAt = Date.now()
@@ -139,35 +155,38 @@ export async function mountAdminDashboard({
   }
 
   async function loadQuotas() {
-    try {
-      quotas = await store.admin.listQuotas()
-    } catch (err) {
+    const errors = []
+    const [qRes, cfgRes, pRes] = await Promise.allSettled([
+      withTimeout(store.admin.listQuotas(), 8000, 'Tải danh sách tài khoản quá thời gian chờ.'),
+      withTimeout(store.siteConfig.getPublicConfig(), 6000, 'Tải cấu hình quá thời gian chờ.'),
+      withTimeout(store.publicPages.listAllPages(), 8000, 'Tải danh sách trang quá thời gian chờ.'),
+    ])
+
+    if (qRes.status === 'fulfilled' && Array.isArray(qRes.value)) {
+      quotas = qRes.value
+    } else {
       quotas = []
-      notice = {
-        text: err?.message || 'Không thể tải danh sách tài khoản từ Cloud Firestore. Kiểm tra quyền Admin.',
-        kind: 'error',
+      if (qRes.status === 'rejected') {
+        errors.push(qRes.reason?.message || 'Không thể tải danh sách tài khoản từ Cloud Firestore.')
       }
     }
-
     quotas.sort((a, b) => toMillis(b.lastActiveAt || b.updatedAt) - toMillis(a.lastActiveAt || a.updatedAt))
 
-    try {
-      const loadedCfg = await store.siteConfig.getPublicConfig()
-      if (loadedCfg && typeof loadedCfg === 'object') {
-        siteConfig = { ...DEFAULT_SITE_CONFIG, ...loadedCfg }
-      }
-    } catch {
-      // Giữ cấu hình mặc định
+    if (cfgRes.status === 'fulfilled' && cfgRes.value && typeof cfgRes.value === 'object') {
+      siteConfig = { ...DEFAULT_SITE_CONFIG, ...cfgRes.value }
     }
 
-    try {
-      pages = await store.publicPages.listAllPages()
-    } catch (err) {
+    if (pRes.status === 'fulfilled' && Array.isArray(pRes.value)) {
+      pages = pRes.value
+    } else {
       pages = []
-      notice = {
-        text: err?.message || 'Không thể tải danh sách trang từ Cloud Firestore. Kiểm tra quyền Admin.',
-        kind: 'error',
+      if (pRes.status === 'rejected') {
+        errors.push(pRes.reason?.message || 'Không thể tải danh sách trang từ Cloud Firestore.')
       }
+    }
+
+    if (errors.length) {
+      notice = { text: errors.join(' · '), kind: 'error' }
     }
   }
 
@@ -190,7 +209,7 @@ export async function mountAdminDashboard({
   function renderAccessDenied(message = '') {
     root.innerHTML = `<div class="ad-gate">
       <div class="ad-gate-card">
-        <img src="./mark.svg" alt="Sổ Kỷ Niệm" />
+        ${renderBrandLogoSvg({ size: 44, color: '#fff2a9', title: 'Sổ Kỷ Niệm' })}
         <h1>Không có quyền truy cập</h1>
         <p>${escapeHtml(
           message ||
@@ -631,7 +650,7 @@ export async function mountAdminDashboard({
 
     root.innerHTML = `<header class="ad-header">
         <div class="ad-brand">
-          <img src="./mark.svg" alt="" />
+          ${renderBrandLogoSvg({ size: 30, color: '#fff2a9' })}
           <div class="ad-brand-text">
             <h1>Sổ Kỷ Niệm · Admin</h1>
             <p>Zero-Knowledge · ${escapeHtml(activeEmail)}</p>
@@ -756,9 +775,14 @@ export async function mountAdminDashboard({
 
   async function enterDashboard() {
     resetIdleTimer()
-    await loadQuotas()
+    notice = { text: 'Đã xác thực quyền Quản trị viên. Đang tải dữ liệu từ máy chủ…', kind: 'info' }
     renderDashboard()
     startIdleWatcher()
+    await loadQuotas()
+    if (notice.kind === 'info') {
+      notice = { text: 'Đã xác thực quyền Quản trị viên từ máy chủ Firestore.', kind: 'success' }
+    }
+    renderDashboard()
   }
 
   function bindEvents() {
@@ -1003,11 +1027,12 @@ export async function mountAdminDashboard({
   }
 
   bindEvents()
-  const verified = await store.admin.checkIsServerAdmin().catch(() => false)
+  const verified = preVerified
+    ? true
+    : await withTimeout(store.admin.checkIsServerAdmin(), 6000, 'Quá thời gian xác thực quyền Admin.').catch(() => false)
   if (!verified) {
     renderAccessDenied()
     return
   }
-  notice = { text: 'Đã xác thực quyền Quản trị viên từ máy chủ Firestore.', kind: 'success' }
   await enterDashboard()
 }

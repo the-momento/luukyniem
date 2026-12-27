@@ -27,3 +27,19 @@ export function toRelativeAssetPath(rawPath) {
   if (value.startsWith('/mark.svg')) return `.${value}`
   return value
 }
+
+export function renderBrandLogoSvg({
+  size = 36,
+  className = 'brand-logo-svg',
+  color = '#fff2a9',
+  strokeWidth = 5,
+  title = '',
+} = {}) {
+  const px = Math.max(12, Math.round(Number(size) || 36))
+  const safeClass = className ? ` class="${escapeHtml(className)}"` : ''
+  const a11y = title
+    ? ` role="img" aria-label="${escapeHtml(title)}"`
+    : ' aria-hidden="true"'
+  return `<svg${safeClass} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="${px}" height="${px}" focusable="false"${a11y}><g transform="rotate(-38 50 50) translate(11 0)"><path d="M 62 15.4 A 36 36 0 1 0 62 84.6 A 36 36 0 0 1 62 15.4 Z" fill="${escapeHtml(color)}" stroke="${escapeHtml(color)}" stroke-width="${Number(strokeWidth) || 5}" stroke-linejoin="round" stroke-linecap="round"/></g></svg>`
+}
+

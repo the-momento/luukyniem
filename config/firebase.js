@@ -69,14 +69,12 @@ export async function getFirebaseClient() {
       const googleProvider = new authMod.GoogleAuthProvider()
       googleProvider.setCustomParameters({ prompt: 'select_account' })
 
-      // Startup connection validation
-      try {
-        await fsMod.getDocFromServer(fsMod.doc(db, 'test', 'connection'))
-      } catch (err) {
+      // Startup connection validation (non-blocking so slow checks never stall F5/Admin boot)
+      fsMod.getDocFromServer(fsMod.doc(db, 'test', 'connection')).catch((err) => {
         if (err instanceof Error && err.message.includes('the client is offline')) {
           console.error('Vui lòng kiểm tra kết nối mạng hoặc cấu hình Firebase.')
         }
-      }
+      })
 
       cachedInstance = {
         cfg,

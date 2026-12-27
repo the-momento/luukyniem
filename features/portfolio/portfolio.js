@@ -409,48 +409,21 @@ function work() {
     if (allAlbums.length === 0) {
       const isGuestTrial = !context.state?.currentUser
       if (isGuestTrial) {
-        return `<section class="guest-trial-hero" aria-label="Giới thiệu & Dùng thử Sổ Kỷ Niệm">
-          <div class="guest-trial-inner">
-            <div class="guest-trial-copy">
-              <span class="guest-trial-eyebrow">Sổ Kỷ Niệm · LuuKyNiem.com</span>
-              <h1>Giữ trọn từng khoảnh khắc đáng nhớ</h1>
-              <p class="copy">Dùng thử ngay không cần đăng ký: tự thêm ảnh mẫu, chọn nhạc nền, đổi màu giao diện và hiệu ứng hạt bay trực tiếp trên trình duyệt. Khi ưng ý, đăng ký miễn phí để lưu giữ vĩnh viễn và tạo mã QR chia sẻ.</p>
-              <div class="guest-trial-ctas">
-                <a href="#post" class="empty-book-cta">+ Thử tạo trang kỷ niệm</a>
-                <button type="button" class="guest-trial-sec-btn" data-open-menu-trial>Thử đổi màu &amp; nhạc nền</button>
-                <button type="button" class="guest-trial-save-btn" data-open-auth="register">Đăng ký lưu vĩnh viễn →</button>
-              </div>
-              <div class="guest-trial-features">
-                <article class="gtf-card">
-                  <strong>Ảnh sắc nét &amp; Bảo mật</strong>
-                  <span>Tự nén &amp; xóa vị trí EXIF/GPS ngay trên máy trước khi lưu.</span>
-                </article>
-                <article class="gtf-card">
-                  <strong>Nhạc nền &amp; Hiệu ứng</strong>
-                  <span>Chọn bản nhạc yêu thích, hạt bay, màu sắc &amp; phông chữ riêng.</span>
-                </article>
-                <article class="gtf-card">
-                  <strong>Chia sẻ Link &amp; Mã QR</strong>
-                  <span>Gửi người thương, gia đình hoặc in mã QR lên thiệp kỷ niệm.</span>
-                </article>
-                <article class="gtf-card">
-                  <strong>Riêng tư tuyệt đối</strong>
-                  <span>Ngăn Bản thân luôn giữ kín, phân quyền rõ ràng từng ngăn.</span>
-                </article>
-              </div>
-            </div>
-            <div class="guest-trial-visual">
-              <img src="./src/assets/images/mem_couple_dalat_1798262047897.jpg" alt="Xem trước trang Sổ Kỷ Niệm phong cách tạp chí" />
-              <div class="guest-trial-badge">Bản xem trước · Dùng thử miễn phí</div>
-            </div>
+        return `<section class="empty-book-welcome guest-welcome-screen" aria-label="Chào mừng đến với Sổ Kỷ Niệm">
+          <div class="welcome-inner">
+            <h1>LƯU GIỮ TRỌN VẸN TỪNG KHOẢNH KHẮC</h1>
+            <p class="copy">Không gian lưu giữ ảnh kỷ niệm riêng tư và chia sẻ qua đường dẫn, mã QR tinh tế.<br/>Dùng thử trực tiếp ngay trên trình duyệt trước khi đăng ký lưu vĩnh viễn.</p>
+            <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
           </div>
         </section>`
       }
       const ownerName = getMemberById(activeMemberId)?.name || 'bạn'
       return `<section class="empty-book-welcome" aria-label="Bắt đầu Sổ Kỷ Niệm">
-        <h1>Chào mừng ${escapeHtml(ownerName)} đến với Sổ Kỷ Niệm</h1>
-        <p class="copy">Sổ của bạn hiện đang hoàn toàn riêng tư và chưa có trang kỷ niệm nào. Hãy tải những bức ảnh đầu tiên lên để lưu giữ hoặc tạo đường dẫn chia sẻ.</p>
-        <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+        <div class="welcome-inner">
+          <h1>Chào mừng ${escapeHtml(ownerName)} đến với Sổ Kỷ Niệm</h1>
+          <p class="copy">Sổ của bạn hiện đang hoàn toàn riêng tư và chưa có trang kỷ niệm nào. Hãy tải những bức ảnh đầu tiên lên để lưu giữ hoặc tạo đường dẫn chia sẻ.</p>
+          <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+        </div>
       </section>`
     }
     return `${renderHiddenDrawer()}<section class="lost">
@@ -571,7 +544,7 @@ function indexPage() {
   const active = getMemberById(activeMemberId)
   return `<section class="archive">
     <div class="index-top">
-      <h1>Kỷ niệm trên trang ${escapeHtml(active.name)} (${num(projects.length)})</h1>
+      <h1>Kỷ niệm trên trang ${escapeHtml(active.name)}</h1>
       <a href="#work">Trang chủ ${arr}</a>
     </div>
     ${renderHiddenDrawer()}
