@@ -559,3 +559,297 @@ html.has-skn-modal {
     justify-content: flex-end;
   }
 }
+
+/* Menu drawer legal links */
+.menu-section-legal {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.16);
+}
+
+.menu-legal-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.menu-legal-links button {
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-legal-links button:hover {
+  border-color: #ffda36;
+  color: #ffda36;
+}
+
+/* Circle plan badge & quick share button */
+.circle-plan-tag {
+  font-style: normal;
+  font-weight: 600;
+  color: #f59e0b;
+}
+
+.circle-plan-tag.is-paid {
+  color: #22c55e;
+}
+
+.circle-share-mini {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+/* Bottom owner actions row (Share & QR next to Delete Album) */
+.case-owner-bottom-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.case-share-bottom-btn {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font: 600 11.5px / 1 'Be Vietnam Pro', sans-serif;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: opacity 0.2s ease, transform 0.16s ease, background 0.2s ease;
+}
+
+.case-share-bottom-btn:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.case-share-bottom-btn:active {
+  transform: scale(0.95);
+}
+
+/* Share warnings & Payment QR fallback */
+.skn-share-warn {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.12);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: #fde68a;
+}
+
+.skn-share-warn p {
+  margin: 0;
+}
+
+.skn-share-warn.is-subtle {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(246, 243, 235, 0.84);
+}
+
+.skn-pay-noqr {
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(246, 243, 235, 0.72);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* Concise share status badge next to Share & QR buttons */
+.case-share-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font: 600 11px / 1 'Be Vietnam Pro', sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  border: 1px solid currentColor;
+}
+
+.case-share-badge.is-public {
+  color: #16a34a;
+  background: rgba(22, 163, 74, 0.12);
+  border-color: rgba(22, 163, 74, 0.45);
+}
+
+.case-share-badge.is-trial {
+  color: #d97706;
+  background: rgba(217, 119, 6, 0.12);
+  border-color: rgba(217, 119, 6, 0.45);
+}
+
+.case-share-badge.is-private {
+  color: #ea580c;
+  background: rgba(234, 88, 12, 0.12);
+  border-color: rgba(234, 88, 12, 0.45);
+}
+
+.case-share-badge.is-solo {
+  color: inherit;
+  opacity: 0.75;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-color: color-mix(in srgb, currentColor 32%, transparent);
+}
+
+/* Ghost action button & exit guest preview button */
+.skn-btn-ghost {
+  background: transparent;
+  border-color: rgba(246, 243, 235, 0.28);
+  color: #f6f3eb;
+}
+
+.skn-btn-ghost:hover {
+  border-color: #ffda36;
+  color: #ffda36;
+}
+
+.skn-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.guest-exit-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font: 600 12px / 1 'Be Vietnam Pro', sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.guest-exit-preview-btn:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* Collapsible Advanced Options in #post / #edit studio */
+.studio-advanced {
+  border: 1.5px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+  overflow: hidden;
+}
+
+.studio-advanced > summary {
+  padding: 0.85em 1.05em;
+  font: 600 14px / 1.3 'Be Vietnam Pro', sans-serif;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.studio-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-advanced > summary::after {
+  content: '+';
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+.studio-advanced[open] > summary::after {
+  content: '−';
+}
+
+.studio-advanced[open] > summary {
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.studio-advanced-body {
+  display: grid;
+  gap: 1.15em;
+  padding: 1.05em;
+}
+
+/* 3-tab layout & collapsible local members in #circle */
+.circle-main-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 1.4rem;
+  border-bottom: 1.5px solid rgba(20, 18, 16, 0.16);
+  padding-bottom: 0.75rem;
+}
+
+.circle-main-tab {
+  min-height: 40px;
+  padding: 0 1rem;
+  border-radius: 999px;
+  border: 1.5px solid rgba(20, 18, 16, 0.25);
+  background: transparent;
+  color: inherit;
+  font: 600 13.5px / 1 'Be Vietnam Pro', sans-serif;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.circle-main-tab[aria-selected='true'] {
+  background: #141210;
+  color: #fff2a9;
+  border-color: #141210;
+}
+
+.circle-local-collapse {
+  margin-top: 1.5rem;
+  border: 1.5px solid rgba(20, 18, 16, 0.18);
+  border-radius: 10px;
+  padding: 0.2rem 1rem;
+}
+
+.circle-local-collapse > summary {
+  padding: 0.85rem 0;
+  font: 600 13.5px / 1.35 'Be Vietnam Pro', sans-serif;
+  cursor: pointer;
+}
+
+.circle-local-inner {
+  margin-top: 0.6rem !important;
+  padding-top: 0.8rem;
+  border-top: 1px solid rgba(20, 18, 16, 0.12);
+}
+
+@media (max-width: 700px) {
+  .circle-main-tabs {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .circle-main-tab {
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+

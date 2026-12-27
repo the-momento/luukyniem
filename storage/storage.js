@@ -1559,34 +1559,54 @@ export function createStorageAdapter(deps = {}) {
     savePublicConfig: savePublicSiteConfig,
   }
 
+  function normalizePublicAlbumMedia(album) {
+    if (!album || typeof album !== 'object') return null
+    const rawGallery = Array.isArray(album.gallery) ? album.gallery : []
+    const gallery = rawGallery.map((ph) => {
+      if (!ph || typeof ph !== 'object') return ph
+      const mediaUrl = typeof ph.media?.url === 'string' ? ph.media.url.trim() : ''
+      const rawSrc = typeof ph.src === 'string' ? ph.src.trim() : ''
+      const resolvedSrc = rawSrc || mediaUrl
+      return {
+        ...ph,
+        src: resolvedSrc,
+      }
+    })
+    const coverMediaUrl =
+      typeof album.coverMedia?.url === 'string' ? album.coverMedia.url.trim() : ''
+    const firstGallerySrc = gallery.find((ph) => ph && ph.src)?.src || ''
+    const cover =
+      (typeof album.cover === 'string' && album.cover.trim()) ||
+      coverMediaUrl ||
+      firstGallerySrc ||
+      ''
+    const hasEncryptedMedia = Boolean(
+      album.coverMedia?.isEncrypted === true ||
+        gallery.some((ph) => ph?.media?.isEncrypted === true),
+    )
+    return { ...album, cover, gallery, hasEncryptedMedia }
+  }
+
   async function getPublicAlbum(albumId) {
     const id = String(albumId || '').trim()
     if (!id) return null
     try {
       const remote = await firebase.getPublicAlbumById(id)
       if (remote) {
-        const cover =
-          remote.cover ||
-          remote.coverMedia?.url ||
-          (Array.isArray(remote.gallery) && remote.gallery[0]?.src) ||
-          ''
-        return { ...remote, cover }
+        return normalizePublicAlbumMedia(remote)
       }
     } catch {
       // Fallback local khi kiểm thử ngoại tuyến
     }
     const localAlbums = await getAllAlbums()
-    return localAlbums.find((a) => a.id === id) || null
+    const found = localAlbums.find((a) => a.id === id) || null
+    return found ? normalizePublicAlbumMedia(found) : null
   }
 
   async function listAllPages() {
     if (useCloudAuth && activeUid) {
-      try {
-        const cloudList = await firebase.listAlbumsForAdmin()
-        if (Array.isArray(cloudList)) return cloudList
-      } catch {
-        // Fallback local
-      }
+      const cloudList = await firebase.listAlbumsForAdmin()
+      return Array.isArray(cloudList) ? cloudList : []
     }
     const all = await getAllAlbums()
     return all.filter((a) => a.category !== 'solo')
@@ -1596,12 +1616,11 @@ export function createStorageAdapter(deps = {}) {
     const id = String(albumId || '').trim()
     if (!id) throw new Error('Thiếu mã trang kỷ niệm.')
     const paid = Boolean(isPaid)
+    const patch = { isPaid: paid }
+    if (planName !== undefined) patch.planName = String(planName || '')
+    if (priceVnd !== undefined) patch.priceVnd = Math.max(0, Number(priceVnd || 0))
     if (useCloudAuth && activeUid) {
-      try {
-        await firebase.setAlbumPaidStatus(id, { isPaid: paid, planName, priceVnd })
-      } catch {
-        // Fallback cập nhật cục bộ để kiểm thử trong localProvider
-      }
+      await firebase.setAlbumPaidStatus(id, patch)
     }
     const all = await getAllAlbums()
     const target = all.find((a) => a.id === id)
@@ -1617,7 +1636,7 @@ export function createStorageAdapter(deps = {}) {
       await idbPut(STORES.albums, updated)
       return updated
     }
-    return { id, isPaid: paid, planName, priceVnd }
+    return { id, isPaid: paid, planName, priceVnd, paidAt: paid ? Date.now() : null }
   }
 
   const publicPagesApi = {

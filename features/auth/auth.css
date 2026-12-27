@@ -195,6 +195,14 @@
   flex-shrink: 0;
 }
 
+.auth-google-terms {
+  margin: 10px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: rgba(246, 243, 235, 0.64);
+  text-align: center;
+}
+
 .auth-divider {
   display: flex;
   align-items: center;

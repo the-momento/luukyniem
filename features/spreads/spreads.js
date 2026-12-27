@@ -380,26 +380,44 @@ function study(p) {
     : isSolo
       ? 'Chỉ mình bạn'
       : p.shareMode === 'private'
-        ? 'Riêng tư'
+        ? 'Đang riêng tư'
         : p.shareMode === 'selected'
           ? `Chọn người (${catText})`
-          : `Liên kết ngăn ${catText}`
+          : `Chia sẻ ngăn ${catText}`
+
+  const shareStatusMeta = isSolo
+    ? { label: 'Chỉ mình bạn', cls: 'is-solo' }
+    : !isPaid
+      ? { label: 'Dùng thử', cls: 'is-trial' }
+      : p.shareMode === 'private'
+        ? { label: 'Đang riêng tư', cls: 'is-private' }
+        : { label: 'Đang mở QR công khai', cls: 'is-public' }
+  const shareBadgeHtml = `<span class="case-share-badge ${shareStatusMeta.cls}">${escapeHtml(shareStatusMeta.label)}</span>`
 
   return `<article class="study ${escapeHtml(p.id)}">
     ${
       isGuestView
         ? `<div class="guest-view-banner">
-            <span>Bạn đang xem trang kỷ niệm công khai được chia sẻ qua <strong>LuuKyNiem.com</strong></span>
-            <a href="./">Tạo sổ kỷ niệm của riêng bạn →</a>
+            <span>${
+              p.__isOwnerPreview
+                ? '<strong>Chế độ xem thử như khách:</strong> Đây là giao diện người nhận link hoặc quét mã QR nhìn thấy.'
+                : 'Bạn đang xem trang kỷ niệm công khai được chia sẻ qua <strong>LuuKyNiem.com</strong>'
+            }</span>
+            ${
+              p.__isOwnerPreview
+                ? `<button type="button" class="guest-exit-preview-btn" data-exit-guest-preview>← Thoát xem thử</button>`
+                : '<a href="./">Tạo sổ kỷ niệm của riêng bạn →</a>'
+            }
           </div>`
         : `<div class="case-owner-strip">
             <span>${escapeHtml(ownerLabel)} · ${escapeHtml(shareLabel)}</span>
             <div class="case-meta-bar">
               ${
                 isOwner && !isSolo
-                  ? `<button type="button" class="case-share-btn" data-open-share="${escapeHtml(p.id)}">
-                      ${isPaid ? 'Chia sẻ trang kỷ niệm' : 'Mở khóa chia sẻ QR'}
-                    </button>`
+                  ? `${shareBadgeHtml}
+                     <button type="button" class="case-share-btn" data-open-share="${escapeHtml(p.id)}">
+                       ${isPaid ? 'Chia sẻ trang kỷ niệm' : 'Mở khóa chia sẻ QR'}
+                     </button>`
                   : ''
               }
               ${
@@ -442,8 +460,14 @@ function study(p) {
     ${!isGuestView && next.id !== p.id ? `<a class="next" href="#case/${escapeHtml(next.id)}"><span>Kỷ niệm tiếp theo ${arr}</span>${lettering(next.title)}</a>` : ''}
     ${
       isOwner
-        ? `<section class="case-danger-zone" aria-label="Khu vực xóa album">
-            <button type="button" class="case-danger-trigger" data-ask-delete="${escapeHtml(p.id)}" aria-expanded="false" aria-controls="case-delete-confirm">Xóa album</button>
+        ? `<section class="case-danger-zone" aria-label="Thao tác chủ sở hữu album">
+            <div class="case-owner-bottom-actions">
+              ${shareBadgeHtml}
+              <button type="button" class="case-share-bottom-btn" data-open-share="${escapeHtml(p.id)}">
+                Chia sẻ &amp; mã QR
+              </button>
+              <button type="button" class="case-danger-trigger" data-ask-delete="${escapeHtml(p.id)}" aria-expanded="false" aria-controls="case-delete-confirm">Xóa album</button>
+            </div>
             <div class="case-confirm-wrap" id="case-delete-confirm" data-delete-confirm data-open="false" aria-hidden="true" inert>
               <div class="case-confirm-inner">
                 <div class="inline-confirm">

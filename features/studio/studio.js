@@ -175,10 +175,10 @@ function studioPreviewHtml() {
   const shareLabel = isSolo
     ? 'Chỉ mình bạn'
     : studioState.shareMode === 'private'
-      ? 'Riêng tư'
+      ? 'Chỉ mình tôi xem'
       : studioState.shareMode === 'selected'
-        ? `Chọn người (${catLabel})`
-        : `Liên kết ${catLabel}`
+        ? `Chọn vài người (${catLabel})`
+        : `Mọi người trong ${catLabel}`
   const active = getMemberById(st.activeMemberId)
   return `<div class="preview-label"><span>Xem trước bìa album của ${escapeHtml(active.name)}</span><span>${escapeHtml(shareLabel)}</span></div>
     <div class="live-preview" style="background:${palette.surface};color:${palette.color};">
@@ -267,14 +267,17 @@ function renderStudioPage() {
         <div data-shared-picker-box>${renderSharedPicker()}</div>
         <div data-upload-list>${renderUploadPhotosGrid()}</div>
 
-        <div class="studio-field">
-          <span>Chế độ lưu trữ tệp (Ảnh / Video / Nhạc)</span>
-          <div class="cat-picker" role="group" aria-label="Chọn chế độ bảo mật tệp">
-            <button type="button" data-studio-visibility="public" aria-pressed="${studioState.mediaVisibility !== 'encrypted'}">Công khai (Public)</button>
-            <button type="button" data-studio-visibility="encrypted" aria-pressed="${studioState.mediaVisibility === 'encrypted'}">Riêng tư · Mã hóa AES-GCM</button>
-          </div>
-          <small class="circle-sub">Chế độ Mã hóa sẽ khóa file ngay trên trình duyệt trước khi tải lên Cloudflare R2; chỉ tài khoản có quyền mới giải mã được.</small>
+        <div class="field-row">
+          <label class="studio-field">
+            <span>Tiêu đề album *</span>
+            <input name="title" required maxlength="60" value="${escapeHtml(studioState.title)}" placeholder="Ví dụ: Phú Quốc 2026" />
+          </label>
+          <label class="studio-field">
+            <span>Ngày kỷ niệm</span>
+            <input name="date" type="date" value="${escapeHtml(studioState.date)}" />
+          </label>
         </div>
+
         <div class="studio-field">
           <span>Chọn ngăn kỷ niệm</span>
           <div class="cat-picker" role="group" aria-label="Chủ đề kỷ niệm">
@@ -287,20 +290,20 @@ function renderStudioPage() {
         </div>
 
         <div class="studio-field">
-          <span>Quyền chia sẻ trong ngăn ${escapeHtml(catLabel)}</span>
+          <span>Ai được xem album này?</span>
           ${
             isSolo
-              ? `<p class="solo-lock-note">Ngăn <strong>Bản thân</strong> luôn riêng tư — chỉ một mình ${escapeHtml(active.name)} xem được, không chia sẻ hay dùng lại ảnh cho người khác.</p>`
-              : `<div class="cat-picker" role="group" aria-label="Chọn quyền chia sẻ">
-                  <button type="button" data-studio-share="private" aria-pressed="${studioState.shareMode === 'private'}">Riêng tư</button>
-                  <button type="button" data-studio-share="linked" aria-pressed="${studioState.shareMode === 'linked'}">Liên kết ngăn ${escapeHtml(catLabel)}</button>
-                  <button type="button" data-studio-share="selected" aria-pressed="${studioState.shareMode === 'selected'}">Chọn người trong ${escapeHtml(catLabel)}</button>
+              ? `<p class="solo-lock-note">Ngăn <strong>Bản thân</strong> luôn giữ kín — chỉ một mình ${escapeHtml(active.name)} xem được.</p>`
+              : `<div class="cat-picker" role="group" aria-label="Chọn quyền xem album">
+                  <button type="button" data-studio-share="private" aria-pressed="${studioState.shareMode === 'private'}">Chỉ mình tôi xem</button>
+                  <button type="button" data-studio-share="linked" aria-pressed="${studioState.shareMode === 'linked'}">Mọi người trong ngăn ${escapeHtml(catLabel)}</button>
+                  <button type="button" data-studio-share="selected" aria-pressed="${studioState.shareMode === 'selected'}">Chọn vài người</button>
                 </div>
                 ${
                   studioState.shareMode === 'selected'
                     ? scopedLinkedMembers.length
                       ? `<div class="perm-people">
-                          <span>Cho phép ai trong ngăn ${escapeHtml(catLabel)} xem:</span>
+                          <span>Chọn ai trong ngăn ${escapeHtml(catLabel)} được xem:</span>
                           ${scopedLinkedMembers
                             .map(
                               (o) => `<label class="person-check">
@@ -310,63 +313,71 @@ function renderStudioPage() {
                             )
                             .join('')}
                         </div>`
-                      : `<p class="solo-lock-note">Chưa có ai liên kết với ${escapeHtml(active.name)} trong ngăn ${escapeHtml(catLabel)}. <a href="#circle">Mở trang Liên kết</a> để mời trước.</p>`
-                    : `<p class="circle-sub">Chỉ những người đã đồng ý liên kết trong ngăn <strong>${escapeHtml(catLabel)}</strong> (${scopedLinkedMembers.length} người) mới xem được bài này. Các ngăn khác hoàn toàn độc lập.</p>`
-                }
-                <label class="reuse-check studio-reuse">
-                  <input type="checkbox" data-studio-reuse ${studioState.allowPhotoReuse ? 'checked' : ''} />
-                  <span>Cho phép người được chia sẻ trong ngăn ${escapeHtml(catLabel)} dùng lại ảnh này</span>
-                </label>`
+                      : `<p class="solo-lock-note">Chưa có ai kết nối với ${escapeHtml(active.name)} trong ngăn ${escapeHtml(catLabel)}. <a href="#circle">Mở trang Liên kết</a> để mời trước.</p>`
+                    : `<p class="circle-sub">Hiện có <strong>${scopedLinkedMembers.length} người</strong> đã kết nối trong ngăn ${escapeHtml(catLabel)}. Các ngăn khác luôn tách biệt.</p>`
+                }`
           }
         </div>
-
-        <div class="field-row">
-          <label class="studio-field">
-            <span>Tiêu đề album *</span>
-            <input name="title" required maxlength="60" value="${escapeHtml(studioState.title)}" placeholder="Ví dụ: Phú Quốc 2026" />
-          </label>
-          <label class="studio-field">
-            <span>Ngày kỷ niệm</span>
-            <input name="date" type="date" value="${escapeHtml(studioState.date)}" />
-          </label>
-        </div>
-
-        <div class="field-row">
-          <label class="studio-field">
-            <span>Địa điểm</span>
-            <input name="location" maxlength="80" value="${escapeHtml(studioState.location)}" placeholder="Ví dụ: Bãi Sao, Phú Quốc" />
-          </label>
-          <label class="studio-field">
-            <span>Những người trong ảnh</span>
-            <input name="people" maxlength="80" value="${escapeHtml(studioState.people)}" placeholder="Ví dụ: An (A) &amp; Bình (B)" />
-          </label>
-        </div>
-
-        <div class="studio-field">
-          <span>Chọn màu nền tạp chí cho trang album</span>
-          <div class="swatch-row" role="group" aria-label="Màu nền album">
-            ${PALETTES.map(
-              (pl, idx) => `<button type="button" class="swatch-btn" data-palette="${idx}" aria-label="${pl.name}" title="${pl.name}" aria-pressed="${studioState.paletteIndex === idx}" style="background:${pl.surface};">
-                <span class="swatch-dot" style="background:${pl.color};"></span>
-              </button>`,
-            ).join('')}
-          </div>
-        </div>
-
-        <label class="studio-field">
-          <span>Câu dẫn ngắn</span>
-          <input name="lead" maxlength="160" value="${escapeHtml(studioState.lead)}" placeholder="Ví dụ: Ba ngày nắng vàng và những buổi chiều lặng gió bên nhau." />
-        </label>
 
         <label class="studio-field">
           <span>Câu chuyện / Ghi chép</span>
           <textarea name="story" rows="4" maxlength="1800" placeholder="Kể lại đôi điều bạn muốn nhớ mãi về ngày hôm ấy…">${escapeHtml(studioState.story)}</textarea>
         </label>
 
-        <label class="studio-field">
-          <span>Một câu trích dẫn ngắn (không bắt buộc)</span>
-          <input name="quote" maxlength="200" value="${escapeHtml(studioState.quote)}" placeholder="Ví dụ: Đi đâu cũng được, miễn là đi cùng nhau." />
-        </label>
+        <details class="studio-advanced" ${isEdit ? 'open' : ''}>
+          <summary>Tùy chọn nâng cao (mã hóa riêng tư, địa điểm, màu trang, trích dẫn…)</summary>
+          <div class="studio-advanced-body">
+            <div class="studio-field">
+              <span>Chế độ bảo vệ tệp ảnh</span>
+              <div class="cat-picker" role="group" aria-label="Chọn chế độ bảo vệ ảnh">
+                <button type="button" data-studio-visibility="public" aria-pressed="${studioState.mediaVisibility !== 'encrypted'}">Hiển thị bình thường (dùng được QR công khai)</button>
+                <button type="button" data-studio-visibility="encrypted" aria-pressed="${studioState.mediaVisibility === 'encrypted'}">Bảo vệ nâng cao (mã hóa riêng tư)</button>
+              </div>
+              <small class="circle-sub">Bật bảo vệ nâng cao nếu muốn khóa ảnh riêng tư tuyệt đối; lưu ý khách chưa đăng nhập sẽ không xem được ảnh đã mã hóa.</small>
+            </div>
+
+            ${
+              !isSolo
+                ? `<label class="reuse-check studio-reuse">
+                    <input type="checkbox" data-studio-reuse ${studioState.allowPhotoReuse ? 'checked' : ''} />
+                    <span>Cho phép người được chia sẻ trong ngăn ${escapeHtml(catLabel)} dùng lại ảnh này</span>
+                  </label>`
+                : ''
+            }
+
+            <div class="field-row">
+              <label class="studio-field">
+                <span>Địa điểm</span>
+                <input name="location" maxlength="80" value="${escapeHtml(studioState.location)}" placeholder="Ví dụ: Bãi Sao, Phú Quốc" />
+              </label>
+              <label class="studio-field">
+                <span>Những người trong ảnh</span>
+                <input name="people" maxlength="80" value="${escapeHtml(studioState.people)}" placeholder="Ví dụ: An (A) &amp; Bình (B)" />
+              </label>
+            </div>
+
+            <div class="studio-field">
+              <span>Chọn màu nền tạp chí cho trang album</span>
+              <div class="swatch-row" role="group" aria-label="Màu nền album">
+                ${PALETTES.map(
+                  (pl, idx) => `<button type="button" class="swatch-btn" data-palette="${idx}" aria-label="${pl.name}" title="${pl.name}" aria-pressed="${studioState.paletteIndex === idx}" style="background:${pl.surface};">
+                    <span class="swatch-dot" style="background:${pl.color};"></span>
+                  </button>`,
+                ).join('')}
+              </div>
+            </div>
+
+            <label class="studio-field">
+              <span>Câu dẫn ngắn</span>
+              <input name="lead" maxlength="160" value="${escapeHtml(studioState.lead)}" placeholder="Ví dụ: Ba ngày nắng vàng và những buổi chiều lặng gió bên nhau." />
+            </label>
+
+            <label class="studio-field">
+              <span>Một câu trích dẫn ngắn (không bắt buộc)</span>
+              <input name="quote" maxlength="200" value="${escapeHtml(studioState.quote)}" placeholder="Ví dụ: Đi đâu cũng được, miễn là đi cùng nhau." />
+            </label>
+          </div>
+        </details>
 
         <div class="studio-submit-bar">
           <button type="submit" class="studio-submit">${isEdit ? 'Lưu thay đổi album' : 'Đăng album kỷ niệm'}</button>

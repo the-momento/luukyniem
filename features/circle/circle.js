@@ -400,6 +400,18 @@ function renderTopMenuDrawerContent() {
         ${accordion('background', 'Ảnh nền', bgSummary, 'Thay ảnh nền', bgBody)}
         ${accordion('appearance', 'Màu sắc & Giao diện', appearanceSummary, 'Sửa giao diện', appearanceBody)}
       </div>
+      <section class="menu-section menu-section-legal" aria-label="Thông tin pháp lý và liên hệ">
+        <div class="menu-section-head">
+          <h3>Pháp lý &amp; Liên hệ</h3>
+          <span>LuuKyNiem.com</span>
+        </div>
+        <div class="menu-legal-links">
+          <button type="button" data-open-legal="terms">Điều khoản sử dụng</button>
+          <button type="button" data-open-legal="privacy">Bảo mật (NĐ 13/2023)</button>
+          <button type="button" data-open-legal="copyright">Bản quyền &amp; Nội dung</button>
+          <button type="button" data-open-legal="contact">Chủ sở hữu &amp; Liên hệ</button>
+        </div>
+      </section>
     </div>`
 }
 
@@ -408,6 +420,8 @@ function renderCirclePage() {
   const others = st.members.filter((m) => m.id !== active.id)
   const scope = SHARED_SCOPES.includes(st.circleScope) ? st.circleScope : 'couple'
   const scopeLabel = getScopeLabel(scope)
+  const activeTab = ['friends', 'mine', 'shared'].includes(st.circleTab) ? st.circleTab : 'friends'
+  const isCloudUser = Boolean(authSession()?.isCloud)
   const myAlbums = st.allAlbums.filter((a) => a.ownerId === active.id)
   const sharedToMe = st.allAlbums.filter(
     (a) => a.ownerId !== active.id && MemoryStore.canMemberAccessAlbum(a, active.id, st.memberLinks),
@@ -419,14 +433,7 @@ function renderCirclePage() {
       (l.a === active.id || l.b === active.id),
   )
 
-  return `<section class="circle-page">
-    <div class="circle-head">
-      <h1>${lettering('Liên kết')}</h1>
-      <p class="copy">Mỗi ngăn kỷ niệm được liên kết <strong>độc lập hoàn toàn</strong>. Khi bạn và người yêu liên kết ở mục <strong>Cặp đôi</strong>, hai người chỉ thấy bài đăng của nhau trong mục Cặp đôi — mục Gia đình và Bạn thân vẫn ẩn nếu chưa liên kết riêng. Mục <strong>Bản thân</strong> luôn riêng tư, chỉ mình bạn xem được.</p>
-    </div>
-
-    <div class="circle-section">
-      <div class="circle-section-head">
+  const localMembersSection = `<div class="circle-section-head">
         <h2>Trang thành viên (${num(st.members.length)})</h2>
         <span class="folio">Đang xem trang của ${escapeHtml(active.name)} (${escapeHtml(active.code)})</span>
       </div>
@@ -463,7 +470,6 @@ function renderCirclePage() {
           })
           .join('')}
       </div>
-
       <form class="add-member-form" data-add-member-form>
         <input name="name" required maxlength="40" placeholder="Tên thành viên mới (ví dụ: Lan, Mẹ, Minh)" aria-label="Tên thành viên mới" />
         <input name="code" maxlength="2" placeholder="Ký hiệu (L)" aria-label="Ký hiệu viết tắt" />
@@ -475,189 +481,226 @@ function renderCirclePage() {
         </select>
         <button type="submit">+ Thêm thành viên</button>
         <span class="studio-status" role="status" data-member-status></span>
-      </form>
+      </form>`
+
+  const friendsPanel = `${
+    pendingIncoming.length
+      ? `<div class="circle-section">
+          <div class="circle-section-head">
+            <h2>Lời mời liên kết chờ ${escapeHtml(active.name)} đồng ý</h2>
+          </div>
+          <div class="circle-rows">
+            ${pendingIncoming
+              .map((l) => {
+                const sender = getMemberById(l.requestedBy)
+                return `<div class="circle-row">
+                  <div>
+                    <strong>${escapeHtml(sender.name)} (${escapeHtml(sender.code)}) · Ngăn ${escapeHtml(getScopeLabel(l.scope))}</strong>
+                    <span class="circle-sub">muốn kết nối riêng trong mục <strong>${escapeHtml(getScopeLabel(l.scope))}</strong> cùng ${escapeHtml(active.name)} (các mục khác vẫn giữ kín)</span>
+                  </div>
+                  <div class="circle-row-btns">
+                    <button type="button" class="action-solid" data-accept-link="${escapeHtml(l.id)}">Đồng ý</button>
+                    <button type="button" class="action-outline" data-remove-link="${escapeHtml(l.id)}">Từ chối</button>
+                  </div>
+                </div>`
+              })
+              .join('')}
+          </div>
+        </div>`
+      : ''
+  }
+
+  <div class="circle-section">
+    <div class="circle-section-head">
+      <h2>Kết nối theo từng ngăn của ${escapeHtml(active.name)}</h2>
+      <span class="folio">Độc lập từng ngăn</span>
     </div>
 
-    ${
-      pendingIncoming.length
-        ? `<div class="circle-section">
-            <div class="circle-section-head">
-              <h2>Lời mời liên kết chờ ${escapeHtml(active.name)} đồng ý</h2>
+    <div class="circle-scope-tabs" role="group" aria-label="Chọn ngăn muốn quản lý liên kết">
+      ${SHARED_SCOPES.map((sc) => {
+        const cnt = getScopeMembersLinked(sc, active.id).length
+        return `<button type="button" data-circle-scope="${sc}" aria-pressed="${scope === sc}">
+          ${escapeHtml(getScopeLabel(sc))} (${cnt})
+        </button>`
+      }).join('')}
+    </div>
+
+    <form class="add-member-form link-identifier-form" data-link-identifier-form>
+      <input name="identifier" required maxlength="120" placeholder="Nhập Gmail (vd: ten@gmail.com) hoặc tên đăng nhập để mời" aria-label="Gmail hoặc tên đăng nhập cần liên kết" />
+      <input type="hidden" name="scope" value="${escapeHtml(scope)}" />
+      <button type="submit" class="action-solid">Tìm &amp; Mời vào ${escapeHtml(scopeLabel)}</button>
+      <span class="studio-status" role="status" data-link-id-status></span>
+    </form>
+    <p class="solo-lock-note">Ngăn <strong>Bản thân</strong> luôn giữ kín — chỉ một mình ${escapeHtml(active.name)} xem được, không kết nối với bất kỳ ai.</p>
+
+    <div class="circle-rows">
+      ${others
+        .map((other) => {
+          const link = MemoryStore.getLinkBetween(st.memberLinks, scope, active.id, other.id)
+          const theirSharedInScope = st.allAlbums.filter(
+            (a) =>
+              a.ownerId === other.id &&
+              a.category === scope &&
+              MemoryStore.canMemberAccessAlbum(a, active.id, st.memberLinks),
+          ).length
+          let stateText = `Chưa kết nối trong ngăn ${scopeLabel}`
+          let actions = `<button type="button" class="action-solid" data-request-link="${escapeHtml(other.id)}" data-scope="${escapeHtml(scope)}">Mời vào ${escapeHtml(scopeLabel)}</button>`
+          if (link?.status === 'accepted') {
+            stateText = `Đã kết nối ${scopeLabel} · thấy ${theirSharedInScope} câu chuyện trong ngăn này`
+            actions = `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Hủy kết nối ${escapeHtml(scopeLabel)}</button>`
+          } else if (link?.status === 'pending' && link.requestedBy === active.id) {
+            stateText = `Đã gửi lời mời ngăn ${scopeLabel} · đang chờ đồng ý`
+            actions = `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Thu hồi</button>`
+          } else if (link?.status === 'pending') {
+            stateText = `Đang mời bạn kết nối trong ngăn ${scopeLabel}`
+            actions = `<button type="button" class="action-solid" data-accept-link="${escapeHtml(link.id)}">Đồng ý</button><button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Từ chối</button>`
+          }
+          return `<div class="circle-row">
+            <div>
+              <strong>${escapeHtml(other.name)} (${escapeHtml(other.code)})</strong>
+              <span class="circle-sub">${escapeHtml(other.role)} · ${escapeHtml(stateText)}</span>
             </div>
-            <div class="circle-rows">
-              ${pendingIncoming
-                .map((l) => {
-                  const sender = getMemberById(l.requestedBy)
-                  return `<div class="circle-row">
-                    <div>
-                      <strong>${escapeHtml(sender.name)} (${escapeHtml(sender.code)}) · Ngăn ${escapeHtml(getScopeLabel(l.scope))}</strong>
-                      <span class="circle-sub">muốn liên kết riêng trong mục <strong>${escapeHtml(getScopeLabel(l.scope))}</strong> cùng ${escapeHtml(active.name)} (các mục khác vẫn giữ kín)</span>
-                    </div>
-                    <div class="circle-row-btns">
-                      <button type="button" class="action-solid" data-accept-link="${escapeHtml(l.id)}">Đồng ý</button>
-                      <button type="button" class="action-outline" data-remove-link="${escapeHtml(l.id)}">Từ chối</button>
-                    </div>
-                  </div>`
-                })
-                .join('')}
-            </div>
+            <div class="circle-row-btns">${actions}</div>
           </div>`
-        : ''
-    }
-
-    <div class="circle-section">
-      <div class="circle-section-head">
-        <h2>Liên kết theo từng ngăn của ${escapeHtml(active.name)}</h2>
-        <span class="folio">Liên kết hai chiều độc lập</span>
-      </div>
-
-      <div class="circle-scope-tabs" role="group" aria-label="Chọn ngăn muốn quản lý liên kết">
-        ${SHARED_SCOPES.map((sc) => {
-          const cnt = getScopeMembersLinked(sc, active.id).length
-          return `<button type="button" data-circle-scope="${sc}" aria-pressed="${scope === sc}">
-            ${escapeHtml(getScopeLabel(sc))} (${cnt})
-          </button>`
-        }).join('')}
-      </div>
-
-      <form class="add-member-form link-identifier-form" data-link-identifier-form>
-        <input name="identifier" required maxlength="120" placeholder="Nhập Gmail (vd: ten@gmail.com) hoặc tên đăng nhập để liên kết" aria-label="Gmail hoặc tên đăng nhập cần liên kết" />
-        <input type="hidden" name="scope" value="${escapeHtml(scope)}" />
-        <button type="submit" class="action-solid">Tìm &amp; Mời vào ${escapeHtml(scopeLabel)}</button>
-        <span class="studio-status" role="status" data-link-id-status></span>
-      </form>
-      <p class="solo-lock-note">Ngăn <strong>Bản thân</strong> luôn cố định riêng tư — chỉ một mình ${escapeHtml(active.name)} xem được, không liên kết với bất kỳ ai.</p>
-
-      <div class="circle-rows">
-        ${others
-          .map((other) => {
-            const link = MemoryStore.getLinkBetween(st.memberLinks, scope, active.id, other.id)
-            const theirSharedInScope = st.allAlbums.filter(
-              (a) =>
-                a.ownerId === other.id &&
-                a.category === scope &&
-                MemoryStore.canMemberAccessAlbum(a, active.id, st.memberLinks),
-            ).length
-            let stateText = `Chưa liên kết trong ngăn ${scopeLabel}`
-            let actions = `<button type="button" class="action-solid" data-request-link="${escapeHtml(other.id)}" data-scope="${escapeHtml(scope)}">Mời vào ${escapeHtml(scopeLabel)}</button>`
-            if (link?.status === 'accepted') {
-              stateText = `Đã liên kết ${scopeLabel} · thấy ${theirSharedInScope} câu chuyện trong ngăn này`
-              actions = `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Hủy liên kết ${escapeHtml(scopeLabel)}</button>`
-            } else if (link?.status === 'pending' && link.requestedBy === active.id) {
-              stateText = `Đã gửi lời mời ngăn ${scopeLabel} · đang chờ đồng ý`
-              actions = `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Thu hồi</button>`
-            } else if (link?.status === 'pending') {
-              stateText = `Đang mời bạn liên kết trong ngăn ${scopeLabel}`
-              actions = `<button type="button" class="action-solid" data-accept-link="${escapeHtml(link.id)}">Đồng ý</button><button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Từ chối</button>`
-            }
-            return `<div class="circle-row">
-              <div>
-                <strong>${escapeHtml(other.name)} (${escapeHtml(other.code)})</strong>
-                <span class="circle-sub">${escapeHtml(other.role)} · ${escapeHtml(stateText)}</span>
-              </div>
-              <div class="circle-row-btns">${actions}</div>
-            </div>`
-          })
-          .join('')}
-      </div>
+        })
+        .join('')}
     </div>
+  </div>
 
-    <div class="circle-section">
-      <div class="circle-section-head">
-        <h2>Quyền chia sẻ bài đăng của ${escapeHtml(active.name)}</h2>
-        <span class="folio">${myAlbums.length} câu chuyện sở hữu</span>
-      </div>
-      ${
-        myAlbums.length
-          ? `<div class="circle-rows">
-              ${myAlbums
-                .map((a) => {
-                  const isSolo = a.category === 'solo'
-                  const catName = getScopeLabel(a.category)
-                  const allowed = Array.isArray(a.allowedMembers) ? a.allowedMembers : []
-                  const linkedInScope = getScopeMembersLinked(a.category, active.id)
-                  return `<div class="perm-row">
-                    <div class="perm-row-head">
-                      <a href="#case/${escapeHtml(a.id)}" class="perm-title">
-                        <img src="${escapeHtml(a.cover)}" alt="" />
-                        <div>
-                          <strong>${escapeHtml(a.title)}</strong>
-                          <span class="circle-sub">Ngăn ${escapeHtml(catName)} · ${escapeHtml(a.year)}</span>
-                        </div>
-                      </a>
-                      <div class="perm-controls">
-                        ${
-                          isSolo
-                            ? `<span class="scope-lock-tag">Luôn riêng tư (chỉ mình ${escapeHtml(active.code)})</span>`
-                            : `<select data-quick-share="${escapeHtml(a.id)}" aria-label="Quyền chia sẻ cho ${escapeHtml(a.title)}">
-                                <option value="private" ${a.shareMode === 'private' ? 'selected' : ''}>Riêng tư (chỉ mình tôi)</option>
-                                <option value="linked" ${a.shareMode === 'linked' ? 'selected' : ''}>Chia sẻ ngăn ${escapeHtml(catName)}</option>
-                                <option value="selected" ${a.shareMode === 'selected' ? 'selected' : ''}>Chọn người trong ngăn ${escapeHtml(catName)}</option>
-                              </select>
-                              <label class="reuse-check">
-                                <input type="checkbox" data-quick-reuse="${escapeHtml(a.id)}" ${a.allowPhotoReuse !== false ? 'checked' : ''} />
-                                <span>Cho dùng lại ảnh</span>
-                              </label>`
-                        }
-                      </div>
-                    </div>
-                    ${
-                      !isSolo && a.shareMode === 'selected'
-                        ? linkedInScope.length
-                          ? `<div class="perm-people">
-                              <span>Được phép xem (đã liên kết ngăn ${escapeHtml(catName)}):</span>
-                              ${linkedInScope
-                                .map(
-                                  (o) => `<label class="person-check">
-                                    <input type="checkbox" data-quick-allow="${escapeHtml(a.id)}" value="${escapeHtml(o.id)}" ${allowed.includes(o.id) ? 'checked' : ''} />
-                                    <span>${escapeHtml(o.name)} (${escapeHtml(o.code)})</span>
-                                  </label>`,
-                                )
-                                .join('')}
-                            </div>`
-                          : `<div class="perm-people">
-                              <span>Chưa có ai liên kết với ${escapeHtml(active.name)} trong ngăn ${escapeHtml(catName)}. Hãy mời liên kết ở phần trên.</span>
-                            </div>`
-                        : ''
-                    }
-                  </div>`
-                })
-                .join('')}
-            </div>`
-          : `<p class="copy">${escapeHtml(active.name)} chưa đăng câu chuyện nào. <a href="#post" class="action">Đăng kỷ niệm đầu tiên ${jump}</a></p>`
-      }
+  ${
+    isCloudUser
+      ? `<details class="circle-local-collapse">
+          <summary>Tùy chọn nâng cao: Chuyển / thêm thành viên cục bộ trên thiết bị này (${num(st.members.length)})</summary>
+          <div class="circle-section circle-local-inner">${localMembersSection}</div>
+        </details>`
+      : `<div class="circle-section">${localMembersSection}</div>`
+  }`
+
+  const minePanel = `<div class="circle-section">
+    <div class="circle-section-head">
+      <h2>Quyền bài viết của ${escapeHtml(active.name)}</h2>
+      <span class="folio">${myAlbums.length} câu chuyện sở hữu</span>
     </div>
-
-    <div class="circle-section" id="shared-visibility">
-      <div class="circle-section-head">
-        <h2>Câu chuyện được chia sẻ với ${escapeHtml(active.name)}</h2>
-        <span class="folio">Chủ động ẩn/hiện trên trang của bạn</span>
-      </div>
-      ${
-        sharedToMe.length
-          ? `<div class="circle-rows">
-              ${sharedToMe
-                .map((a) => {
-                  const isHidden = MemoryStore.isAlbumHiddenForMember(a.id, active.id, st.hiddenMap)
-                  return `<div class="circle-row${isHidden ? ' is-muted' : ''}">
+    ${
+      myAlbums.length
+        ? `<div class="circle-rows">
+            ${myAlbums
+              .map((a) => {
+                const isSolo = a.category === 'solo'
+                const catName = getScopeLabel(a.category)
+                const allowed = Array.isArray(a.allowedMembers) ? a.allowedMembers : []
+                const linkedInScope = getScopeMembersLinked(a.category, active.id)
+                return `<div class="perm-row">
+                  <div class="perm-row-head">
                     <a href="#case/${escapeHtml(a.id)}" class="perm-title">
                       <img src="${escapeHtml(a.cover)}" alt="" />
                       <div>
                         <strong>${escapeHtml(a.title)}</strong>
-                        <span class="circle-sub">Ngăn ${escapeHtml(getScopeLabel(a.category))} · Từ ${escapeHtml(getMemberDisplay(a.ownerId))} · ${isHidden ? 'Đang ẩn trên trang bạn' : 'Đang hiện trên trang bạn'}</span>
+                        <span class="circle-sub">Ngăn ${escapeHtml(catName)} · ${escapeHtml(a.year)}${
+                          !isSolo
+                            ? ` · <em class="circle-plan-tag${a.isPaid === true ? ' is-paid' : ''}">${a.isPaid === true ? 'Đã mở khóa' : 'Dùng thử'}</em>`
+                            : ''
+                        }</span>
                       </div>
                     </a>
-                    <div class="circle-row-btns">
-                      <button type="button" class="${isHidden ? 'action-solid' : 'action-outline'}" data-toggle-hide="${escapeHtml(a.id)}" data-hide-next="${isHidden ? 'show' : 'hide'}">
-                        ${isHidden ? 'Hiện lại trên trang' : 'Ẩn khỏi trang tôi'}
-                      </button>
+                    <div class="perm-controls">
+                      ${
+                        isSolo
+                          ? `<span class="scope-lock-tag">Luôn riêng tư (chỉ mình ${escapeHtml(active.code)})</span>`
+                          : `<select data-quick-share="${escapeHtml(a.id)}" aria-label="Quyền chia sẻ cho ${escapeHtml(a.title)}">
+                              <option value="private" ${a.shareMode === 'private' ? 'selected' : ''}>Chỉ mình tôi xem</option>
+                              <option value="linked" ${a.shareMode === 'linked' ? 'selected' : ''}>Mọi người trong ngăn ${escapeHtml(catName)}</option>
+                              <option value="selected" ${a.shareMode === 'selected' ? 'selected' : ''}>Chọn vài người (${escapeHtml(catName)})</option>
+                            </select>
+                            <button type="button" class="action-outline circle-share-mini" data-open-share="${escapeHtml(a.id)}">
+                              ${a.isPaid === true ? 'Chia sẻ & QR' : 'Mở khóa QR'}
+                            </button>
+                            <label class="reuse-check">
+                              <input type="checkbox" data-quick-reuse="${escapeHtml(a.id)}" ${a.allowPhotoReuse !== false ? 'checked' : ''} />
+                              <span>Cho dùng lại ảnh</span>
+                            </label>`
+                      }
                     </div>
-                  </div>`
-                })
-                .join('')}
-            </div>`
-          : `<p class="copy">Hiện chưa có câu chuyện nào được chia sẻ cho ${escapeHtml(active.name)}. Hãy kiểm tra lại liên kết từng ngăn phía trên.</p>`
-      }
+                  </div>
+                  ${
+                    !isSolo && a.shareMode === 'selected'
+                      ? linkedInScope.length
+                        ? `<div class="perm-people">
+                            <span>Được phép xem (đã kết nối ngăn ${escapeHtml(catName)}):</span>
+                            ${linkedInScope
+                              .map(
+                                (o) => `<label class="person-check">
+                                  <input type="checkbox" data-quick-allow="${escapeHtml(a.id)}" value="${escapeHtml(o.id)}" ${allowed.includes(o.id) ? 'checked' : ''} />
+                                  <span>${escapeHtml(o.name)} (${escapeHtml(o.code)})</span>
+                                </label>`,
+                              )
+                              .join('')}
+                          </div>`
+                        : `<div class="perm-people">
+                            <span>Chưa có ai kết nối với ${escapeHtml(active.name)} trong ngăn ${escapeHtml(catName)}. Hãy mời ở tab Kết nối bạn bè.</span>
+                          </div>`
+                      : ''
+                  }
+                </div>`
+              })
+              .join('')}
+          </div>`
+        : `<p class="copy">${escapeHtml(active.name)} chưa đăng câu chuyện nào. <a href="#post" class="action">Đăng kỷ niệm đầu tiên ${jump}</a></p>`
+    }
+  </div>`
+
+  const sharedPanel = `<div class="circle-section" id="shared-visibility">
+    <div class="circle-section-head">
+      <h2>Bài được chia sẻ với ${escapeHtml(active.name)}</h2>
+      <span class="folio">Chủ động ẩn/hiện trên trang của bạn</span>
+    </div>
+    ${
+      sharedToMe.length
+        ? `<div class="circle-rows">
+            ${sharedToMe
+              .map((a) => {
+                const isHidden = MemoryStore.isAlbumHiddenForMember(a.id, active.id, st.hiddenMap)
+                return `<div class="circle-row${isHidden ? ' is-muted' : ''}">
+                  <a href="#case/${escapeHtml(a.id)}" class="perm-title">
+                    <img src="${escapeHtml(a.cover)}" alt="" />
+                    <div>
+                      <strong>${escapeHtml(a.title)}</strong>
+                      <span class="circle-sub">Ngăn ${escapeHtml(getScopeLabel(a.category))} · Từ ${escapeHtml(getMemberDisplay(a.ownerId))} · ${isHidden ? 'Đang ẩn trên trang bạn' : 'Đang hiện trên trang bạn'}</span>
+                    </div>
+                  </a>
+                  <div class="circle-row-btns">
+                    <button type="button" class="${isHidden ? 'action-solid' : 'action-outline'}" data-toggle-hide="${escapeHtml(a.id)}" data-hide-next="${isHidden ? 'show' : 'hide'}">
+                      ${isHidden ? 'Hiện lại trên trang' : 'Ẩn khỏi trang tôi'}
+                    </button>
+                  </div>
+                </div>`
+              })
+              .join('')}
+          </div>`
+        : `<p class="copy">Hiện chưa có câu chuyện nào được chia sẻ cho ${escapeHtml(active.name)}. Hãy kiểm tra lại kết nối ở tab <strong>Kết nối bạn bè</strong>.</p>`
+    }
+  </div>`
+
+  return `<section class="circle-page">
+    <div class="circle-head">
+      <h1>${lettering('Liên kết')}</h1>
+      <p class="copy">Kết nối bạn bè và người thương độc lập theo từng ngăn. Ngăn <strong>Bản thân</strong> luôn giữ kín tuyệt đối cho riêng mình bạn.</p>
+    </div>
+
+    <div class="circle-main-tabs" role="tablist" aria-label="Quản lý liên kết và chia sẻ">
+      <button type="button" role="tab" class="circle-main-tab" data-circle-tab="friends" aria-selected="${activeTab === 'friends'}">
+        Kết nối bạn bè${pendingIncoming.length ? ` (${pendingIncoming.length} lời mời)` : ''}
+      </button>
+      <button type="button" role="tab" class="circle-main-tab" data-circle-tab="mine" aria-selected="${activeTab === 'mine'}">
+        Quyền bài viết của tôi (${myAlbums.length})
+      </button>
+      <button type="button" role="tab" class="circle-main-tab" data-circle-tab="shared" aria-selected="${activeTab === 'shared'}">
+        Bài được chia sẻ (${sharedToMe.length})
+      </button>
+    </div>
+
+    <div class="circle-tab-panel" role="tabpanel">
+      ${activeTab === 'mine' ? minePanel : activeTab === 'shared' ? sharedPanel : friendsPanel}
     </div>
   </section><footer><a href="#work">${grid} Về trang chủ ${escapeHtml(active.name)}</a><a href="#about">Câu chuyện chung ${jump}</a></footer>`
 }

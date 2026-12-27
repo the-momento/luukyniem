@@ -257,7 +257,7 @@ export function init(context) {
             ? `<div class="skn-qr-box"><img src="${escapeHtml(qrUrl)}" alt="Mã QR chuyển khoản thanh toán" class="skn-qr-img" /><span>Quét mã QR để chuyển khoản nhanh</span></div>`
             : qrPayload
               ? `<div class="skn-qr-box"><canvas data-pay-qr></canvas><span>Quét mã QR chuyển khoản</span></div>`
-              : ''
+              : `<div class="skn-pay-noqr">Chưa gắn ảnh mã QR chuyển khoản. Bạn có thể sao chép số tài khoản &amp; nội dung chuyển khoản phía trên để thanh toán.</div>`
         }
         <p class="skn-share-status" role="status" data-skn-status></p>
         <p class="skn-legal-note">Sau khi chuyển khoản, quản trị viên sẽ kích hoạt trang của bạn ngay trong hệ thống. Cần hỗ trợ? <button type="button" class="skn-inline-link" data-open-legal="contact">Xem thông tin liên hệ</button>.</p>
@@ -306,18 +306,38 @@ export function init(context) {
     }
 
     const shareUrl = buildPublicAlbumUrl(album.id)
+    const isPrivateShare = album.shareMode === 'private'
+    const hasEncryptedMedia = Boolean(
+      album.mediaVisibility === 'encrypted' ||
+        album.coverMedia?.isEncrypted === true ||
+        (Array.isArray(album.gallery) && album.gallery.some((ph) => ph?.media?.isEncrypted === true)),
+    )
     const el = ensureOverlay()
     el.setAttribute('aria-label', 'Chia sẻ trang kỷ niệm công khai')
     el.innerHTML = `<div class="skn-modal-card skn-share-modal">
       <div class="skn-modal-head">
         <div>
-          <p class="skn-modal-eyebrow">Đã mở khóa công khai</p>
+          <p class="skn-modal-eyebrow">${isPrivateShare ? 'Cần mở quyền xem công khai' : 'Đã mở khóa công khai'}</p>
           <h2>Chia sẻ trang kỷ niệm</h2>
         </div>
         <button type="button" class="skn-modal-close" data-skn-close aria-label="Đóng">Đóng ×</button>
       </div>
       <div class="skn-modal-body">
-        <p class="skn-share-intro">Bất kỳ ai có đường dẫn hoặc mã QR dưới đây đều xem được <strong>“${escapeHtml(album.title || 'Trang kỷ niệm')}”</strong> mà không cần đăng nhập. Chỉ bạn mới có quyền chỉnh sửa hoặc xóa.</p>
+        ${
+          isPrivateShare
+            ? `<div class="skn-share-warn" role="alert">
+                <p>Trang này đã mở khóa nhưng đang để ở chế độ <strong>Chỉ mình tôi xem</strong>. Khách quét mã QR hoặc mở đường dẫn sẽ chưa xem được nội dung.</p>
+                <button type="button" class="skn-btn skn-btn-primary skn-btn-sm" data-unlock-share-mode="${escapeHtml(album.id)}">Bật chia sẻ bằng đường dẫn &amp; mã QR</button>
+              </div>`
+            : `<p class="skn-share-intro">Bất kỳ ai có đường dẫn hoặc mã QR dưới đây đều xem được <strong>“${escapeHtml(album.title || 'Trang kỷ niệm')}”</strong> mà không cần đăng nhập. Chỉ bạn mới có quyền chỉnh sửa hoặc xóa.</p>`
+        }
+        ${
+          hasEncryptedMedia
+            ? `<div class="skn-share-warn is-subtle">
+                <p>Lưu ý: Một số ảnh trong album đang bật <strong>Bảo vệ riêng tư (mã hóa)</strong>. Khách chưa đăng nhập sẽ chưa xem được các ảnh đó — hãy đổi sang chế độ hiển thị bình thường nếu muốn khách xem đầy đủ.</p>
+              </div>`
+            : ''
+        }
         <div class="skn-qr-box">
           <canvas data-share-qr width="240" height="240" aria-label="Mã QR dẫn tới trang kỷ niệm"></canvas>
           <span>Quét mã QR để mở ngay trên điện thoại</span>
@@ -328,6 +348,7 @@ export function init(context) {
         </div>
         <div class="skn-share-actions">
           <button type="button" class="skn-btn" data-download-qr="${escapeHtml(shareUrl)}" data-qr-filename="luukyniem-${escapeHtml(album.id.slice(0, 24))}.png">Tải mã QR về máy (PNG)</button>
+          <button type="button" class="skn-btn skn-btn-ghost" data-preview-as-guest="${escapeHtml(album.id)}">Xem thử như khách</button>
         </div>
         <p class="skn-share-status" role="status" data-skn-status></p>
       </div>
@@ -459,6 +480,45 @@ export function init(context) {
           if (statusEl) statusEl.textContent = 'Đã tải mã QR sắc nét (PNG) về máy.'
         } catch (err) {
           if (statusEl) statusEl.textContent = err?.message || 'Không thể tải mã QR.'
+        }
+        return
+      }
+      const previewGuestBtn = e.target.closest('[data-preview-as-guest]')
+      if (previewGuestBtn) {
+        const album = resolveAlbumById(previewGuestBtn.dataset.previewAsGuest)
+        const appState = context?.getService?.('appState')
+        if (album && typeof appState?.enterGuestPreview === 'function') {
+          closeModal()
+          appState.enterGuestPreview(album)
+        }
+        return
+      }
+      const unlockShareBtn = e.target.closest('[data-unlock-share-mode]')
+      if (unlockShareBtn) {
+        const albumId = unlockShareBtn.dataset.unlockShareMode
+        const album = resolveAlbumById(albumId)
+        const statusEl = overlayEl?.querySelector('[data-skn-status]')
+        if (album && album.category !== 'solo' && storage?.saveAlbum) {
+          unlockShareBtn.disabled = true
+          storage
+            .saveAlbum({ ...album, shareMode: 'linked' })
+            .then(async (saved) => {
+              const appState = context?.getService?.('appState')
+              if (typeof appState?.reloadAlbums === 'function') {
+                await appState.reloadAlbums()
+              }
+              await openShareModal({ ...album, ...saved, shareMode: 'linked' })
+              const nextStatus = overlayEl?.querySelector('[data-skn-status]')
+              if (nextStatus) {
+                nextStatus.textContent = 'Đã bật chia sẻ công khai bằng đường dẫn & mã QR. Bạn có thể gửi ngay!'
+              }
+            })
+            .catch((err) => {
+              unlockShareBtn.disabled = false
+              if (statusEl) {
+                statusEl.textContent = err?.message || 'Không thể bật chia sẻ lúc này.'
+              }
+            })
         }
         return
       }

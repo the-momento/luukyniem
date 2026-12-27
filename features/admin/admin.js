@@ -72,6 +72,8 @@ function createAdminController() {
   let siteConfig = { ...DEFAULT_SITE_CONFIG }
   let activeTab = 'accounts'
   let searchQuery = ''
+  let pageFilter = 'all'
+  let editingBillingId = null
   let notice = { text: '', kind: 'info' }
   let lastActivityAt = Date.now()
   let idleIntervalId = null
@@ -253,8 +255,14 @@ function createAdminController() {
           },
         ]
       }
-    } catch {
+    } catch (err) {
       pages = []
+      if (!isDemoMode) {
+        notice = {
+          text: err?.message || 'Không thể tải danh sách trang từ Cloud Firestore. Kiểm tra quyền Admin.',
+          kind: 'error',
+        }
+      }
     }
   }
 
@@ -434,8 +442,19 @@ function createAdminController() {
   }
 
   function renderPagesTable(list) {
+    const header = `<div class="ad-card-head">
+        <div>
+          <h2>Quản lý Trang kỷ niệm &amp; Mở khóa Thanh toán</h2>
+          <p>Chỉ tài khoản Admin mới có quyền bật/tắt trạng thái <code>isPaid</code> trong Firestore. Trang ở chế độ Dùng thử không thể xem công khai qua Link/QR.</p>
+        </div>
+        <div class="ad-page-filters" role="group" aria-label="Lọc theo trạng thái thanh toán">
+          <button type="button" class="ad-btn ad-btn-sm${pageFilter === 'all' ? ' ad-btn-primary' : ''}" data-page-filter="all">Tất cả (${pages.length})</button>
+          <button type="button" class="ad-btn ad-btn-sm${pageFilter === 'unpaid' ? ' ad-btn-primary' : ''}" data-page-filter="unpaid">Dùng thử (${pages.filter((x) => x.isPaid !== true).length})</button>
+          <button type="button" class="ad-btn ad-btn-sm${pageFilter === 'paid' ? ' ad-btn-primary' : ''}" data-page-filter="paid">Đã mở khóa (${pages.filter((x) => x.isPaid === true).length})</button>
+        </div>
+      </div>`
     if (!list.length) {
-      return '<div class="ad-empty">Chưa có trang kỷ niệm nào được đồng bộ lên hệ thống (các trang thuộc ngăn Bản thân luôn giữ riêng tư và không hiển thị ở đây).</div>'
+      return `${header}<div class="ad-empty">Chưa có trang kỷ niệm nào khớp bộ lọc (các trang thuộc ngăn Bản thân luôn giữ riêng tư và không hiển thị ở đây).</div>`
     }
     const rows = list
       .map((p) => {
@@ -449,17 +468,22 @@ function createAdminController() {
             <small>ID: <code>${escapeHtml(p.id)}</code></small>
             ${
               paid
-                ? `<small><a href="./?id=${encodeURIComponent(p.id)}" target="_blank" rel="noopener" class="ad-link">Mở trang công khai ↗</a> (${escapeHtml(shareUrl)})</small>`
+                ? p.shareMode === 'private'
+                  ? `<small style="color:#fcd34d">Đã mở khóa nhưng chủ trang đang để Chỉ mình tôi xem.</small>`
+                  : `<small><a href="./?id=${encodeURIComponent(p.id)}" target="_blank" rel="noopener" class="ad-link">Mở trang công khai ↗</a> (${escapeHtml(shareUrl)})</small>`
                 : '<small>Chưa mở chia sẻ công khai</small>'
             }
           </td>
           <td>
             <div><strong>${escapeHtml(p.ownerDisplay || p.ownerId || '—')}</strong></div>
-            <small style="color:var(--ad-muted)">Ngăn: ${escapeHtml(p.category || '—')} · ${escapeHtml(p.shareMode || 'linked')}</small>
+            <small style="color:var(--ad-muted)">Ngăn: ${escapeHtml(p.category || '—')}</small>
           </td>
           <td>
-            <div><strong>${escapeHtml(plan)}</strong></div>
-            <small style="color:var(--ad-muted)">${escapeHtml(formatVnd(amount))}</small>
+            <div class="ad-plan-summary">
+              <strong>${escapeHtml(plan)}</strong>
+              <small>${escapeHtml(formatVnd(amount))}</small>
+              <button type="button" class="ad-btn ad-btn-sm" data-open-billing="${escapeHtml(p.id)}">Sửa gói</button>
+            </div>
           </td>
           <td>
             ${
@@ -474,7 +498,7 @@ function createAdminController() {
               ${
                 paid
                   ? `<button type="button" class="ad-btn ad-btn-sm ad-btn-danger" data-toggle-paid="${escapeHtml(p.id)}" data-next-paid="0">Khóa lại</button>`
-                  : `<button type="button" class="ad-btn ad-btn-sm ad-btn-primary" data-toggle-paid="${escapeHtml(p.id)}" data-next-paid="1">Mở khóa (Kích hoạt)</button>`
+                  : `<button type="button" class="ad-btn ad-btn-sm ad-btn-primary" data-toggle-paid="${escapeHtml(p.id)}" data-next-paid="1">Mở khóa</button>`
               }
             </div>
           </td>
@@ -482,12 +506,7 @@ function createAdminController() {
       })
       .join('')
 
-    return `<div class="ad-card-head">
-        <div>
-          <h2>Quản lý Trang kỷ niệm &amp; Mở khóa Thanh toán</h2>
-          <p>Chỉ tài khoản Admin mới có quyền bật/tắt trạng thái <code>isPaid</code> trong Firestore. Trang ở chế độ Dùng thử không thể xem công khai qua Link/QR.</p>
-        </div>
-      </div>
+    return `${header}
       <div class="ad-table-wrap">
         <table class="ad-table">
           <thead>
@@ -577,6 +596,12 @@ function createAdminController() {
           </div>
         </div>
 
+        ${
+          !String(cfg.bankQrUrl || '').trim() && !String(cfg.bankQrPayload || '').trim()
+            ? '<div class="ad-notice" style="margin:0 1.25rem">Chưa cấu hình ảnh QR (<code>bankQrUrl</code>) hoặc chuỗi QR (<code>bankQrPayload</code>). Khách vẫn thấy số tài khoản ngân hàng nhưng sẽ chưa thấy hình mã QR thanh toán cho tới khi bạn điền 1 trong 2 ô trên.</div>'
+            : ''
+        }
+
         <div class="ad-settings-actions">
           <button type="submit" class="ad-btn ad-btn-primary">Lưu cấu hình Pháp lý &amp; Thanh toán</button>
         </div>
@@ -592,6 +617,16 @@ function createAdminController() {
         String(q.username || '').toLowerCase().includes(query) ||
         String(q.email || '').toLowerCase().includes(query) ||
         String(q.uid || '').toLowerCase().includes(query)
+      )
+    })
+    const filteredPages = pages.filter((p) => {
+      if (pageFilter === 'paid' && p.isPaid !== true) return false
+      if (pageFilter === 'unpaid' && p.isPaid === true) return false
+      if (!query) return true
+      return (
+        String(p.title || '').toLowerCase().includes(query) ||
+        String(p.id || '').toLowerCase().includes(query) ||
+        String(p.ownerDisplay || p.ownerId || '').toLowerCase().includes(query)
       )
     })
 
@@ -662,8 +697,10 @@ function createAdminController() {
             </button>
           </div>
           ${
-            activeTab === 'accounts'
-              ? `<input type="search" class="ad-search" data-search placeholder="Tìm username, Gmail hoặc UID…" value="${escapeHtml(searchQuery)}" />`
+            activeTab === 'accounts' || activeTab === 'pages'
+              ? `<input type="search" class="ad-search" data-search placeholder="${
+                  activeTab === 'pages' ? 'Tìm tiêu đề, ID trang hoặc chủ sở hữu…' : 'Tìm username, Gmail hoặc UID…'
+                }" value="${escapeHtml(searchQuery)}" />`
               : ''
           }
         </div>
@@ -678,13 +715,47 @@ function createAdminController() {
                    </div>
                  </div>${renderAccountsTable(filtered)}`
               : activeTab === 'pages'
-                ? renderPagesTable(pages)
+                ? renderPagesTable(filteredPages)
                 : activeTab === 'settings'
                   ? renderSettingsForm()
                   : renderTrashTable()
           }
         </section>
-      </main>`
+      </main>
+      ${renderBillingModal()}`
+  }
+
+  function renderBillingModal() {
+    if (!editingBillingId) return ''
+    const p = pages.find((x) => x.id === editingBillingId)
+    if (!p) return ''
+    const plan = p.planName || siteConfig.defaultPlanName || DEFAULT_SITE_CONFIG.defaultPlanName
+    const amount = Number(p.priceVnd ?? siteConfig.defaultPriceVnd ?? 0)
+    return `<div class="ad-modal-backdrop" data-close-billing-backdrop role="dialog" aria-modal="true" aria-label="Sửa gói và số tiền">
+      <form class="ad-modal-card" data-billing-form="${escapeHtml(p.id)}">
+        <div class="ad-modal-head">
+          <div>
+            <h3>Chỉnh sửa gói trang kỷ niệm</h3>
+            <p>${escapeHtml(p.title || p.id)} · ID: <code>${escapeHtml(p.id)}</code></p>
+          </div>
+          <button type="button" class="ad-btn ad-btn-sm" data-close-billing aria-label="Đóng">Đóng ×</button>
+        </div>
+        <div class="ad-modal-body">
+          <label class="ad-field">
+            <span>Tên gói dịch vụ</span>
+            <input type="text" name="planName" maxlength="80" required value="${escapeHtml(plan)}" placeholder="Gói Mở Khóa Trang Kỷ Niệm" />
+          </label>
+          <label class="ad-field">
+            <span>Số tiền (VNĐ)</span>
+            <input type="number" name="priceVnd" min="0" step="1000" value="${amount}" />
+          </label>
+        </div>
+        <div class="ad-modal-actions">
+          <button type="button" class="ad-btn" data-close-billing>Hủy</button>
+          <button type="submit" class="ad-btn ad-btn-primary">Lưu gói</button>
+        </div>
+      </form>
+    </div>`
   }
 
   async function enterDashboard({ demo = false } = {}) {
@@ -754,18 +825,50 @@ function createAdminController() {
         renderDashboard()
         return
       }
+      const filterBtn = e.target.closest('[data-page-filter]')
+      if (filterBtn) {
+        const nextFilter = filterBtn.dataset.pageFilter
+        pageFilter = ['all', 'paid', 'unpaid'].includes(nextFilter) ? nextFilter : 'all'
+        renderDashboard()
+        return
+      }
+      const openBillingBtn = e.target.closest('[data-open-billing]')
+      if (openBillingBtn) {
+        editingBillingId = openBillingBtn.dataset.openBilling
+        renderDashboard()
+        return
+      }
+      if (
+        e.target.closest('[data-close-billing]') ||
+        (e.target.matches('[data-close-billing-backdrop]') && editingBillingId)
+      ) {
+        editingBillingId = null
+        renderDashboard()
+        return
+      }
       const paidBtn = e.target.closest('[data-toggle-paid]')
       if (paidBtn) {
         const albumId = paidBtn.dataset.togglePaid
         const nextPaid = paidBtn.dataset.nextPaid === '1'
+        const target = pages.find((p) => p.id === albumId)
+        const resolvedPlan = String(target?.planName || siteConfig.defaultPlanName || '').trim()
+        const resolvedPrice = Math.max(0, Number(target?.priceVnd ?? siteConfig.defaultPriceVnd ?? 0))
         try {
           await defaultStorage.publicPages.setPagePaidStatus(albumId, {
             isPaid: nextPaid,
-            planName: siteConfig.defaultPlanName,
-            priceVnd: Number(siteConfig.defaultPriceVnd || 0),
+            planName: resolvedPlan,
+            priceVnd: resolvedPrice,
           })
           pages = pages.map((p) =>
-            p.id === albumId ? { ...p, isPaid: nextPaid, paidAt: nextPaid ? Date.now() : null } : p,
+            p.id === albumId
+              ? {
+                  ...p,
+                  isPaid: nextPaid,
+                  planName: resolvedPlan,
+                  priceVnd: resolvedPrice,
+                  paidAt: nextPaid ? Date.now() : null,
+                }
+              : p,
           )
           notice = {
             text: nextPaid
@@ -824,6 +927,31 @@ function createAdminController() {
     })
 
     root.addEventListener('submit', async (e) => {
+      if (e.target.matches('[data-billing-form]')) {
+        e.preventDefault()
+        const albumId = e.target.dataset.billingForm
+        const target = pages.find((p) => p.id === albumId)
+        const fd = new FormData(e.target)
+        const planName = String(fd.get('planName') || '').trim() || siteConfig.defaultPlanName
+        const priceVnd = Math.max(0, Number(fd.get('priceVnd') || 0))
+        try {
+          await defaultStorage.publicPages.setPagePaidStatus(albumId, {
+            isPaid: target?.isPaid === true,
+            planName,
+            priceVnd,
+          })
+          pages = pages.map((p) => (p.id === albumId ? { ...p, planName, priceVnd } : p))
+          notice = {
+            text: `Đã cập nhật gói "${planName}" (${formatVnd(priceVnd)}) cho trang "${albumId}".`,
+            kind: 'success',
+          }
+          editingBillingId = null
+        } catch (err) {
+          notice = { text: err?.message || 'Không thể lưu thông tin gói cước lên Firestore.', kind: 'error' }
+        }
+        renderDashboard()
+        return
+      }
       if (!e.target.matches('[data-site-config-form]')) return
       e.preventDefault()
       const fd = new FormData(e.target)
@@ -885,6 +1013,13 @@ function createAdminController() {
           input.focus()
           input.setSelectionRange(searchQuery.length, searchQuery.length)
         }
+      }
+    })
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && editingBillingId) {
+        editingBillingId = null
+        renderDashboard()
       }
     })
   }

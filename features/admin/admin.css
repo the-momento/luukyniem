@@ -605,3 +605,104 @@ body {
   }
 }
 
+.ad-page-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ad-page-plan-edit {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 195px;
+}
+
+.ad-page-plan-edit > input {
+  width: 100%;
+  padding: 0.32rem 0.5rem;
+  border-radius: 7px;
+  border: 1px solid var(--ad-border);
+  background: var(--ad-bg);
+  color: var(--ad-ink);
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.ad-page-plan-edit .ad-quota-edit {
+  margin-top: 0;
+}
+
+.ad-page-plan-edit .ad-quota-edit input {
+  width: 104px;
+}
+
+.ad-plan-summary {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+}
+
+.ad-plan-summary strong {
+  font-size: 0.84rem;
+}
+
+.ad-plan-summary small {
+  color: var(--ad-muted);
+  font-size: 0.78rem;
+}
+
+.ad-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.ad-modal-card {
+  width: min(100%, 440px);
+  border-radius: 16px;
+  border: 1px solid var(--ad-border);
+  background: var(--ad-surface, #161614);
+  color: var(--ad-ink);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.ad-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1.1rem 1.25rem;
+  border-bottom: 1px solid var(--ad-border);
+}
+
+.ad-modal-head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.ad-modal-head p {
+  margin: 0.25rem 0 0;
+  font-size: 0.78rem;
+  color: var(--ad-muted);
+}
+
+.ad-modal-body {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.15rem 1.25rem;
+}
+
+.ad-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  padding: 0.95rem 1.25rem;
+  border-top: 1px solid var(--ad-border);
+}
+

@@ -230,6 +230,13 @@ function buildAuthMarkup({
           ${googleIconSvg()}
           <span>Tiếp tục bằng Google / Gmail</span>
         </button>
+        <p class="auth-google-terms">
+          Bằng việc tiếp tục với Google, bạn đồng ý với
+          <button type="button" class="skn-inline-link" data-open-legal="terms">Điều khoản sử dụng</button>
+          &amp;
+          <button type="button" class="skn-inline-link" data-open-legal="privacy">Chính sách bảo mật</button>
+          của LuuKyNiem.com.
+        </p>
         <div class="auth-divider">hoặc tài khoản riêng</div>
         <div class="auth-tabs" role="tablist" aria-label="Chọn đăng nhập hoặc tạo tài khoản">
           <button type="button" class="auth-tab" role="tab" data-auth-tab="login" aria-selected="${mode === 'login'}">Đăng nhập</button>
@@ -582,6 +589,8 @@ export function init(context) {
       profile = null
     }
     try {
+      const resolvedTermsAt = profile?.termsAcceptedAt || extra.termsAcceptedAt || ''
+      const resolvedTermsVersion = profile?.termsVersion || extra.termsVersion || ''
       profile = await storage.auth.saveUserProfile({
         displayName: profile?.displayName || displayName,
         username: profile?.username || username,
@@ -591,8 +600,8 @@ export function init(context) {
         linkedGmail: verifiedGmail ? email : profile?.linkedGmail || extra.linkedGmail || '',
         gmailVerified: verifiedGmail || Boolean(profile?.gmailVerified && user.emailVerified),
         authProvider: isGoogle ? 'google' : 'password',
-        termsAcceptedAt: extra.termsAcceptedAt || profile?.termsAcceptedAt || null,
-        termsVersion: extra.termsVersion || profile?.termsVersion || '',
+        ...(resolvedTermsAt ? { termsAcceptedAt: resolvedTermsAt } : {}),
+        ...(resolvedTermsVersion ? { termsVersion: resolvedTermsVersion } : {}),
       })
       if (profile.linkedGmail && isGmailAddress(profile.linkedGmail)) {
         await storage.auth.registerDirectoryEntry(profile.linkedGmail, {
@@ -634,7 +643,10 @@ export function init(context) {
     renderGate({ status: 'Đang mở đăng nhập Google / Gmail…' })
     try {
       const user = await storage.auth.signInWithGoogle()
-      const session = await syncFirebaseProfile(user)
+      const session = await syncFirebaseProfile(user, {
+        termsAcceptedAt: new Date().toISOString(),
+        termsVersion: CURRENT_TERMS_VERSION,
+      })
       finishGate(session)
     } catch (err) {
       renderGate({

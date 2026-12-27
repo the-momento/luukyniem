@@ -152,6 +152,8 @@ let homeFilter = 'all'
 let indexFilter = 'all'
 let indexQuery = ''
 let circleScope = 'couple'
+let circleTab = 'friends'
+let ownerPreviewAlbum = null
 let showHiddenPanel = false
 let page
 let transition
@@ -1528,12 +1530,36 @@ function render(initial = false, keepScroll = false) {
   main.querySelectorAll('[data-enter]').forEach((el) => entrances.observe(el))
   updateChapters()
   updateCaseFabDock(activeAlbum)
+  syncPrimaryNavCurrent()
   if (isTopMenuOpen) syncTopMenuUI()
+}
+
+function syncPrimaryNavCurrent() {
+  const navKey =
+    page === 'index'
+      ? 'index'
+      : page === 'post' || page === 'edit'
+        ? 'post'
+        : page === 'circle'
+          ? 'circle'
+          : 'work'
+  document.querySelectorAll('[data-primary-nav] [data-nav-key], [data-mobile-nav] [data-nav-key]').forEach((el) => {
+    if (el.dataset.navKey === navKey) el.setAttribute('aria-current', 'page')
+    else el.removeAttribute('aria-current')
+  })
 }
 
 history.scrollRestoration = 'manual'
 let navigation = 0
 function changePage() {
+  if (ownerPreviewAlbum) {
+    ownerPreviewAlbum = null
+    delete document.body.dataset.guestView
+    const menuBtn = document.querySelector('[data-toggle-top-menu]')
+    if (menuBtn) menuBtn.hidden = false
+    const audioBtn = document.querySelector('[data-audio-toggle]')
+    if (audioBtn) audioBtn.hidden = !Boolean(activeAudioRec && (activeAudioRec.blob || activeAudioRec.dataUrl))
+  }
   const id = ++navigation
   document.querySelector('#intro')?.remove()
   transition?.skipTransition()
@@ -2128,10 +2154,19 @@ document.addEventListener('click', async (e) => {
     return
   }
 
-  // Circle scope tab switcher
+  // Circle main tab & scope tab switchers
+  if (d.circleTab && ['friends', 'mine', 'shared'].includes(d.circleTab)) {
+    circleTab = d.circleTab
+    render(true, true)
+    return
+  }
   if (d.circleScope && SHARED_SCOPES.includes(d.circleScope)) {
     circleScope = d.circleScope
     render(true, true)
+    return
+  }
+  if ('exitGuestPreview' in d) {
+    exitOwnerGuestPreview()
     return
   }
 
@@ -3163,19 +3198,57 @@ async function bootstrap() {
     get homeFilter() { return homeFilter },
     get indexFilter() { return indexFilter },
     get circleScope() { return circleScope },
+    get circleTab() { return circleTab },
     get showHiddenPanel() { return showHiddenPanel },
     get openMenuSection() { return openMenuSection },
     get editingTimerId() { return editingTimerId },
     get timerNotice() { return timerNotice },
     get main() { return main },
-    get guestView() { return Boolean(context.state?.guestView?.enabled) },
+    get guestView() { return Boolean(context.state?.guestView?.enabled || ownerPreviewAlbum) },
     getAccessibleAlbums,
     getActivePrefs,
     getActiveSortOrder,
     getMemberById,
     getMemberDisplay,
     num,
+    enterGuestPreview(album) {
+      if (!album) return
+      ownerPreviewAlbum = { ...album, __isOwnerPreview: true }
+      document.body.dataset.page = 'case'
+      document.body.dataset.guestView = '1'
+      const menuBtn = document.querySelector('[data-toggle-top-menu]')
+      if (menuBtn) menuBtn.hidden = true
+      const audioBtn = document.querySelector('[data-audio-toggle]')
+      if (audioBtn) audioBtn.hidden = true
+      if (caseFabEl) caseFabEl.hidden = true
+      setPageColors(ownerPreviewAlbum)
+      main.innerHTML = study(ownerPreviewAlbum)
+      photos = [...main.querySelectorAll('.zoom')]
+      chapters = [...main.querySelectorAll('.chapter')]
+      main.querySelectorAll('[data-enter]').forEach((el) => entrances.observe(el))
+      updateChapters()
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    },
+    exitGuestPreview() {
+      exitOwnerGuestPreview()
+    },
+    async reloadAlbums() {
+      allAlbums = await MemoryStore.getAllAlbums()
+      refreshProjects()
+      render(true, true)
+    },
   })
+
+  function exitOwnerGuestPreview() {
+    if (!ownerPreviewAlbum) return
+    ownerPreviewAlbum = null
+    delete document.body.dataset.guestView
+    const menuBtn = document.querySelector('[data-toggle-top-menu]')
+    if (menuBtn) menuBtn.hidden = false
+    const audioBtn = document.querySelector('[data-audio-toggle]')
+    if (audioBtn) audioBtn.hidden = !Boolean(activeAudioRec && (activeAudioRec.blob || activeAudioRec.dataUrl))
+    render(true)
+  }
 
   async function start(session) {
     if (started) {
