@@ -534,3 +534,74 @@ body {
     max-width: 100%;
   }
 }
+
+.ad-link {
+  color: #ffda36;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ad-settings-form {
+  padding: 1.25rem;
+  display: grid;
+  gap: 1.5rem;
+}
+
+.ad-settings-section h3 {
+  margin: 0 0 0.85rem;
+  font-size: 0.92rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #ffda36;
+}
+
+.ad-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.95rem 1.1rem;
+}
+
+.ad-field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.ad-field.is-full {
+  grid-column: 1 / -1;
+}
+
+.ad-field span {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+.ad-field input {
+  width: 100%;
+  padding: 0.62rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid var(--ad-border);
+  background: var(--ad-bg);
+  color: var(--ad-ink);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.ad-field input:focus {
+  outline: 2px solid var(--ad-accent);
+  outline-offset: 1px;
+}
+
+.ad-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--ad-border);
+}
+
+@media (max-width: 760px) {
+  .ad-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

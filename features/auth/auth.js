@@ -11,6 +11,7 @@ import {
   recordFailedAttempt,
 } from '../../core/guard.js'
 import { isGmailAddress, normalizeEmail, normalizeUsername } from '../../storage/providers/firebaseProvider.js'
+import { CURRENT_TERMS_VERSION, renderLegalLinksRow } from '../legal/legal.js'
 
 const LOCAL_ACCOUNTS_KEY = 'skn_local_accounts_v1'
 const LOCAL_SESSION_KEY = 'skn_active_session_v1'
@@ -42,7 +43,7 @@ function randomHex(byteLen = 12) {
   return [...arr].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-export function validateAccountInput({ mode, username, displayName, password, gmail }) {
+export function validateAccountInput({ mode, username, displayName, password, gmail, termsAccepted }) {
   const cleanUser = normalizeUsername(username)
   const cleanEmail = normalizeEmail(gmail)
   const cleanName = String(displayName || '').trim()
@@ -53,6 +54,9 @@ export function validateAccountInput({ mode, username, displayName, password, gm
     if (String(password || '').length < 6) return 'Mật khẩu cần ít nhất 6 ký tự.'
     if (cleanEmail && !isGmailAddress(cleanEmail)) {
       return 'Vui lòng nhập đúng địa chỉ @gmail.com để liên kết bảo mật (hoặc để trống và liên kết sau).'
+    }
+    if (termsAccepted === false) {
+      return 'Vui lòng tích chọn đồng ý Điều khoản sử dụng & Chính sách bảo vệ dữ liệu cá nhân của LuuKyNiem.com.'
     }
     return ''
   }
@@ -251,7 +255,17 @@ function buildAuthMarkup({
                   <input type="email" name="gmail" autocomplete="email" placeholder="tenban@gmail.com" />
                   <small>Nếu bỏ trống, hệ thống sẽ nhắc liên kết Gmail sau khi đăng nhập để bảo mật và kết nối bạn bè.</small>
                 </label>
-                <button type="submit" class="auth-submit-btn">Tạo tài khoản &amp; Vào sổ</button>
+                <label class="auth-terms-row">
+                  <input type="checkbox" name="acceptTerms" value="1" required data-auth-terms-check />
+                  <span>
+                    Tôi đã đọc và đồng ý với
+                    <button type="button" class="skn-inline-link" data-open-legal="terms">Điều khoản sử dụng</button>
+                    &amp;
+                    <button type="button" class="skn-inline-link" data-open-legal="privacy">Chính sách bảo vệ dữ liệu cá nhân</button>
+                    của LuuKyNiem.com.
+                  </span>
+                </label>
+                <button type="submit" class="auth-submit-btn" data-auth-register-submit disabled>Tạo tài khoản &amp; Vào sổ</button>
               </form>`
             : `<form class="auth-form" data-auth-form="login">
                 <label class="auth-field">
@@ -272,6 +286,9 @@ function buildAuthMarkup({
         <p class="auth-security-note">
           <strong>Yêu cầu bảo mật:</strong> Tài khoản tạo bằng tên đăng nhập cần liên kết Gmail để bảo vệ quyền riêng tư, giải mã ảnh bảo mật và kết nối đúng ngăn với người thân.
         </p>
+        <div class="auth-legal-footer">
+          ${renderLegalLinksRow()}
+        </div>
       </div>`
 
   return `<div class="auth-visual">
@@ -574,6 +591,8 @@ export function init(context) {
         linkedGmail: verifiedGmail ? email : profile?.linkedGmail || extra.linkedGmail || '',
         gmailVerified: verifiedGmail || Boolean(profile?.gmailVerified && user.emailVerified),
         authProvider: isGoogle ? 'google' : 'password',
+        termsAcceptedAt: extra.termsAcceptedAt || profile?.termsAcceptedAt || null,
+        termsVersion: extra.termsVersion || profile?.termsVersion || '',
       })
       if (profile.linkedGmail && isGmailAddress(profile.linkedGmail)) {
         await storage.auth.registerDirectoryEntry(profile.linkedGmail, {
@@ -647,7 +666,7 @@ export function init(context) {
     return true
   }
 
-  async function handleLocalRegister({ displayName, username, password, gmail }) {
+  async function handleLocalRegister({ displayName, username, password, gmail, termsAcceptedAt, termsVersion }) {
     const cleanUser = normalizeUsername(username)
     const cleanEmail = normalizeEmail(gmail)
     const accounts = await readLocalAccounts()
@@ -668,6 +687,8 @@ export function init(context) {
       linkedGmail: cleanEmail,
       gmailVerified: Boolean(cleanEmail && isGmailAddress(cleanEmail)),
       authProvider: 'local',
+      termsAcceptedAt: termsAcceptedAt || new Date().toISOString(),
+      termsVersion: termsVersion || CURRENT_TERMS_VERSION,
       createdAt: Date.now(),
     }
     accounts.push(account)
@@ -741,7 +762,8 @@ export function init(context) {
       const username = String(data.get('username') || '').trim()
       const password = String(data.get('password') || '')
       const gmail = String(data.get('gmail') || '').trim()
-      const errMsg = validateAccountInput({ mode: 'register', username, displayName, password, gmail })
+      const termsAccepted = data.get('acceptTerms') === '1'
+      const errMsg = validateAccountInput({ mode: 'register', username, displayName, password, gmail, termsAccepted })
       if (errMsg) {
         renderGate({ status: errMsg, isError: true })
         return
@@ -751,6 +773,7 @@ export function init(context) {
         renderGate({ status: guard.message, isError: true })
         return
       }
+      const termsAcceptedAt = new Date().toISOString()
       renderGate({ status: 'Đang tạo tài khoản riêng…' })
       try {
         const res = await storage.auth.registerWithPassword({ username, password, email: gmail, displayName })
@@ -758,6 +781,8 @@ export function init(context) {
           username: res.username,
           linkedGmail: res.linkedGmail,
           displayName,
+          termsAcceptedAt,
+          termsVersion: CURRENT_TERMS_VERSION,
         })
         await storage.admin?.ensureQuota?.({
           uid: session.uid,
@@ -773,7 +798,14 @@ export function init(context) {
         const code = cloudErr?.code || ''
         if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
           try {
-            const localSession = await handleLocalRegister({ displayName, username, password, gmail })
+            const localSession = await handleLocalRegister({
+              displayName,
+              username,
+              password,
+              gmail,
+              termsAcceptedAt,
+              termsVersion: CURRENT_TERMS_VERSION,
+            })
             if (!isGmailSecuritySatisfied(localSession)) {
               renderGate({
                 session: localSession,
@@ -1102,6 +1134,12 @@ export function init(context) {
         e.preventDefault()
         const gmail = new FormData(e.target).get('gmail')
         handleLinkGmailManual(gmail)
+      }
+    })
+    el.addEventListener('change', (e) => {
+      if (e.target.matches('[data-auth-terms-check]')) {
+        const btn = el.querySelector('[data-auth-register-submit]')
+        if (btn) btn.disabled = !e.target.checked
       }
     })
   }

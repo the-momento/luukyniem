@@ -9,6 +9,7 @@ import { isAdminIdentity, isCleanupWorkerConfigured, SECURITY_CONFIG } from '../
 import { escapeHtml } from '../../core/dom.js'
 import { formatBytes } from '../../core/guard.js'
 import { defaultStorage } from '../../storage/storage.js'
+import { buildPublicAlbumUrl, DEFAULT_SITE_CONFIG, formatVnd } from '../legal/legal.js'
 
 const LOCAL_SESSION_KEY = 'skn_active_session_v1'
 const MODE_LABELS = {
@@ -67,6 +68,8 @@ function createAdminController() {
   let session = null
   let isDemoMode = false
   let quotas = []
+  let pages = []
+  let siteConfig = { ...DEFAULT_SITE_CONFIG }
   let activeTab = 'accounts'
   let searchQuery = ''
   let notice = { text: '', kind: 'info' }
@@ -210,6 +213,49 @@ function createAdminController() {
     }
 
     quotas.sort((a, b) => toMillis(b.lastActiveAt || b.updatedAt) - toMillis(a.lastActiveAt || a.updatedAt))
+
+    try {
+      const loadedCfg = await defaultStorage.siteConfig.getPublicConfig()
+      if (loadedCfg && typeof loadedCfg === 'object') {
+        siteConfig = { ...DEFAULT_SITE_CONFIG, ...loadedCfg }
+      }
+    } catch {
+      // Giữ cấu hình mặc định
+    }
+
+    try {
+      pages = await defaultStorage.publicPages.listAllPages()
+      if (isDemoMode && pages.length === 0) {
+        pages = [
+          {
+            id: 'da-lat-demo',
+            title: 'Chuyến đi Đà Lạt mùa sương',
+            ownerId: 'member-a',
+            ownerDisplay: 'an_demo',
+            category: 'couple',
+            shareMode: 'linked',
+            isPaid: true,
+            planName: siteConfig.defaultPlanName,
+            priceVnd: siteConfig.defaultPriceVnd,
+            paidAt: Date.now() - 3 * 24 * 60 * 60 * 1000,
+          },
+          {
+            id: 'com-nha-demo',
+            title: 'Mâm cơm gia đình cuối tuần',
+            ownerId: 'member-b',
+            ownerDisplay: 'binh_family',
+            category: 'family',
+            shareMode: 'linked',
+            isPaid: false,
+            planName: siteConfig.defaultPlanName,
+            priceVnd: siteConfig.defaultPriceVnd,
+            paidAt: null,
+          },
+        ]
+      }
+    } catch {
+      pages = []
+    }
   }
 
   function computeSummary() {
@@ -387,6 +433,156 @@ function createAdminController() {
       </div>`
   }
 
+  function renderPagesTable(list) {
+    if (!list.length) {
+      return '<div class="ad-empty">Chưa có trang kỷ niệm nào được đồng bộ lên hệ thống (các trang thuộc ngăn Bản thân luôn giữ riêng tư và không hiển thị ở đây).</div>'
+    }
+    const rows = list
+      .map((p) => {
+        const paid = p.isPaid === true
+        const shareUrl = buildPublicAlbumUrl(p.id)
+        const plan = p.planName || siteConfig.defaultPlanName || DEFAULT_SITE_CONFIG.defaultPlanName
+        const amount = Number(p.priceVnd ?? siteConfig.defaultPriceVnd ?? 0)
+        return `<tr>
+          <td class="ad-user-cell">
+            <strong>${escapeHtml(p.title || p.id)}</strong>
+            <small>ID: <code>${escapeHtml(p.id)}</code></small>
+            ${
+              paid
+                ? `<small><a href="./?id=${encodeURIComponent(p.id)}" target="_blank" rel="noopener" class="ad-link">Mở trang công khai ↗</a> (${escapeHtml(shareUrl)})</small>`
+                : '<small>Chưa mở chia sẻ công khai</small>'
+            }
+          </td>
+          <td>
+            <div><strong>${escapeHtml(p.ownerDisplay || p.ownerId || '—')}</strong></div>
+            <small style="color:var(--ad-muted)">Ngăn: ${escapeHtml(p.category || '—')} · ${escapeHtml(p.shareMode || 'linked')}</small>
+          </td>
+          <td>
+            <div><strong>${escapeHtml(plan)}</strong></div>
+            <small style="color:var(--ad-muted)">${escapeHtml(formatVnd(amount))}</small>
+          </td>
+          <td>
+            ${
+              paid
+                ? `<span class="ad-badge is-active">Đã mở khóa</span>
+                   <div style="font-size:0.74rem;color:var(--ad-muted);margin-top:0.3rem">Kích hoạt: ${escapeHtml(formatDateVi(p.paidAt))}</div>`
+                : `<span class="ad-badge is-suspended">Dùng thử</span>`
+            }
+          </td>
+          <td>
+            <div class="ad-actions-col">
+              ${
+                paid
+                  ? `<button type="button" class="ad-btn ad-btn-sm ad-btn-danger" data-toggle-paid="${escapeHtml(p.id)}" data-next-paid="0">Khóa lại</button>`
+                  : `<button type="button" class="ad-btn ad-btn-sm ad-btn-primary" data-toggle-paid="${escapeHtml(p.id)}" data-next-paid="1">Mở khóa (Kích hoạt)</button>`
+              }
+            </div>
+          </td>
+        </tr>`
+      })
+      .join('')
+
+    return `<div class="ad-card-head">
+        <div>
+          <h2>Quản lý Trang kỷ niệm &amp; Mở khóa Thanh toán</h2>
+          <p>Chỉ tài khoản Admin mới có quyền bật/tắt trạng thái <code>isPaid</code> trong Firestore. Trang ở chế độ Dùng thử không thể xem công khai qua Link/QR.</p>
+        </div>
+      </div>
+      <div class="ad-table-wrap">
+        <table class="ad-table">
+          <thead>
+            <tr>
+              <th>Trang kỷ niệm / Đường dẫn</th>
+              <th>Chủ sở hữu</th>
+              <th>Gói &amp; Số tiền</th>
+              <th>Trạng thái thanh toán</th>
+              <th>Thao tác 1 chạm</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`
+  }
+
+  function renderSettingsForm() {
+    const cfg = siteConfig
+    return `<div class="ad-card-head">
+        <div>
+          <h2>Cấu hình Thông tin Pháp lý, Liên hệ &amp; Thanh toán</h2>
+          <p>Chỉnh sửa trực tiếp tại đây không cần đụng tới mã nguồn. Thông tin này tự động hiển thị trên Footer pháp lý, Modal liên hệ và Hướng dẫn thanh toán cho khách hàng.</p>
+        </div>
+      </div>
+      <form class="ad-settings-form" data-site-config-form>
+        <div class="ad-settings-section">
+          <h3>Thông tin chủ sở hữu &amp; Pháp lý</h3>
+          <div class="ad-form-grid">
+            <label class="ad-field">
+              <span>Tên chủ sở hữu / Hộ kinh doanh</span>
+              <input type="text" name="ownerName" maxlength="120" value="${escapeHtml(cfg.ownerName || '')}" placeholder="Ví dụ: Hộ KD Sổ Kỷ Niệm" />
+            </label>
+            <label class="ad-field">
+              <span>Mã số thuế (MST)</span>
+              <input type="text" name="taxCode" maxlength="60" value="${escapeHtml(cfg.taxCode || 'Đang cập nhật')}" placeholder="Đang cập nhật" />
+            </label>
+            <label class="ad-field">
+              <span>Email hỗ trợ (để trống nếu chưa điền)</span>
+              <input type="email" name="supportEmail" maxlength="120" value="${escapeHtml(cfg.supportEmail || '')}" placeholder="hotro@luukyniem.com" />
+            </label>
+            <label class="ad-field">
+              <span>Zalo / Số điện thoại</span>
+              <input type="text" name="supportPhone" maxlength="60" value="${escapeHtml(cfg.supportPhone || '')}" placeholder="09xx xxx xxx" />
+            </label>
+            <label class="ad-field is-full">
+              <span>Địa chỉ liên hệ</span>
+              <input type="text" name="address" maxlength="240" value="${escapeHtml(cfg.address || '')}" placeholder="Số nhà, đường, phường/xã, tỉnh/thành" />
+            </label>
+          </div>
+        </div>
+
+        <div class="ad-settings-section">
+          <h3>Cấu hình Gói mở khóa &amp; Chuyển khoản</h3>
+          <div class="ad-form-grid">
+            <label class="ad-field">
+              <span>Tên gói mặc định</span>
+              <input type="text" name="defaultPlanName" maxlength="80" value="${escapeHtml(cfg.defaultPlanName || '')}" placeholder="Gói Mở Khóa Trang Kỷ Niệm" />
+            </label>
+            <label class="ad-field">
+              <span>Giá gói mặc định (VNĐ)</span>
+              <input type="number" name="defaultPriceVnd" min="0" step="1000" value="${Number(cfg.defaultPriceVnd || 0)}" placeholder="0" />
+            </label>
+            <label class="ad-field">
+              <span>Tên ngân hàng</span>
+              <input type="text" name="bankName" maxlength="80" value="${escapeHtml(cfg.bankName || '')}" placeholder="Ví dụ: Vietcombank / MB Bank" />
+            </label>
+            <label class="ad-field">
+              <span>Số tài khoản</span>
+              <input type="text" name="bankAccountNumber" maxlength="60" value="${escapeHtml(cfg.bankAccountNumber || '')}" placeholder="Số tài khoản nhận tiền" />
+            </label>
+            <label class="ad-field">
+              <span>Chủ tài khoản</span>
+              <input type="text" name="bankAccountHolder" maxlength="120" value="${escapeHtml(cfg.bankAccountHolder || '')}" placeholder="NGUYEN VAN A" />
+            </label>
+            <label class="ad-field">
+              <span>Tiền tố nội dung chuyển khoản</span>
+              <input type="text" name="bankTransferPrefix" maxlength="24" value="${escapeHtml(cfg.bankTransferPrefix || 'SKN')}" placeholder="SKN" />
+            </label>
+            <label class="ad-field is-full">
+              <span>URL ảnh QR chuyển khoản (tùy chọn — ưu tiên ảnh trên media.luukyniem.com hoặc VietQR)</span>
+              <input type="url" name="bankQrUrl" maxlength="512" value="${escapeHtml(cfg.bankQrUrl || '')}" placeholder="https://media.luukyniem.com/qr-bank.png" />
+            </label>
+            <label class="ad-field is-full">
+              <span>Chuỗi tạo QR tự động (tùy chọn — dùng nếu không có URL ảnh QR ở trên)</span>
+              <input type="text" name="bankQrPayload" maxlength="200" value="${escapeHtml(cfg.bankQrPayload || '')}" placeholder="Ví dụ chuỗi VietQR hoặc nội dung chuyển khoản" />
+            </label>
+          </div>
+        </div>
+
+        <div class="ad-settings-actions">
+          <button type="submit" class="ad-btn ad-btn-primary">Lưu cấu hình Pháp lý &amp; Thanh toán</button>
+        </div>
+      </form>`
+  }
+
   function renderDashboard() {
     const sum = computeSummary()
     const query = searchQuery.trim().toLowerCase()
@@ -453,10 +649,16 @@ function createAdminController() {
         <div class="ad-toolbar">
           <div class="ad-tabs" role="tablist" aria-label="Chuyển mục quản trị">
             <button type="button" class="ad-tab" role="tab" data-tab="accounts" aria-selected="${activeTab === 'accounts'}">
-              Danh sách tài khoản (${quotas.length})
+              Tài khoản (${quotas.length})
+            </button>
+            <button type="button" class="ad-tab" role="tab" data-tab="pages" aria-selected="${activeTab === 'pages'}">
+              Trang &amp; Thanh toán (${pages.length})
+            </button>
+            <button type="button" class="ad-tab" role="tab" data-tab="settings" aria-selected="${activeTab === 'settings'}">
+              Pháp lý &amp; Thanh toán
             </button>
             <button type="button" class="ad-tab" role="tab" data-tab="trash" aria-selected="${activeTab === 'trash'}">
-              Thùng rác &amp; Dọn dẹp (${quotas.filter((q) => q.status === 'trash').length})
+              Thùng rác (${quotas.filter((q) => q.status === 'trash').length})
             </button>
           </div>
           ${
@@ -475,7 +677,11 @@ function createAdminController() {
                      <p>Admin tuyệt đối không đọc được nội dung riêng tư đã mã hóa AES-GCM và không biết mật khẩu khách hàng. Khi tắt mode của tài khoản nào, lần mở trang tiếp theo mode đó sẽ tự ẩn.</p>
                    </div>
                  </div>${renderAccountsTable(filtered)}`
-              : renderTrashTable()
+              : activeTab === 'pages'
+                ? renderPagesTable(pages)
+                : activeTab === 'settings'
+                  ? renderSettingsForm()
+                  : renderTrashTable()
           }
         </section>
       </main>`
@@ -543,7 +749,33 @@ function createAdminController() {
       }
       const tabBtn = e.target.closest('[data-tab]')
       if (tabBtn) {
-        activeTab = tabBtn.dataset.tab === 'trash' ? 'trash' : 'accounts'
+        const nextTab = tabBtn.dataset.tab
+        activeTab = ['accounts', 'pages', 'settings', 'trash'].includes(nextTab) ? nextTab : 'accounts'
+        renderDashboard()
+        return
+      }
+      const paidBtn = e.target.closest('[data-toggle-paid]')
+      if (paidBtn) {
+        const albumId = paidBtn.dataset.togglePaid
+        const nextPaid = paidBtn.dataset.nextPaid === '1'
+        try {
+          await defaultStorage.publicPages.setPagePaidStatus(albumId, {
+            isPaid: nextPaid,
+            planName: siteConfig.defaultPlanName,
+            priceVnd: Number(siteConfig.defaultPriceVnd || 0),
+          })
+          pages = pages.map((p) =>
+            p.id === albumId ? { ...p, isPaid: nextPaid, paidAt: nextPaid ? Date.now() : null } : p,
+          )
+          notice = {
+            text: nextPaid
+              ? `Đã mở khóa (kích hoạt) chia sẻ công khai cho trang "${albumId}".`
+              : `Đã khóa lại trang "${albumId}" về chế độ Dùng thử.`,
+            kind: 'success',
+          }
+        } catch (err) {
+          notice = { text: err?.message || 'Không thể cập nhật trạng thái thanh toán.', kind: 'error' }
+        }
         renderDashboard()
         return
       }
@@ -589,6 +821,40 @@ function createAdminController() {
           renderDashboard()
         }
       }
+    })
+
+    root.addEventListener('submit', async (e) => {
+      if (!e.target.matches('[data-site-config-form]')) return
+      e.preventDefault()
+      const fd = new FormData(e.target)
+      const nextCfg = {
+        ownerName: String(fd.get('ownerName') || '').trim(),
+        taxCode: String(fd.get('taxCode') || 'Đang cập nhật').trim() || 'Đang cập nhật',
+        supportEmail: String(fd.get('supportEmail') || '').trim(),
+        supportPhone: String(fd.get('supportPhone') || '').trim(),
+        address: String(fd.get('address') || '').trim(),
+        defaultPlanName: String(fd.get('defaultPlanName') || '').trim(),
+        defaultPriceVnd: Math.max(0, Number(fd.get('defaultPriceVnd') || 0)),
+        bankName: String(fd.get('bankName') || '').trim(),
+        bankAccountNumber: String(fd.get('bankAccountNumber') || '').trim(),
+        bankAccountHolder: String(fd.get('bankAccountHolder') || '').trim(),
+        bankTransferPrefix: String(fd.get('bankTransferPrefix') || 'SKN').trim() || 'SKN',
+        bankQrUrl: String(fd.get('bankQrUrl') || '').trim(),
+        bankQrPayload: String(fd.get('bankQrPayload') || '').trim(),
+      }
+      try {
+        const saved = await defaultStorage.siteConfig.savePublicConfig(nextCfg)
+        siteConfig = { ...DEFAULT_SITE_CONFIG, ...saved }
+        notice = {
+          text: isDemoMode
+            ? 'Đã lưu cấu hình Pháp lý & Thanh toán (cục bộ localProvider).'
+            : 'Đã lưu cấu hình Pháp lý & Thanh toán lên Firestore (site_config/public).',
+          kind: 'success',
+        }
+      } catch (err) {
+        notice = { text: err?.message || 'Không thể lưu cấu hình. Kiểm tra quyền Admin.', kind: 'error' }
+      }
+      renderDashboard()
     })
 
     root.addEventListener('change', async (e) => {

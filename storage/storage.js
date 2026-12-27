@@ -1230,10 +1230,21 @@ export function createStorageAdapter(deps = {}) {
       shareMode: isSolo ? 'private' : album.shareMode || 'linked',
       allowedMembers: isSolo ? [] : Array.isArray(album.allowedMembers) ? album.allowedMembers : [],
       allowPhotoReuse: isSolo ? false : album.allowPhotoReuse !== false,
+      isPaid: Boolean(album.isPaid === true),
+      planName: String(album.planName || ''),
+      priceVnd: Math.max(0, Number(album.priceVnd || 0)),
+      paidAt: album.paidAt ?? null,
       updatedAt: Date.now(),
       createdAt: album.createdAt || Date.now(),
     }
     await idbPut(STORES.albums, clean)
+    if (useCloudAuth && activeUid && !isSolo) {
+      try {
+        await firebase.saveAlbumToCloud(clean)
+      } catch {
+        // Giữ lưu cục bộ ổn định nếu mạng/quyền Firestore tạm thời gián đoạn
+      }
+    }
     return clean
   }
 
@@ -1514,6 +1525,107 @@ export function createStorageAdapter(deps = {}) {
     return `${dd}/${mm}/${yyyy}`
   }
 
+  // ==========================================================
+  // 4. SITE CONFIG CÔNG KHAI & CHIA SẺ TRANG / MỞ KHÓA THANH TOÁN
+  // ==========================================================
+
+  const LOCAL_SITE_CONFIG_KEY = 'siteConfigPublic_v1'
+
+  async function getPublicSiteConfig() {
+    try {
+      const remote = await firebase.getSitePublicConfig()
+      if (remote && typeof remote === 'object') {
+        await setMeta(LOCAL_SITE_CONFIG_KEY, remote).catch(() => {})
+        return remote
+      }
+    } catch {
+      // Fallback sang localProvider nếu offline hoặc chưa cấu hình
+    }
+    const localCfg = await getMeta(LOCAL_SITE_CONFIG_KEY, null)
+    return localCfg && typeof localCfg === 'object' ? localCfg : null
+  }
+
+  async function savePublicSiteConfig(cfg = {}) {
+    if (useCloudAuth && activeUid) {
+      await firebase.saveSitePublicConfig(cfg)
+    }
+    const saved = { ...cfg, updatedAt: Date.now() }
+    await setMeta(LOCAL_SITE_CONFIG_KEY, saved)
+    return saved
+  }
+
+  const siteConfigApi = {
+    getPublicConfig: getPublicSiteConfig,
+    savePublicConfig: savePublicSiteConfig,
+  }
+
+  async function getPublicAlbum(albumId) {
+    const id = String(albumId || '').trim()
+    if (!id) return null
+    try {
+      const remote = await firebase.getPublicAlbumById(id)
+      if (remote) {
+        const cover =
+          remote.cover ||
+          remote.coverMedia?.url ||
+          (Array.isArray(remote.gallery) && remote.gallery[0]?.src) ||
+          ''
+        return { ...remote, cover }
+      }
+    } catch {
+      // Fallback local khi kiểm thử ngoại tuyến
+    }
+    const localAlbums = await getAllAlbums()
+    return localAlbums.find((a) => a.id === id) || null
+  }
+
+  async function listAllPages() {
+    if (useCloudAuth && activeUid) {
+      try {
+        const cloudList = await firebase.listAlbumsForAdmin()
+        if (Array.isArray(cloudList)) return cloudList
+      } catch {
+        // Fallback local
+      }
+    }
+    const all = await getAllAlbums()
+    return all.filter((a) => a.category !== 'solo')
+  }
+
+  async function setPagePaidStatus(albumId, { isPaid, planName, priceVnd } = {}) {
+    const id = String(albumId || '').trim()
+    if (!id) throw new Error('Thiếu mã trang kỷ niệm.')
+    const paid = Boolean(isPaid)
+    if (useCloudAuth && activeUid) {
+      try {
+        await firebase.setAlbumPaidStatus(id, { isPaid: paid, planName, priceVnd })
+      } catch {
+        // Fallback cập nhật cục bộ để kiểm thử trong localProvider
+      }
+    }
+    const all = await getAllAlbums()
+    const target = all.find((a) => a.id === id)
+    if (target) {
+      const updated = {
+        ...target,
+        isPaid: paid,
+        paidAt: paid ? Date.now() : null,
+        ...(planName !== undefined ? { planName: String(planName || '') } : {}),
+        ...(priceVnd !== undefined ? { priceVnd: Math.max(0, Number(priceVnd || 0)) } : {}),
+        updatedAt: Date.now(),
+      }
+      await idbPut(STORES.albums, updated)
+      return updated
+    }
+    return { id, isPaid: paid, planName, priceVnd }
+  }
+
+  const publicPagesApi = {
+    getPublicAlbum,
+    listAllPages,
+    setPagePaidStatus,
+  }
+
   return {
     // Multi-provider adapter API
     uploadMedia,
@@ -1527,6 +1639,8 @@ export function createStorageAdapter(deps = {}) {
     admin: adminApi,
     privateRooms: privateRoomsApi,
     recovery: recoveryApi,
+    siteConfig: siteConfigApi,
+    publicPages: publicPagesApi,
     getMeta,
     setMeta,
     // Existing domain API (100% UI compatibility)

@@ -66,6 +66,49 @@ async function startApp() {
     manifest: FEATURE_MANIFEST,
   })
 
+  const params = new URLSearchParams(globalThis.location?.search || '')
+  const publicId = String(params.get('id') || '').trim()
+  const portfolioFeature = context.getFeature('portfolio')
+
+  if (publicId) {
+    const authGate = document.getElementById('auth-gate')
+    if (authGate) {
+      authGate.hidden = true
+      authGate.setAttribute('hidden', '')
+    }
+    document.documentElement.classList.remove('has-auth-gate')
+    document.documentElement.classList.add('is-public-guest-view')
+
+    let publicAlbum = null
+    if (defaultStorage.publicPages?.getPublicAlbum) {
+      publicAlbum = await withTimeout(defaultStorage.publicPages.getPublicAlbum(publicId), 4000, null)
+    }
+
+    if (
+      publicAlbum &&
+      publicAlbum.category !== 'solo' &&
+      publicAlbum.shareMode !== 'private' &&
+      publicAlbum.isPaid === true &&
+      portfolioFeature &&
+      typeof portfolioFeature.startGuestView === 'function'
+    ) {
+      context.state.guestView = { enabled: true, albumId: publicId, album: publicAlbum }
+      await portfolioFeature.startGuestView(publicAlbum)
+      return
+    }
+
+    const main = document.querySelector('main')
+    if (main) {
+      main.innerHTML = `<div class="lost">
+        <h1>Trang kỷ niệm chưa mở chia sẻ công khai</h1>
+        <p class="copy">Đường dẫn này không tồn tại, đang ở chế độ riêng tư, hoặc chưa được kích hoạt mở khóa chia sẻ công khai.</p>
+        <a href="./" class="action">Về trang chủ LuuKyNiem.com →</a>
+      </div>`
+    }
+    document.title = 'Chưa mở chia sẻ — Sổ Kỷ Niệm'
+    return
+  }
+
   const authFeature = context.getFeature('auth')
   let session = null
   if (authFeature && typeof authFeature.requireAuth === 'function') {
@@ -112,7 +155,6 @@ async function startApp() {
     }
   }
 
-  const portfolioFeature = context.getFeature('portfolio')
   if (portfolioFeature && typeof portfolioFeature.start === 'function') {
     await portfolioFeature.start(session)
   }

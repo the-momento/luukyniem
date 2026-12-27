@@ -3168,6 +3168,7 @@ async function bootstrap() {
     get editingTimerId() { return editingTimerId },
     get timerNotice() { return timerNotice },
     get main() { return main },
+    get guestView() { return Boolean(context.state?.guestView?.enabled) },
     getAccessibleAlbums,
     getActivePrefs,
     getActiveSortOrder,
@@ -3201,5 +3202,37 @@ async function bootstrap() {
     await bootstrap()
   }
 
-  return { start }
+  async function startGuestView(publicAlbum) {
+    if (!publicAlbum) return
+    started = true
+    page = 'case'
+    document.body.dataset.page = 'case'
+    document.body.dataset.guestView = '1'
+    const menuBtn = document.querySelector('[data-toggle-top-menu]')
+    if (menuBtn) menuBtn.hidden = true
+    const audioBtn = document.querySelector('[data-audio-toggle]')
+    if (audioBtn) audioBtn.hidden = true
+
+    const normalized = {
+      ...publicAlbum,
+      cover:
+        publicAlbum.cover ||
+        publicAlbum.coverMedia?.url ||
+        (Array.isArray(publicAlbum.gallery) && publicAlbum.gallery[0]?.src) ||
+        '',
+      allowPhotoReuse: false,
+    }
+    allAlbums = [normalized]
+    projects = [normalized]
+    setPageColors(normalized)
+    main.innerHTML = study(normalized)
+    document.title = `${normalized.title || 'Kỷ niệm'} — LuuKyNiem.com`
+    photos = [...main.querySelectorAll('.zoom')]
+    chapters = [...main.querySelectorAll('.chapter')]
+    main.querySelectorAll('[data-enter]').forEach((el) => entrances.observe(el))
+    updateChapters()
+    if (caseFabEl) caseFabEl.hidden = true
+  }
+
+  return { start, startGuestView }
 }

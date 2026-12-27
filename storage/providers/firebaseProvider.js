@@ -163,6 +163,8 @@ export function createFirebaseProvider() {
             authProvider: ['google', 'password', 'local'].includes(profile.authProvider)
               ? profile.authProvider
               : 'google',
+            ...(profile.termsAcceptedAt ? { termsAcceptedAt: String(profile.termsAcceptedAt).slice(0, 40) } : {}),
+            ...(profile.termsVersion ? { termsVersion: String(profile.termsVersion).slice(0, 32) } : {}),
             createdAt: now,
             updatedAt: now,
           }
@@ -180,6 +182,12 @@ export function createFirebaseProvider() {
           authProvider: ['google', 'password', 'local'].includes(profile.authProvider)
             ? profile.authProvider
             : snap.data().authProvider || 'google',
+          ...(profile.termsAcceptedAt && !snap.data().termsAcceptedAt
+            ? { termsAcceptedAt: String(profile.termsAcceptedAt).slice(0, 40) }
+            : {}),
+          ...(profile.termsVersion && !snap.data().termsVersion
+            ? { termsVersion: String(profile.termsVersion).slice(0, 32) }
+            : {}),
           updatedAt: now,
         }
         await fsMod.updateDoc(ref, patch)
@@ -519,6 +527,182 @@ export function createFirebaseProvider() {
         return snap.exists() ? { id: snap.id, ...snap.data() } : null
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.GET, docPath)
+      }
+    },
+
+    async saveAlbumToCloud(album) {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      const uid = auth.currentUser?.uid
+      if (!uid) return null
+      const id = String(album?.id || '')
+        .replace(/[^a-zA-Z0-9_\-]/g, '-')
+        .slice(0, 128)
+      if (!id) return null
+      const category = ['solo', 'couple', 'family', 'friends', 'pets'].includes(album?.category)
+        ? album.category
+        : 'couple'
+      const isSolo = category === 'solo'
+      const docPath = `albums/${id}`
+      const cleanGallery = (Array.isArray(album?.gallery) ? album.gallery : [])
+        .slice(0, 60)
+        .map((ph) => {
+          const rawSrc = String(ph?.src || '')
+          const safeSrc = rawSrc.startsWith('data:') && rawSrc.length > 2000 ? '' : rawSrc.slice(0, 1200)
+          return {
+            src: safeSrc,
+            caption: String(ph?.caption || '').slice(0, 160),
+            alt: String(ph?.alt || '').slice(0, 160),
+            credit: String(ph?.credit || '').slice(0, 80),
+            ...(ph?.media && typeof ph.media === 'object' ? { media: ph.media } : {}),
+          }
+        })
+      const baseFields = {
+        ownerDisplay: String(album?.ownerDisplay || '').slice(0, 80),
+        title: String(album?.title || 'Kỷ niệm').trim().slice(0, 80) || 'Kỷ niệm',
+        category,
+        shareMode: isSolo
+          ? 'private'
+          : ['private', 'linked', 'selected'].includes(album?.shareMode)
+            ? album.shareMode
+            : 'linked',
+        allowedUids: isSolo
+          ? []
+          : (Array.isArray(album?.allowedUids)
+              ? album.allowedUids
+              : Array.isArray(album?.allowedMembers)
+                ? album.allowedMembers
+                : []
+            )
+              .map((u) => String(u || '').trim())
+              .filter(Boolean)
+              .slice(0, 50),
+        allowPhotoReuse: isSolo ? false : Boolean(album?.allowPhotoReuse),
+        date: String(album?.date || '').slice(0, 32),
+        year: Number(album?.year || new Date().getFullYear()),
+        location: String(album?.location || 'Việt Nam').slice(0, 120),
+        people: String(album?.people || '').slice(0, 120),
+        surface: String(album?.surface || '#ff5b36').slice(0, 16),
+        color: String(album?.color || '#14110f').slice(0, 16),
+        lead: String(album?.lead || '').slice(0, 240),
+        story: String(album?.story || '').slice(0, 4000),
+        quote: String(album?.quote || '').slice(0, 300),
+        coverMedia:
+          album?.coverMedia && typeof album.coverMedia === 'object'
+            ? album.coverMedia
+            : album?.cover && !String(album.cover).startsWith('data:')
+              ? { url: String(album.cover).slice(0, 1200) }
+              : {},
+        gallery: cleanGallery,
+        status: album?.status === 'trash' ? 'trash' : 'active',
+        deletedAt: album?.deletedAt ?? null,
+        updatedAt: fsMod.serverTimestamp(),
+      }
+      try {
+        const ref = fsMod.doc(db, 'albums', id)
+        const snap = await fsMod.getDoc(ref)
+        if (!snap.exists()) {
+          await fsMod.setDoc(ref, {
+            id,
+            ownerId: uid,
+            ...baseFields,
+            isPaid: false,
+            planName: String(album?.planName || '').slice(0, 80),
+            priceVnd: Math.max(0, Number(album?.priceVnd || 0)),
+            paidAt: null,
+            createdAt: fsMod.serverTimestamp(),
+          })
+          return { id, ownerId: uid, ...baseFields, isPaid: false }
+        }
+        await fsMod.updateDoc(ref, baseFields)
+        return { ...snap.data(), ...baseFields }
+      } catch (err) {
+        handleFirestoreError(auth, err, OperationType.WRITE, docPath)
+      }
+    },
+
+    async getPublicAlbumById(albumId) {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      const id = String(albumId || '').trim()
+      if (!id) return null
+      const docPath = `albums/${id}`
+      try {
+        const snap = await fsMod.getDoc(fsMod.doc(db, 'albums', id))
+        return snap.exists() ? { id: snap.id, ...snap.data() } : null
+      } catch (err) {
+        if (err?.code === 'permission-denied') return null
+        handleFirestoreError(auth, err, OperationType.GET, docPath)
+      }
+    },
+
+    async listAlbumsForAdmin() {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      try {
+        const q = fsMod.query(fsMod.collection(db, 'albums'), fsMod.limit(200))
+        const snap = await fsMod.getDocs(q)
+        return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      } catch (err) {
+        handleFirestoreError(auth, err, OperationType.LIST, 'albums')
+      }
+    },
+
+    async setAlbumPaidStatus(albumId, { isPaid, planName, priceVnd } = {}) {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      const id = String(albumId || '').trim()
+      if (!id) throw new Error('Thiếu mã trang kỷ niệm.')
+      const docPath = `albums/${id}`
+      const paid = Boolean(isPaid)
+      const patch = {
+        isPaid: paid,
+        paidAt: paid ? Date.now() : null,
+        updatedAt: fsMod.serverTimestamp(),
+      }
+      if (planName !== undefined) patch.planName = String(planName || '').slice(0, 80)
+      if (priceVnd !== undefined) patch.priceVnd = Math.max(0, Number(priceVnd || 0))
+      try {
+        await fsMod.updateDoc(fsMod.doc(db, 'albums', id), patch)
+        return { id, ...patch }
+      } catch (err) {
+        handleFirestoreError(auth, err, OperationType.UPDATE, docPath)
+      }
+    },
+
+    async getSitePublicConfig() {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      const docPath = 'site_config/public'
+      try {
+        const snap = await fsMod.getDoc(fsMod.doc(db, 'site_config', 'public'))
+        return snap.exists() ? snap.data() : null
+      } catch (err) {
+        if (err?.code === 'permission-denied') return null
+        handleFirestoreError(auth, err, OperationType.GET, docPath)
+      }
+    },
+
+    async saveSitePublicConfig(cfg = {}) {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      const docPath = 'site_config/public'
+      const payload = {
+        ownerName: String(cfg.ownerName || '').trim().slice(0, 120),
+        taxCode: String(cfg.taxCode || 'Đang cập nhật').trim().slice(0, 60),
+        supportEmail: normalizeEmail(cfg.supportEmail || ''),
+        supportPhone: String(cfg.supportPhone || '').trim().slice(0, 60),
+        address: String(cfg.address || '').trim().slice(0, 240),
+        defaultPlanName: String(cfg.defaultPlanName || '').trim().slice(0, 80),
+        defaultPriceVnd: Math.max(0, Number(cfg.defaultPriceVnd || 0)),
+        bankName: String(cfg.bankName || '').trim().slice(0, 80),
+        bankAccountNumber: String(cfg.bankAccountNumber || '').trim().slice(0, 60),
+        bankAccountHolder: String(cfg.bankAccountHolder || '').trim().slice(0, 120),
+        bankTransferPrefix: String(cfg.bankTransferPrefix || 'SKN').trim().slice(0, 24),
+        bankQrUrl: String(cfg.bankQrUrl || '').trim().slice(0, 512),
+        bankQrPayload: String(cfg.bankQrPayload || '').trim().slice(0, 200),
+        updatedAt: fsMod.serverTimestamp(),
+      }
+      try {
+        const ref = fsMod.doc(db, 'site_config', 'public')
+        await fsMod.setDoc(ref, payload, { merge: true })
+        return { ...payload, updatedAt: Date.now() }
+      } catch (err) {
+        handleFirestoreError(auth, err, OperationType.WRITE, docPath)
       }
     },
   }

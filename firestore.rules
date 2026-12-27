@@ -49,7 +49,7 @@ service cloud.firestore {
     // --- Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'username', 'displayName', 'code', 'gmailVerified', 'authProvider', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'username', 'displayName', 'code', 'role', 'accent', 'linkedGmail', 'gmailVerified', 'authProvider', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'displayName', 'code', 'role', 'accent', 'linkedGmail', 'gmailVerified', 'authProvider', 'termsAcceptedAt', 'termsVersion', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 40
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
@@ -59,6 +59,8 @@ service cloud.firestore {
         && isValidOptionalString(data, 'linkedGmail', 120)
         && data.gmailVerified is bool
         && data.authProvider in ['google', 'password', 'local']
+        && isValidOptionalString(data, 'termsAcceptedAt', 40)
+        && isValidOptionalString(data, 'termsVersion', 32)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -76,7 +78,7 @@ service cloud.firestore {
 
     function isValidAlbum(data, albumId) {
       return data.keys().hasAll(['id', 'ownerId', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'gallery', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'date', 'year', 'location', 'people', 'surface', 'color', 'lead', 'story', 'quote', 'coverMedia', 'gallery', 'status', 'deletedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'date', 'year', 'location', 'people', 'surface', 'color', 'lead', 'story', 'quote', 'coverMedia', 'gallery', 'status', 'deletedAt', 'isPaid', 'planName', 'priceVnd', 'paidAt', 'createdAt', 'updatedAt'])
         && data.id is string && data.id == albumId
         && data.ownerId is string && isValidId(data.ownerId)
         && isValidOptionalString(data, 'ownerDisplay', 80)
@@ -99,7 +101,34 @@ service cloud.firestore {
         && data.gallery is list && data.gallery.size() <= 60 && (data.gallery.size() == 0 || data.gallery[0] is map)
         && (!('status' in data) || data.status in ['active', 'trash'])
         && (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number)
+        && (!('isPaid' in data) || data.isPaid is bool)
+        && isValidOptionalString(data, 'planName', 80)
+        && (!('priceVnd' in data) || (data.priceVnd is number && data.priceVnd >= 0))
+        && (!('paidAt' in data) || data.paidAt == null || data.paidAt is number)
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly([
+          'ownerName', 'taxCode', 'supportEmail', 'supportPhone', 'address',
+          'defaultPlanName', 'defaultPriceVnd', 'bankName', 'bankAccountNumber',
+          'bankAccountHolder', 'bankTransferPrefix', 'bankQrUrl', 'bankQrPayload', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'ownerName', 120)
+        && isValidOptionalString(data, 'taxCode', 60)
+        && isValidOptionalString(data, 'supportEmail', 120)
+        && isValidOptionalString(data, 'supportPhone', 60)
+        && isValidOptionalString(data, 'address', 240)
+        && isValidOptionalString(data, 'defaultPlanName', 80)
+        && (!('defaultPriceVnd' in data) || (data.defaultPriceVnd is number && data.defaultPriceVnd >= 0))
+        && isValidOptionalString(data, 'bankName', 80)
+        && isValidOptionalString(data, 'bankAccountNumber', 60)
+        && isValidOptionalString(data, 'bankAccountHolder', 120)
+        && isValidOptionalString(data, 'bankTransferPrefix', 24)
+        && isValidOptionalString(data, 'bankQrUrl', 512)
+        && isValidOptionalString(data, 'bankQrPayload', 200)
         && data.updatedAt is timestamp;
     }
 
@@ -205,7 +234,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (incoming().gmailVerified == false || request.auth.token.email_verified == true)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'code', 'role', 'accent', 'linkedGmail', 'gmailVerified', 'authProvider', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'code', 'role', 'accent', 'linkedGmail', 'gmailVerified', 'authProvider', 'termsAcceptedAt', 'termsVersion', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -225,36 +254,43 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 3. Memory Albums (soft delete only; NO hard delete)
+    // 3. Memory Albums (public get ONLY when unlocked isPaid==true & non-solo & non-private; admin unlocks isPaid; NO hard delete)
     match /albums/{albumId} {
-      allow get: if isValidId(albumId) && isSignedIn() && (
-        existing().ownerId == request.auth.uid ||
-        (existing().category != 'solo' && existing().shareMode != 'private' && request.auth.uid in existing().allowedUids)
+      allow get: if isValidId(albumId) && (
+        (existing().category != 'solo' && existing().shareMode != 'private' && existing().isPaid == true) ||
+        isAdmin() ||
+        (isSignedIn() && (
+          existing().ownerId == request.auth.uid ||
+          (existing().category != 'solo' && existing().shareMode != 'private' && request.auth.uid in existing().allowedUids)
+        ))
       );
-      allow list: if isSignedIn() && (
+      allow list: if isAdmin() || (isSignedIn() && (
         resource.data.ownerId == request.auth.uid ||
         request.auth.uid in resource.data.allowedUids
-      );
+      ));
       allow create: if isValidId(albumId) && isSignedIn()
         && isValidAlbum(incoming(), albumId)
         && incoming().ownerId == request.auth.uid
+        && (!('isPaid' in incoming()) || incoming().isPaid == false)
+        && (!('paidAt' in incoming()) || incoming().paidAt == null)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (incoming().shareMode == 'private' || isVerified());
+        && incoming().updatedAt == request.time;
       allow update: if isValidId(albumId) && isSignedIn()
-        && existing().ownerId == request.auth.uid
         && isValidAlbum(incoming(), albumId)
         && incoming().id == existing().id
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (incoming().shareMode == 'private' || isVerified())
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids',
-          'allowPhotoReuse', 'date', 'year', 'location', 'people',
-          'surface', 'color', 'lead', 'story', 'quote', 'coverMedia',
-          'gallery', 'status', 'deletedAt', 'updatedAt'
-        ]);
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['isPaid', 'planName', 'priceVnd', 'paidAt', 'updatedAt'])) ||
+          (existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids',
+              'allowPhotoReuse', 'date', 'year', 'location', 'people',
+              'surface', 'color', 'lead', 'story', 'quote', 'coverMedia',
+              'gallery', 'status', 'deletedAt', 'updatedAt'
+            ]))
+        );
       allow delete: if false;
     }
 
@@ -379,6 +415,21 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['themeId', 'prefs', 'hiddenAlbumIds', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 10. Public Site Configuration (Legal, Owner Contact & Payment details; NO list, Admin-only write, NO hard delete)
+    match /site_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'public';
+      allow list: if false;
+      allow create: if isValidId(configId) && configId == 'public'
+        && isAdmin()
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) && configId == 'public'
+        && isAdmin()
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time;
       allow delete: if false;
     }
   }

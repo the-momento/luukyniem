@@ -13,6 +13,7 @@ export const ENABLED_FEATURES = [
   'circle',
   'studio',
   'auth',
+  'legal',
   'portfolio',
 ]
 
@@ -65,6 +66,11 @@ export const FEATURE_MANIFEST = {
   auth: {
     entry: './features/auth/auth.js',
     styles: ['./features/auth/auth.css'],
+    optional: false,
+  },
+  legal: {
+    entry: './features/legal/legal.js',
+    styles: ['./features/legal/legal.css'],
     optional: false,
   },
   portfolio: {

@@ -361,44 +361,72 @@ function photo(src, alt, caption, cls = '', top = false) {
 }
 
 function study(p) {
-  const isOwner = p.ownerId === stateProxy.activeMemberId
+  const isGuestView = Boolean(env().guestView)
+  const isOwner = !isGuestView && p.ownerId === stateProxy.activeMemberId
   const isSolo = p.category === 'solo'
+  const isPaid = p.isPaid === true
   const catText = p.categoryLabel || CATEGORY_MAP[p.category]
-  const isHidden = MemoryStore.isAlbumHiddenForMember(p.id, stateProxy.activeMemberId, stateProxy.hiddenMap)
-  const navPool = stateProxy.projects.length ? stateProxy.projects : [p]
+  const isHidden = !isGuestView && MemoryStore.isAlbumHiddenForMember(p.id, stateProxy.activeMemberId, stateProxy.hiddenMap)
+  const navPool = isGuestView ? [p] : stateProxy.projects.length ? stateProxy.projects : [p]
   const curIdx = navPool.findIndex((item) => item.id === p.id)
   const next = navPool[(curIdx + 1) % navPool.length]
-  const ownerLabel = isOwner
-    ? `Chủ sở hữu: ${getMemberDisplay(p.ownerId)} (Bạn)`
-    : `Ngăn ${catText} · từ ${getMemberDisplay(p.ownerId)}`
-  const shareLabel = isSolo
-    ? 'Chỉ mình bạn'
-    : p.shareMode === 'private'
-      ? 'Riêng tư'
-      : p.shareMode === 'selected'
-        ? `Chọn người (${catText})`
-        : `Liên kết ngăn ${catText}`
+  const ownerLabel = isGuestView
+    ? `Trang kỷ niệm công khai · Ngăn ${catText}`
+    : isOwner
+      ? `Chủ sở hữu: ${getMemberDisplay(p.ownerId)} (Bạn)`
+      : `Ngăn ${catText} · từ ${getMemberDisplay(p.ownerId)}`
+  const shareLabel = isGuestView
+    ? 'Chỉ xem'
+    : isSolo
+      ? 'Chỉ mình bạn'
+      : p.shareMode === 'private'
+        ? 'Riêng tư'
+        : p.shareMode === 'selected'
+          ? `Chọn người (${catText})`
+          : `Liên kết ngăn ${catText}`
 
   return `<article class="study ${escapeHtml(p.id)}">
-    <div class="case-owner-strip">
-      <span>${escapeHtml(ownerLabel)} · ${escapeHtml(shareLabel)}</span>
-      <div class="case-meta-bar">
-        ${
-          isOwner
-            ? `<a href="#edit/${escapeHtml(p.id)}">${isSolo ? 'Sửa album' : 'Sửa &amp; chia sẻ'}</a>`
-            : `<button type="button" data-toggle-hide="${escapeHtml(p.id)}" data-hide-next="${isHidden ? 'show' : 'hide'}">
-                 ${isHidden ? 'Hiện lại trên trang tôi' : 'Ẩn khỏi trang tôi'}
-               </button>`
-        }
-      </div>
-    </div>
     ${
-      !isOwner
+      isGuestView
+        ? `<div class="guest-view-banner">
+            <span>Bạn đang xem trang kỷ niệm công khai được chia sẻ qua <strong>LuuKyNiem.com</strong></span>
+            <a href="./">Tạo sổ kỷ niệm của riêng bạn →</a>
+          </div>`
+        : `<div class="case-owner-strip">
+            <span>${escapeHtml(ownerLabel)} · ${escapeHtml(shareLabel)}</span>
+            <div class="case-meta-bar">
+              ${
+                isOwner && !isSolo
+                  ? `<button type="button" class="case-share-btn" data-open-share="${escapeHtml(p.id)}">
+                      ${isPaid ? 'Chia sẻ trang kỷ niệm' : 'Mở khóa chia sẻ QR'}
+                    </button>`
+                  : ''
+              }
+              ${
+                isOwner
+                  ? `<a href="#edit/${escapeHtml(p.id)}">${isSolo ? 'Sửa album' : 'Sửa &amp; chia sẻ'}</a>`
+                  : `<button type="button" data-toggle-hide="${escapeHtml(p.id)}" data-hide-next="${isHidden ? 'show' : 'hide'}">
+                       ${isHidden ? 'Hiện lại trên trang tôi' : 'Ẩn khỏi trang tôi'}
+                     </button>`
+              }
+            </div>
+          </div>`
+    }
+    ${
+      isOwner && !isSolo && !isPaid
+        ? `<div class="case-pay-notice">
+            <span><strong>Chế độ dùng thử:</strong> Bạn vẫn có thể chỉnh sửa và xem trước bình thường. Cần kích hoạt mở khóa để chia sẻ công khai bằng Link &amp; mã QR.</span>
+            <button type="button" data-open-payment="${escapeHtml(p.id)}">Hướng dẫn thanh toán</button>
+          </div>`
+        : ''
+    }
+    ${
+      !isGuestView && !isOwner
         ? `<div class="shared-notice">
             <span>Ngăn <strong>${escapeHtml(catText)}</strong> · chia sẻ bởi <strong>${escapeHtml(getMemberDisplay(p.ownerId))}</strong>. ${p.allowPhotoReuse !== false ? 'Chủ sở hữu cho phép dùng lại ảnh này trong album mới của bạn.' : 'Chỉ xem (chủ sở hữu tắt dùng lại ảnh).'}</span>
             ${isHidden ? '<span>(Hiện đang ẩn khỏi trang chủ của bạn)</span>' : ''}
           </div>`
-        : isSolo
+        : isOwner && isSolo
           ? `<div class="shared-notice">
               <span>Đây là kỷ niệm thuộc ngăn <strong>Bản thân</strong> — luôn riêng tư, chỉ một mình bạn xem được.</span>
             </div>`
@@ -411,7 +439,7 @@ function study(p) {
       <button type="button" data-top aria-label="Về đầu trang">↑</button>
     </div>
     ${albumStoryBody(p, isOwner)}
-    ${next.id !== p.id ? `<a class="next" href="#case/${escapeHtml(next.id)}"><span>Kỷ niệm tiếp theo ${arr}</span>${lettering(next.title)}</a>` : ''}
+    ${!isGuestView && next.id !== p.id ? `<a class="next" href="#case/${escapeHtml(next.id)}"><span>Kỷ niệm tiếp theo ${arr}</span>${lettering(next.title)}</a>` : ''}
     ${
       isOwner
         ? `<section class="case-danger-zone" aria-label="Khu vực xóa album">
@@ -430,7 +458,7 @@ function study(p) {
           </section>`
         : ''
     }
-  </article>${footer}`
+  </article>${isGuestView ? '' : footer}`
 }
 
 const timeline = [
