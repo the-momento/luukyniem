@@ -1,6 +1,6 @@
 // Provider lưu trữ cục bộ bằng IndexedDB (giữ tương thích 100% với dữ liệu hiện tại & hoạt động offline).
 
-const DB_NAME = 'so_ky_niem_db'
+const GLOBAL_DB_NAME = 'so_ky_niem_db'
 const DB_VERSION = 2
 const STORES = {
   albums: 'albums',
@@ -13,13 +13,59 @@ const STORES = {
 const OPEN_TIMEOUT_MS = 1200
 const OP_TIMEOUT_MS = 1500
 
+let currentAccountKey = null
+let activeDbName = GLOBAL_DB_NAME
 let dbPromise = null
+let globalDbPromise = null
+
 const memoryFallback = {
   albums: new Map(),
   guestbook: new Map(),
   meta: new Map(),
   media: new Map(),
   mediaKeys: new Map(),
+}
+const globalMetaFallback = new Map()
+
+function sanitizeAccountKey(raw) {
+  const clean = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 64)
+  return clean || null
+}
+
+function clearMemoryFallback() {
+  Object.values(memoryFallback).forEach((m) => m.clear())
+}
+
+function setAccountNamespace(accountKey) {
+  const clean = sanitizeAccountKey(accountKey)
+  const nextDbName = clean ? `so_ky_niem_u_${clean}` : GLOBAL_DB_NAME
+  if (nextDbName === activeDbName && clean === currentAccountKey) return activeDbName
+  if (dbPromise && activeDbName !== GLOBAL_DB_NAME) {
+    dbPromise
+      .then((db) => {
+        try {
+          db?.close()
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {})
+  }
+  currentAccountKey = clean
+  activeDbName = nextDbName
+  dbPromise = null
+  clearMemoryFallback()
+  return activeDbName
+}
+
+function getAccountNamespace() {
+  return currentAccountKey
 }
 
 function getFallbackKey(storeName, value) {
@@ -29,9 +75,8 @@ function getFallbackKey(storeName, value) {
   return value.id
 }
 
-function openDB() {
-  if (dbPromise) return dbPromise
-  dbPromise = new Promise((resolve) => {
+function openDatabaseByName(name, onInvalidated) {
+  return new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') {
       resolve(null)
       return
@@ -41,7 +86,7 @@ function openDB() {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      if (!db) dbPromise = null
+      if (!db && onInvalidated) onInvalidated()
       resolve(db)
     }
     const timer = setTimeout(() => {
@@ -49,7 +94,7 @@ function openDB() {
     }, OPEN_TIMEOUT_MS)
 
     try {
-      const req = indexedDB.open(DB_NAME, DB_VERSION)
+      const req = indexedDB.open(name, DB_VERSION)
       req.onupgradeneeded = () => {
         const db = req.result
         if (!db.objectStoreNames.contains(STORES.albums)) {
@@ -76,7 +121,7 @@ function openDB() {
           } catch {
             // ignore
           }
-          dbPromise = null
+          if (onInvalidated) onInvalidated()
         }
         finish(db)
       }
@@ -86,7 +131,27 @@ function openDB() {
       finish(null)
     }
   })
+}
+
+function openDB() {
+  if (dbPromise) return dbPromise
+  const targetName = activeDbName
+  if (targetName === GLOBAL_DB_NAME) {
+    dbPromise = openGlobalDB()
+    return dbPromise
+  }
+  dbPromise = openDatabaseByName(targetName, () => {
+    if (activeDbName === targetName) dbPromise = null
+  })
   return dbPromise
+}
+
+function openGlobalDB() {
+  if (globalDbPromise) return globalDbPromise
+  globalDbPromise = openDatabaseByName(GLOBAL_DB_NAME, () => {
+    globalDbPromise = null
+  })
+  return globalDbPromise
 }
 
 export async function idbGetAll(storeName) {
@@ -240,6 +305,63 @@ export async function idbDelete(storeName, key) {
   })
 }
 
+export async function getGlobalMeta(key, fallback) {
+  const db = await openGlobalDB()
+  if (!db) {
+    return globalMetaFallback.has(key) ? globalMetaFallback.get(key) : fallback
+  }
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (val) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(val)
+    }
+    const timer = setTimeout(() => {
+      finish(globalMetaFallback.has(key) ? globalMetaFallback.get(key) : fallback)
+    }, OP_TIMEOUT_MS)
+    try {
+      const tx = db.transaction(STORES.meta, 'readonly')
+      const req = tx.objectStore(STORES.meta).get(key)
+      req.onsuccess = () => {
+        const rec = req.result
+        finish(rec && rec.value !== undefined ? rec.value : fallback)
+      }
+      req.onerror = () => finish(fallback)
+      tx.onabort = () => finish(fallback)
+      tx.onerror = () => finish(fallback)
+    } catch {
+      finish(globalMetaFallback.has(key) ? globalMetaFallback.get(key) : fallback)
+    }
+  })
+}
+
+export async function setGlobalMeta(key, value) {
+  globalMetaFallback.set(key, value)
+  const db = await openGlobalDB()
+  if (!db) return value
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }
+    const timer = setTimeout(finish, OP_TIMEOUT_MS)
+    try {
+      const tx = db.transaction(STORES.meta, 'readwrite')
+      tx.objectStore(STORES.meta).put({ key, value })
+      tx.oncomplete = finish
+      tx.onabort = finish
+      tx.onerror = finish
+    } catch {
+      finish()
+    }
+  })
+}
+
 export async function getMeta(key, fallback) {
   const rec = await idbGet(STORES.meta, key)
   return rec && rec.value !== undefined ? rec.value : fallback
@@ -249,6 +371,8 @@ export async function setMeta(key, value) {
   await idbPut(STORES.meta, { key, value })
   return value
 }
+
+export { setAccountNamespace, getAccountNamespace }
 
 export function createLocalProvider() {
   return {

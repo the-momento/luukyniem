@@ -15,10 +15,10 @@ export function init(context) {
   const CATEGORY_MAP = new Proxy({}, { get: (_, k) => (proj().CATEGORY_MAP || {})[k] })
   const SHARED_SCOPES = proj().SHARED_SCOPES || ['couple', 'family', 'friends', 'pets']
   const PALETTES = proj().PALETTES || [{ id: 'terracotta', name: 'Cam gạch', surface: '#ff5b36', color: '#14110f' }]
-  const seedMembers = proj().seedMembers || [{ id: 'member-a', code: 'A', name: 'An', role: 'Chủ trang', accent: '#ff5b36' }]
-  const seedLinks = proj().seedLinks || []
-  const seedAlbums = proj().seedAlbums || []
-  const seedGuestbook = proj().seedGuestbook || []
+  const seedMembers = []
+  const seedLinks = []
+  const seedAlbums = []
+  const seedGuestbook = []
   const quickCards = proj().quickCards || []
 
   const lettering = (t) => context.callFeature('letters', 'lettering', (x) => escapeHtml(x), t)
@@ -45,7 +45,20 @@ export function init(context) {
   const contact = (...a) => context.callFeature('spreads', 'contact', '', ...a)
   const testimonials = spr().testimonials || []
 
-  const getMemberById = (id) => context.callFeature('circle', 'getMemberById', () => members.find((m) => m.id === id) || members[0] || seedMembers[0], id)
+  const getMemberById = (id) =>
+    context.callFeature(
+      'circle',
+      'getMemberById',
+      () =>
+        members.find((m) => m.id === id) ||
+        members[0] || {
+          id: id || context.state?.currentUser?.memberId || 'owner',
+          code: (context.state?.currentUser?.displayName || 'B').trim().charAt(0).toUpperCase(),
+          name: context.state?.currentUser?.displayName || 'Bạn',
+          role: 'Chủ trang',
+        },
+      id,
+    )
   const getMemberDisplay = (id) => context.callFeature('circle', 'getMemberDisplay', () => { const m = getMemberById(id); return m.name + ' (' + m.code + ')' }, id)
   const getScopeMembersLinked = (sc, id) => context.callFeature('circle', 'getScopeMembersLinked', [], sc, id)
   const getScopeLabel = (sc) => context.callFeature('circle', 'getScopeLabel', () => CATEGORY_MAP[sc] || sc, sc)
@@ -68,13 +81,13 @@ export function init(context) {
   let started = false
 
 // Main application controller for Sổ Kỷ Niệm (Linked Multi-Member Memory Book).
-let allAlbums = structuredClone(seedAlbums)
-let members = structuredClone(seedMembers)
-let memberLinks = structuredClone(seedLinks)
+let allAlbums = []
+let members = []
+let memberLinks = []
 let hiddenMap = {}
 let themesMap = {}
 let memberPrefsMap = {}
-let activeMemberId = seedMembers[0].id
+let activeMemberId = ''
 let activeBgDataUrl = null
 let activeAudioRec = null
 let activeAudioUrl = ''
@@ -84,7 +97,7 @@ let openMenuSection = null
 let editingTimerId = null
 let timerNotice = ''
 let timerTickHandle = 0
-let guestbookNotes = structuredClone(seedGuestbook)
+let guestbookNotes = []
 
 const bgAudioEl = document.getElementById('bg-audio')
 const milestoneBarEl = document.querySelector('[data-milestone-bar]')
@@ -393,9 +406,17 @@ if (brandLinkEl) {
 function work() {
   const total = projects.length
   if (!total) {
+    if (allAlbums.length === 0) {
+      const ownerName = getMemberById(activeMemberId)?.name || 'bạn'
+      return `<section class="empty-book-welcome" aria-label="Bắt đầu Sổ Kỷ Niệm">
+        <h1>Chào mừng ${escapeHtml(ownerName)} đến với Sổ Kỷ Niệm</h1>
+        <p class="copy">Sổ của bạn hiện đang hoàn toàn riêng tư và chưa có trang kỷ niệm nào. Hãy tải những bức ảnh đầu tiên lên để lưu giữ hoặc tạo đường dẫn chia sẻ.</p>
+        <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+      </section>`
+    }
     return `${renderHiddenDrawer()}<section class="lost">
       <h1>Chưa có câu chuyện nào đang hiện</h1>
-      <p class="copy">Bạn có thể đăng kỷ niệm mới, mở lại các câu chuyện đang ẩn hoặc kết nối thêm thành viên trong mục Liên kết.</p>
+      <p class="copy">Bạn có thể đăng kỷ niệm mới, mở lại các câu chuyện đang ẩn hoặc kết nối thêm bạn bè trong mục Liên kết.</p>
       <a href="#post" class="action">+ Đăng kỷ niệm ngay <span class="up"></span></a>
     </section>${homeSpreads()}`
   }
@@ -3250,27 +3271,60 @@ async function bootstrap() {
     render(true)
   }
 
+  function resetInMemoryAccountState() {
+    allAlbums = []
+    projects = []
+    members = []
+    memberLinks = []
+    hiddenMap = {}
+    themesMap = {}
+    memberPrefsMap = {}
+    guestbookNotes = []
+    activeMemberId = ''
+    activeBgDataUrl = null
+    activeAudioRec = null
+    isAudioPlaying = false
+    if (activeAudioUrl) {
+      try {
+        URL.revokeObjectURL(activeAudioUrl)
+      } catch {
+        // ignore
+      }
+      activeAudioUrl = ''
+    }
+    if (bgAudioEl) {
+      try {
+        bgAudioEl.pause()
+        bgAudioEl.removeAttribute('src')
+      } catch {
+        // ignore
+      }
+    }
+    current = 0
+    homeFilter = 'all'
+    indexFilter = 'all'
+    indexQuery = ''
+    ownerPreviewAlbum = null
+  }
+
   async function start(session) {
     if (started) {
-      if (session?.memberId && members.some((m) => m.id === session.memberId)) {
-        activeMemberId = session.memberId
-        refreshProjects()
-        render(true)
-      }
+      resetInMemoryAccountState()
+      if (session?.memberId) activeMemberId = session.memberId
+      await bootstrap()
       return
     }
     started = true
     context.on('auth:changed', async (evt) => {
       const nextSession = evt?.detail
-      if (!nextSession) return
-      members = await MemoryStore.getMembers()
-      if (nextSession.memberId && members.some((m) => m.id === nextSession.memberId)) {
-        activeMemberId = nextSession.memberId
+      resetInMemoryAccountState()
+      if (!nextSession) {
+        setPageColors(null)
+        renderMilestoneBar()
+        return
       }
-      allAlbums = await MemoryStore.getAllAlbums()
-      refreshProjects()
-      setPageColors(getCurrentColorAlbum())
-      render(true)
+      if (nextSession.memberId) activeMemberId = nextSession.memberId
+      await bootstrap()
     })
     await bootstrap()
   }

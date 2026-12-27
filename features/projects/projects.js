@@ -566,12 +566,12 @@ export const quickCards = [
 export function init(context) {
   if (context?.storage?.configureSeeds) {
     context.storage.configureSeeds({
-      members: seedMembers,
-      links: seedLinks,
-      albums: seedAlbums,
-      guestbook: seedGuestbook,
+      members: [],
+      links: [],
+      albums: [],
+      guestbook: [],
       sharedScopes: SHARED_SCOPES,
-    });
+    })
   }
-  return { CATEGORY_MAP, SHARED_SCOPES, PALETTES, IMAGES, SHARE_MODES, seedMembers, seedLinks, seedAlbums, seedGuestbook, quickCards };
+  return { CATEGORY_MAP, SHARED_SCOPES, PALETTES, IMAGES, SHARE_MODES, seedMembers, seedLinks, seedAlbums, seedGuestbook, quickCards }
 }

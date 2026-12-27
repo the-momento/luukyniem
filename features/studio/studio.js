@@ -412,7 +412,6 @@ function renderStudioPage() {
           Khôi phục từ tệp
           <input type="file" accept="application/json,.json" data-import-backup hidden />
         </label>
-        <button type="button" data-restore-seeds>Khôi phục album mẫu</button>
       </div>
     </div>
     <p class="studio-status" role="status" data-backup-status></p>

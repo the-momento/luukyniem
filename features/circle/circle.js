@@ -483,6 +483,11 @@ function renderCirclePage() {
         <span class="studio-status" role="status" data-member-status></span>
       </form>`
 
+  const linkedOrPendingRows = others.filter((other) => {
+    const link = MemoryStore.getLinkBetween(st.memberLinks, scope, active.id, other.id)
+    return Boolean(link && (link.status === 'accepted' || link.status === 'pending'))
+  })
+
   const friendsPanel = `${
     pendingIncoming.length
       ? `<div class="circle-section">
@@ -533,48 +538,45 @@ function renderCirclePage() {
     </form>
     <p class="solo-lock-note">Ngăn <strong>Bản thân</strong> luôn giữ kín — chỉ một mình ${escapeHtml(active.name)} xem được, không kết nối với bất kỳ ai.</p>
 
-    <div class="circle-rows">
-      ${others
-        .map((other) => {
-          const link = MemoryStore.getLinkBetween(st.memberLinks, scope, active.id, other.id)
-          const theirSharedInScope = st.allAlbums.filter(
-            (a) =>
-              a.ownerId === other.id &&
-              a.category === scope &&
-              MemoryStore.canMemberAccessAlbum(a, active.id, st.memberLinks),
-          ).length
-          let stateText = `Chưa kết nối trong ngăn ${scopeLabel}`
-          let actions = `<button type="button" class="action-solid" data-request-link="${escapeHtml(other.id)}" data-scope="${escapeHtml(scope)}">Mời vào ${escapeHtml(scopeLabel)}</button>`
-          if (link?.status === 'accepted') {
-            stateText = `Đã kết nối ${scopeLabel} · thấy ${theirSharedInScope} câu chuyện trong ngăn này`
-            actions = `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Hủy kết nối ${escapeHtml(scopeLabel)}</button>`
-          } else if (link?.status === 'pending' && link.requestedBy === active.id) {
-            stateText = `Đã gửi lời mời ngăn ${scopeLabel} · đang chờ đồng ý`
-            actions = `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Thu hồi</button>`
-          } else if (link?.status === 'pending') {
-            stateText = `Đang mời bạn kết nối trong ngăn ${scopeLabel}`
-            actions = `<button type="button" class="action-solid" data-accept-link="${escapeHtml(link.id)}">Đồng ý</button><button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Từ chối</button>`
-          }
-          return `<div class="circle-row">
-            <div>
-              <strong>${escapeHtml(other.name)} (${escapeHtml(other.code)})</strong>
-              <span class="circle-sub">${escapeHtml(other.role)} · ${escapeHtml(stateText)}</span>
-            </div>
-            <div class="circle-row-btns">${actions}</div>
+    ${
+      linkedOrPendingRows.length
+        ? `<div class="circle-rows">
+            ${linkedOrPendingRows
+              .map((other) => {
+                const link = MemoryStore.getLinkBetween(st.memberLinks, scope, active.id, other.id)
+                const theirSharedInScope = st.allAlbums.filter(
+                  (a) =>
+                    a.ownerId === other.id &&
+                    a.category === scope &&
+                    MemoryStore.canMemberAccessAlbum(a, active.id, st.memberLinks),
+                ).length
+                let stateText = `Đang chờ xác nhận trong ngăn ${scopeLabel}`
+                let actions = ''
+                if (link?.status === 'accepted') {
+                  stateText = `Đã kết nối ${scopeLabel} · thấy ${theirSharedInScope} câu chuyện trong ngăn này`
+                  actions = `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Hủy kết nối ${escapeHtml(scopeLabel)}</button>`
+                } else if (link?.status === 'pending' && link.requestedBy === active.id) {
+                  stateText = `Đã gửi lời mời ngăn ${scopeLabel} · đang chờ đồng ý`
+                  actions = `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Thu hồi</button>`
+                } else if (link?.status === 'pending') {
+                  stateText = `Đang mời bạn kết nối trong ngăn ${scopeLabel}`
+                  actions = `<button type="button" class="action-solid" data-accept-link="${escapeHtml(link.id)}">Đồng ý</button><button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Từ chối</button>`
+                }
+                return `<div class="circle-row">
+                  <div>
+                    <strong>${escapeHtml(other.name)} (${escapeHtml(other.code)})</strong>
+                    <span class="circle-sub">${escapeHtml(other.role)} · ${escapeHtml(stateText)}</span>
+                  </div>
+                  <div class="circle-row-btns">${actions}</div>
+                </div>`
+              })
+              .join('')}
           </div>`
-        })
-        .join('')}
-    </div>
+        : `<p class="copy">Bạn chưa kết nối với ai trong ngăn <strong>${escapeHtml(scopeLabel)}</strong>. Nhập Gmail hoặc tên đăng nhập ở ô phía trên để gửi lời mời.</p>`
+    }
   </div>
 
-  ${
-    isCloudUser
-      ? `<details class="circle-local-collapse">
-          <summary>Tùy chọn nâng cao: Chuyển / thêm thành viên cục bộ trên thiết bị này (${num(st.members.length)})</summary>
-          <div class="circle-section circle-local-inner">${localMembersSection}</div>
-        </details>`
-      : `<div class="circle-section">${localMembersSection}</div>`
-  }`
+  ${isCloudUser ? '' : `<div class="circle-section">${localMembersSection}</div>`}`
 
   const minePanel = `<div class="circle-section">
     <div class="circle-section-head">

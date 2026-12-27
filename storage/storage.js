@@ -43,17 +43,32 @@ import {
 import { createMediaRecord, isMediaRecord } from './mediaRecord.js'
 import { createFirebaseProvider } from './providers/firebaseProvider.js'
 import {
-  getMeta,
+  getGlobalMeta,
+  getMeta as rawGetMeta,
   idbDelete,
   idbGetAll,
   idbPut,
-  setMeta,
+  setAccountNamespace as rawSetAccountNamespace,
+  setGlobalMeta,
+  setMeta as rawSetMeta,
   STORES,
   createLocalProvider,
 } from './providers/localProvider.js'
 import { createR2Provider } from './providers/r2Provider.js'
 
 const objectUrlCache = new Map()
+const GLOBAL_META_KEYS = new Set(['skn_active_session_v1', 'skn_local_accounts_v1'])
+
+function clearObjectUrlCache() {
+  for (const url of objectUrlCache.values()) {
+    try {
+      if (typeof url === 'string' && url.startsWith('blob:')) URL.revokeObjectURL(url)
+    } catch {
+      // ignore
+    }
+  }
+  objectUrlCache.clear()
+}
 
 export function createStorageAdapter(deps = {}) {
   const local = deps.local ?? createLocalProvider()
@@ -72,6 +87,21 @@ export function createStorageAdapter(deps = {}) {
   let useCloudAuth = false
   let activeUid = null
 
+  function getMeta(key, fallback) {
+    if (GLOBAL_META_KEYS.has(key)) return getGlobalMeta(key, fallback)
+    return rawGetMeta(key, fallback)
+  }
+
+  function setMeta(key, value) {
+    if (GLOBAL_META_KEYS.has(key)) return setGlobalMeta(key, value)
+    return rawSetMeta(key, value)
+  }
+
+  function setAccountNamespace(accountKey) {
+    rawSetAccountNamespace(accountKey)
+    clearObjectUrlCache()
+  }
+
   function configureSeeds(nextSeeds) {
     seedData = { ...seedData, ...nextSeeds }
   }
@@ -79,6 +109,9 @@ export function createStorageAdapter(deps = {}) {
   function setCloudSession({ enabled, uid }) {
     useCloudAuth = Boolean(enabled)
     activeUid = uid || null
+    if (useCloudAuth && activeUid) {
+      setAccountNamespace(activeUid)
+    }
   }
 
   function getProviderByName(name) {
@@ -1653,6 +1686,7 @@ export function createStorageAdapter(deps = {}) {
     saveRecord,
     loadRecord,
     setCloudSession,
+    setAccountNamespace,
     configureSeeds,
     auth: authApi,
     admin: adminApi,
@@ -1662,6 +1696,8 @@ export function createStorageAdapter(deps = {}) {
     publicPages: publicPagesApi,
     getMeta,
     setMeta,
+    getGlobalMeta,
+    setGlobalMeta,
     // Existing domain API (100% UI compatibility)
     getMembers,
     saveMembers,

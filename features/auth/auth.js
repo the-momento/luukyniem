@@ -374,15 +374,31 @@ export function init(context) {
     }, 1000)
   }
 
+  function resolveAccountNamespace(session) {
+    if (!session) return null
+    if (session.uid) return `uid_${session.uid}`
+    if (session.username) return `local_${session.username}`
+    if (session.memberId) return `member_${session.memberId}`
+    return null
+  }
+
+  function applyAccountNamespace(session) {
+    const ns = resolveAccountNamespace(session)
+    storage?.setAccountNamespace?.(ns)
+    return ns
+  }
+
   async function readLocalAccounts() {
-    if (!storage?.getMeta) return []
-    const list = await storage.getMeta(LOCAL_ACCOUNTS_KEY, [])
+    const reader = storage?.getGlobalMeta || storage?.getMeta
+    if (!reader) return []
+    const list = await reader(LOCAL_ACCOUNTS_KEY, [])
     return Array.isArray(list) ? list : []
   }
 
   async function writeLocalAccounts(list) {
-    if (!storage?.setMeta) return
-    await storage.setMeta(LOCAL_ACCOUNTS_KEY, list)
+    const writer = storage?.setGlobalMeta || storage?.setMeta
+    if (!writer) return
+    await writer(LOCAL_ACCOUNTS_KEY, list)
   }
 
   function withTimeout(promise, ms, fallback = null) {
@@ -453,8 +469,9 @@ export function init(context) {
       context.state.currentUser = session
     }
     writeSessionFallback(session)
-    if (storage?.setMeta) {
-      await withTimeout(storage.setMeta(LOCAL_SESSION_KEY, session), 1500, null)
+    const writer = storage?.setGlobalMeta || storage?.setMeta
+    if (writer) {
+      await withTimeout(writer(LOCAL_SESSION_KEY, session), 1500, null)
     }
     if (context?.emit) {
       context.emit('auth:changed', session)
@@ -463,8 +480,9 @@ export function init(context) {
   }
 
   async function loadSavedSession() {
-    if (storage?.getMeta) {
-      const saved = await withTimeout(storage.getMeta(LOCAL_SESSION_KEY, null), 1500, undefined)
+    const reader = storage?.getGlobalMeta || storage?.getMeta
+    if (reader) {
+      const saved = await withTimeout(reader(LOCAL_SESSION_KEY, null), 1500, undefined)
       if (saved !== undefined && saved !== null) return saved
     }
     return readSessionFallback()
@@ -634,6 +652,7 @@ export function init(context) {
       isCloud: true,
     }
     storage.setCloudSession?.({ enabled: true, uid: user.uid })
+    applyAccountNamespace(session)
     session.memberId = await ensureMemberForSession(session)
     await saveSession(session)
     return session
@@ -716,6 +735,7 @@ export function init(context) {
       isCloud: false,
       memberId: generateSecureId('member', 22),
     }
+    applyAccountNamespace(session)
     session.memberId = await ensureMemberForSession(session)
     await storage.admin?.ensureQuota?.({
       uid: session.memberId,
@@ -760,6 +780,7 @@ export function init(context) {
       isAdmin: isAdminIdentity({ email: found.linkedGmail, gmailVerified: found.gmailVerified }),
       memberId: found.memberId || `member-${found.username}`,
     }
+    applyAccountNamespace(session)
     session.memberId = await ensureMemberForSession(session)
     await saveSession(session)
     return session
@@ -968,10 +989,12 @@ export function init(context) {
       // Ignore if offline or local-only session
     }
     storage.setCloudSession?.({ enabled: false, uid: null })
+    storage.setAccountNamespace?.(null)
     currentSession = null
     if (context?.state) context.state.currentUser = null
     writeSessionFallback(null)
-    if (storage?.setMeta) await withTimeout(storage.setMeta(LOCAL_SESSION_KEY, null), 1500, null)
+    const writer = storage?.setGlobalMeta || storage?.setMeta
+    if (writer) await withTimeout(writer(LOCAL_SESSION_KEY, null), 1500, null)
     if (context?.emit) context.emit('auth:changed', null)
     renderGate({ status: 'Đã đăng xuất khỏi tài khoản.' })
   }
@@ -1206,6 +1229,8 @@ export function init(context) {
       if (saved.isCloud && saved.uid) {
         storage.setCloudSession?.({ enabled: true, uid: saved.uid })
       }
+      applyAccountNamespace(saved)
+      saved.memberId = await ensureMemberForSession(saved)
       if (!isGmailSecuritySatisfied(saved)) {
         renderGate({
           session: saved,
