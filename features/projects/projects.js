@@ -1,4 +1,4 @@
-// Dữ liệu mẫu và bảng màu biên tập cho Sổ Kỷ Niệm (Bản thân · Cặp đôi · Gia đình · Bạn thân).
+// Dữ liệu mẫu và bảng màu biên tập cho Lưu Kỷ Niệm (Bản thân · Cặp đôi · Gia đình · Bạn thân).
 
 export const CATEGORY_MAP = {
   all: 'Tất cả',

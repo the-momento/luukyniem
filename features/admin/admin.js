@@ -11,7 +11,6 @@ import { defaultStorage } from '../../storage/storage.js'
 import { buildPublicAlbumUrl, DEFAULT_SITE_CONFIG, formatVnd, normalizePlans } from '../legal/legal.js'
 
 const LOCAL_SESSION_KEY = 'skn_active_session_v1'
-const DEFAULT_ADMIN_SUPPORT_EMAIL = 'themomento.vn@gmail.com'
 const MODE_LABELS = {
   editorial: 'Tạp chí',
   grids: 'Lưới ảnh',
@@ -209,7 +208,7 @@ export async function mountAdminDashboard({
   function renderAccessDenied(message = '') {
     root.innerHTML = `<div class="ad-gate">
       <div class="ad-gate-card">
-        ${renderBrandLogoSvg({ size: 44, color: '#fff2a9', title: 'Sổ Kỷ Niệm' })}
+        ${renderBrandLogoSvg({ size: 44, color: '#fff2a9', title: 'Lưu Kỷ Niệm' })}
         <h1>Không có quyền truy cập</h1>
         <p>${escapeHtml(
           message ||
@@ -482,15 +481,15 @@ export async function mountAdminDashboard({
           <div class="ad-form-grid">
             <label class="ad-field">
               <span>Tên chủ sở hữu / Hộ kinh doanh</span>
-              <input type="text" name="ownerName" maxlength="120" value="${escapeHtml(cfg.ownerName || '')}" placeholder="Ví dụ: Hộ KD Sổ Kỷ Niệm" />
+              <input type="text" name="ownerName" maxlength="120" value="${escapeHtml(cfg.ownerName || '')}" placeholder="Ví dụ: Hộ KD Lưu Kỷ Niệm" />
             </label>
             <label class="ad-field">
               <span>Mã số thuế (MST)</span>
               <input type="text" name="taxCode" maxlength="60" value="${escapeHtml(cfg.taxCode || 'Đang cập nhật')}" placeholder="Đang cập nhật" />
             </label>
             <label class="ad-field">
-              <span>Email hỗ trợ (gợi ý sẵn — bấm Lưu để đẩy lên Firestore)</span>
-              <input type="email" name="supportEmail" maxlength="120" value="${escapeHtml(cfg.supportEmail || DEFAULT_ADMIN_SUPPORT_EMAIL)}" placeholder="${escapeHtml(DEFAULT_ADMIN_SUPPORT_EMAIL)}" />
+              <span>Email hỗ trợ (CSKH — để trống nếu chưa công bố)</span>
+              <input type="email" name="supportEmail" maxlength="120" value="${escapeHtml(cfg.supportEmail || '')}" placeholder="Ví dụ: hotro@tenmien.com" />
             </label>
             <label class="ad-field">
               <span>Zalo / Số điện thoại</span>
@@ -652,7 +651,7 @@ export async function mountAdminDashboard({
         <div class="ad-brand">
           ${renderBrandLogoSvg({ size: 30, color: '#fff2a9' })}
           <div class="ad-brand-text">
-            <h1>Sổ Kỷ Niệm · Admin</h1>
+            <h1>Lưu Kỷ Niệm · Admin</h1>
             <p>Zero-Knowledge · ${escapeHtml(activeEmail)}</p>
           </div>
         </div>

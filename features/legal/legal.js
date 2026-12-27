@@ -40,7 +40,7 @@ export const DEFAULT_PLANS = Object.freeze([
     name: 'VIP',
     priceVnd: 299000,
     badge: 'Đang trải nghiệm miễn phí',
-    desc: 'Trọn vẹn đặc quyền Sổ Kỷ Niệm, bảo mật cao và ưu tiên hỗ trợ trực tiếp.',
+    desc: 'Trọn vẹn đặc quyền Lưu Kỷ Niệm, bảo mật cao và ưu tiên hỗ trợ trực tiếp.',
     features: [
       'Toàn bộ quyền lợi gói Nâng cao',
       'Không giới hạn chia sẻ Link & tải mã QR PNG sắc nét',
@@ -70,8 +70,8 @@ export function normalizePlans(rawPlans) {
 }
 
 export const DEFAULT_SITE_CONFIG = Object.freeze({
-  brandName: 'Sổ Kỷ Niệm (LuuKyNiem.com)',
-  ownerName: 'Chủ sở hữu Sổ Kỷ Niệm (cập nhật trong trang Admin)',
+  brandName: 'Lưu Kỷ Niệm (LuuKyNiem.com)',
+  ownerName: 'Chủ sở hữu Lưu Kỷ Niệm (cập nhật trong trang Admin)',
   taxCode: 'Đang cập nhật',
   supportEmail: '',
   supportPhone: 'Đang cập nhật (Zalo / SĐT)',
@@ -196,7 +196,7 @@ function renderLegalTabContent(tabId, cfg) {
     <h3>Điều khoản sử dụng dịch vụ</h3>
     <p class="skn-legal-meta">Website: ${escapeHtml(PUBLIC_BASE_URL)} · Phiên bản ${escapeHtml(CURRENT_TERMS_VERSION)}</p>
     <h4>1. Phạm vi dịch vụ</h4>
-    <p>LuuKyNiem.com cung cấp không gian tạo và lưu giữ sổ ảnh kỷ niệm trực tuyến (bản thân, cặp đôi, gia đình, bạn bè, thú cưng) cùng tính năng chia sẻ trang công khai bằng đường dẫn và mã QR sau khi kích hoạt gói.</p>
+    <p>LuuKyNiem.com cung cấp không gian tạo và lưu giữ không gian kỷ niệm trực tuyến (bản thân, cặp đôi, gia đình, bạn bè, thú cưng) cùng tính năng chia sẻ trang công khai bằng đường dẫn và mã QR sau khi kích hoạt gói.</p>
     <h4>2. Tài khoản &amp; Bảo mật</h4>
     <p>Bạn có trách nhiệm bảo mật thông tin đăng nhập, mật khẩu phòng riêng tư và khóa khôi phục. Mỗi tài khoản mới được cấp hạn mức dùng thử an toàn và có thể mở khóa chia sẻ công khai khi hoàn tất kích hoạt gói.</p>
     <h4>3. Lưu trữ &amp; Chia sẻ công khai</h4>
@@ -304,7 +304,7 @@ export function init(context) {
           <h4>Bước 1: Tạo trang kỷ niệm đầu tiên</h4>
           <p>Nhấn <strong>+ Đăng ảnh</strong> trên thanh menu, tải ảnh lên (hệ thống tự nén nhẹ và xóa định vị GPS/EXIF ngay trên trình duyệt), đặt tiêu đề và chọn ngăn phù hợp (Bản thân, Cặp đôi, Gia đình, Bạn bè, Thú cưng).</p>
           <h4>Bước 2: Tùy biến giao diện &amp; cảm xúc</h4>
-          <p>Mở biểu tượng <strong>Menu 2 gạch</strong> ở góc trên bên phải để đổi màu nền, kiểu hiển thị, nhạc nền nhẹ và hiệu ứng hạt bay riêng cho sổ kỷ niệm của bạn.</p>
+          <p>Mở biểu tượng <strong>Menu 2 gạch</strong> ở góc trên bên phải để đổi màu nền, kiểu hiển thị, nhạc nền nhẹ và hiệu ứng hạt bay riêng cho trang kỷ niệm của bạn.</p>
           <h4>Bước 3: Chia sẻ đường dẫn &amp; mã QR</h4>
           <p>Mở chi tiết album (trừ ngăn Bản thân luôn giữ kín), chọn <strong>Chia sẻ &amp; Mã QR</strong> để sao chép đường dẫn <code>${escapeHtml(PUBLIC_BASE_URL)}/?id=...</code> hoặc tải ảnh mã QR sắc nét (PNG) về in thiệp, gửi người thân.</p>
           <p class="skn-legal-note">Bạn chưa có tài khoản? Khách mới vẫn có thể trải nghiệm thêm ảnh thử, chọn nhạc và đổi giao diện ngay tại trang chủ trước khi đăng ký lưu vĩnh viễn.</p>
@@ -317,7 +317,7 @@ export function init(context) {
 
   function openFaqModal() {
     const el = ensureOverlay()
-    el.setAttribute('aria-label', 'Câu hỏi thường gặp về Sổ Kỷ Niệm')
+    el.setAttribute('aria-label', 'Câu hỏi thường gặp về Lưu Kỷ Niệm')
     el.innerHTML = `<div class="skn-modal-card skn-legal-modal">
       <div class="skn-modal-head">
         <div>
@@ -627,7 +627,7 @@ export function init(context) {
       <div class="skn-footer-col skn-footer-brand">
         <a href="#work" class="skn-footer-logo">
           ${renderBrandLogoSvg({ size: 28, color: '#fff2a9' })}
-          <span>Sổ Kỷ Niệm</span>
+          <span>Lưu Kỷ Niệm</span>
         </a>
         <p class="skn-footer-tagline">Lưu giữ trọn vẹn từng khoảnh khắc đáng nhớ và chia sẻ trang kỷ niệm tinh tế qua đường dẫn &amp; mã QR.</p>
         <ul class="skn-footer-contact">
@@ -663,7 +663,7 @@ export function init(context) {
       </div>
     </div>
     <div class="skn-footer-bottom">
-      <span>© 2026 Sổ Kỷ Niệm. Bảo lưu mọi quyền.</span>
+      <span>© 2026 Lưu Kỷ Niệm. Bảo lưu mọi quyền.</span>
       <span>Bảo vệ dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP · Phiên bản ${escapeHtml(CURRENT_TERMS_VERSION)}</span>
     </div>`
   }
@@ -696,7 +696,7 @@ export function init(context) {
     cookieBannerEl.setAttribute('aria-label', 'Thông báo Cookie và lưu trữ cục bộ')
     cookieBannerEl.innerHTML = `<div class="skn-cookie-inner">
       <p>
-        <strong>Cookie &amp; quyền riêng tư:</strong> Sổ Kỷ Niệm sử dụng Cookie / LocalStorage thiết yếu để duy trì phiên đăng nhập và lưu tùy chọn giao diện của bạn — không theo dõi quảng cáo.
+        <strong>Cookie &amp; quyền riêng tư:</strong> Lưu Kỷ Niệm sử dụng Cookie / LocalStorage thiết yếu để duy trì phiên đăng nhập và lưu tùy chọn giao diện của bạn — không theo dõi quảng cáo.
         <button type="button" class="skn-inline-link" data-open-legal="privacy">Chính sách bảo mật</button>
       </p>
       <div class="skn-cookie-actions">

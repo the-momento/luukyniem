@@ -30,7 +30,7 @@ test('encodeQrMatrix encodes luukyniem.com share URL into valid square matrix wi
 })
 
 test('encodeQrMatrix supports Vietnamese UTF-8 text and rejects empty or oversized payloads', () => {
-  const qr = encodeQrMatrix('Sổ Kỷ Niệm — LuuKyNiem.com')
+  const qr = encodeQrMatrix('Lưu Kỷ Niệm — LuuKyNiem.com')
   assert.ok(qr.size >= 25)
   assert.throws(() => encodeQrMatrix(''))
   assert.throws(() => encodeQrMatrix('a'.repeat(250)))

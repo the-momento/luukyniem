@@ -1,4 +1,4 @@
-// ES Module feature: portfolio (bộ điều phối chính Sổ Kỷ Niệm — không dùng biến toàn cục window.*).
+// ES Module feature: portfolio (bộ điều phối chính Lưu Kỷ Niệm — không dùng biến toàn cục window.*).
 import { generateSecureId } from '../../core/crypto.js'
 import { escapeHtml } from '../../core/dom.js'
 import { enforceActionGuard } from '../../core/guard.js'
@@ -80,7 +80,7 @@ export function init(context) {
 
   let started = false
 
-// Main application controller for Sổ Kỷ Niệm (Linked Multi-Member Memory Book).
+// Main application controller for Lưu Kỷ Niệm (Linked Multi-Member Memory Book).
 let allAlbums = []
 let members = []
 let memberLinks = []
@@ -183,8 +183,6 @@ const headerEl = document.querySelector('header')
 const brandLinkEl = document.querySelector('[data-brand]')
 const brandMoonEl = document.querySelector('[data-brand-moon]')
 const brandLabelEl = document.querySelector('[data-brand-label]')
-const moonShadowEl = document.querySelector('[data-moon-shadow]')
-const moonEngravingEl = document.querySelector('[data-moon-engraving]')
 
 function updateBrandMetrics() {
   if (!headerEl || !brandLabelEl || !brandMoonEl) return
@@ -221,14 +219,17 @@ if (document.fonts?.ready) {
 
 function updateBrandLabel() {
   if (!brandLabelEl) return
-  brandLabelEl.textContent = 'Sổ Kỷ Niệm'
+  brandLabelEl.textContent = 'Lưu Kỷ Niệm'
   updateBrandMetrics()
   syncHeaderCompactState()
 }
 
-// Hold-to-illuminate moon phase interaction (crescent -> full moon + radial page light)
+// Device-aware moon illumination:
+// - PC (mouse): hover fills crescent -> full glowing moon; leaving eases back.
+// - Touch/Mobile: press-and-hold fills crescent -> full glowing moon; releasing eases back (no stuck hover).
 let moonProgress = 0
 let moonHolding = false
+let moonHovering = false
 let moonRaf = 0
 let moonLastTs = 0
 let moonHoldStartTs = 0
@@ -239,15 +240,6 @@ function applyMoonPhase(p) {
   const root = document.documentElement
   root.style.setProperty('--moon-p', clamped.toFixed(4))
   root.classList.toggle('is-moon-glowing', clamped > 0.005)
-  if (moonShadowEl) {
-    // At p=0: cx=72, r=33 gives exact slim C crescent; slide away cleanly to become full moon at p=1
-    const eased = clamped * clamped * (3 - 2 * clamped)
-    moonShadowEl.setAttribute('cx', (72 + eased * 68).toFixed(2))
-    moonShadowEl.setAttribute('r', (33 - eased * 4).toFixed(2))
-  }
-  if (moonEngravingEl) {
-    moonEngravingEl.style.opacity = String(Math.max(0, 1 - clamped * 1.45).toFixed(3))
-  }
 }
 
 function updateMoonGlowOrigin() {
@@ -265,19 +257,22 @@ function stepMoonAnimation(ts) {
   const dt = Math.min(0.05, (ts - moonLastTs) / 1000)
   moonLastTs = ts
 
-  if (moonHolding) {
+  if (moonHovering) {
+    moonProgress = Math.min(1, moonProgress + dt / 0.55)
+    updateMoonGlowOrigin()
+  } else if (moonHolding) {
     const heldMs = performance.now() - moonHoldStartTs
-    if (heldMs > 220) {
+    if (heldMs > 180) {
       moonDidLongPress = true
-      moonProgress = Math.min(1, moonProgress + dt / 1.9)
+      moonProgress = Math.min(1, moonProgress + dt / 1.1)
       updateMoonGlowOrigin()
     }
   } else {
-    moonProgress = Math.max(0, moonProgress - dt / 0.5)
+    moonProgress = Math.max(0, moonProgress - dt / 0.42)
   }
 
   applyMoonPhase(moonProgress)
-  if (moonHolding || moonProgress > 0.002) {
+  if (moonHovering || moonHolding || moonProgress > 0.002) {
     moonRaf = requestAnimationFrame(stepMoonAnimation)
   } else {
     moonRaf = 0
@@ -286,8 +281,23 @@ function stepMoonAnimation(ts) {
   }
 }
 
+function startMoonHover(e) {
+  if (e.pointerType !== 'mouse') return
+  moonHovering = true
+  moonLastTs = 0
+  updateMoonGlowOrigin()
+  if (!moonRaf) moonRaf = requestAnimationFrame(stepMoonAnimation)
+}
+
+function stopMoonHover(e) {
+  if (e && e.pointerType && e.pointerType !== 'mouse') return
+  moonHovering = false
+  moonLastTs = 0
+  if (!moonRaf && moonProgress > 0) moonRaf = requestAnimationFrame(stepMoonAnimation)
+}
+
 function startMoonHold(e) {
-  if (e.button !== undefined && e.button !== 0) return
+  if (e.pointerType === 'mouse') return
   moonHolding = true
   moonDidLongPress = false
   moonHoldStartTs = performance.now()
@@ -366,10 +376,14 @@ window.addEventListener(
 )
 
 if (brandLinkEl) {
+  brandLinkEl.addEventListener('pointerenter', startMoonHover)
+  brandLinkEl.addEventListener('pointerleave', (e) => {
+    stopMoonHover(e)
+    releaseMoonHold()
+  })
   brandLinkEl.addEventListener('pointerdown', startMoonHold)
   brandLinkEl.addEventListener('pointerup', releaseMoonHold)
   brandLinkEl.addEventListener('pointercancel', releaseMoonHold)
-  brandLinkEl.addEventListener('pointerleave', releaseMoonHold)
   brandLinkEl.addEventListener('contextmenu', (e) => {
     if (moonHolding || moonDidLongPress) e.preventDefault()
   })
@@ -381,6 +395,7 @@ if (brandLinkEl) {
     }
     e.preventDefault()
     moonHolding = false
+    moonHovering = false
     moonProgress = 0
     applyMoonPhase(0)
     const currentRoute = location.hash.slice(1) || 'work'
@@ -400,7 +415,10 @@ if (brandLinkEl) {
     }
   })
   window.addEventListener('pointerup', releaseMoonHold)
-  window.addEventListener('blur', releaseMoonHold)
+  window.addEventListener('blur', () => {
+    moonHovering = false
+    releaseMoonHold()
+  })
 }
 
 function work() {
@@ -409,7 +427,7 @@ function work() {
     if (allAlbums.length === 0) {
       const isGuestTrial = !context.state?.currentUser
       if (isGuestTrial) {
-        return `<section class="empty-book-welcome guest-welcome-screen" aria-label="Chào mừng đến với Sổ Kỷ Niệm">
+        return `<section class="empty-book-welcome guest-welcome-screen" aria-label="Chào mừng đến với Lưu Kỷ Niệm">
           <div class="welcome-inner">
             <h1>LƯU GIỮ TRỌN VẸN TỪNG KHOẢNH KHẮC</h1>
             <p class="copy">Không gian lưu giữ ảnh kỷ niệm riêng tư và chia sẻ qua đường dẫn, mã QR tinh tế.<br/>Dùng thử trực tiếp ngay trên trình duyệt trước khi đăng ký lưu vĩnh viễn.</p>
@@ -418,10 +436,10 @@ function work() {
         </section>`
       }
       const ownerName = getMemberById(activeMemberId)?.name || 'bạn'
-      return `<section class="empty-book-welcome" aria-label="Bắt đầu Sổ Kỷ Niệm">
+      return `<section class="empty-book-welcome" aria-label="Bắt đầu Lưu Kỷ Niệm">
         <div class="welcome-inner">
-          <h1>Chào mừng ${escapeHtml(ownerName)} đến với Sổ Kỷ Niệm</h1>
-          <p class="copy">Sổ của bạn hiện đang hoàn toàn riêng tư và chưa có trang kỷ niệm nào. Hãy tải những bức ảnh đầu tiên lên để lưu giữ hoặc tạo đường dẫn chia sẻ.</p>
+          <h1>Chào mừng ${escapeHtml(ownerName)} đến với Lưu Kỷ Niệm</h1>
+          <p class="copy">Trang của bạn hiện đang hoàn toàn riêng tư và chưa có trang kỷ niệm nào. Hãy tải những bức ảnh đầu tiên lên để lưu giữ hoặc tạo đường dẫn chia sẻ.</p>
           <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
         </div>
       </section>`
@@ -707,7 +725,8 @@ main.addEventListener(
 let caseFabHoverTimer = 0
 let caseFabPointerInside = false
 let caseFabInitialized = false
-const CASE_FAB_CLOSE_DELAY_MS = 1100
+let caseFabSuppressNextClick = false
+const CASE_FAB_CLOSE_DELAY_MS = 2000
 
 function scheduleCaseFabClose(delayMs = CASE_FAB_CLOSE_DELAY_MS) {
   if (caseFabHoverTimer) clearTimeout(caseFabHoverTimer)
@@ -726,6 +745,7 @@ function setCaseFabOpen(open) {
   }
   const willOpen = Boolean(open)
   caseFabEl.classList.toggle('is-open', willOpen)
+  caseFabEl.classList.toggle('is-peek', willOpen)
   if (!willOpen) {
     caseFabEl.querySelectorAll('.is-label-shown').forEach((el) => el.classList.remove('is-label-shown'))
   }
@@ -846,10 +866,22 @@ if (caseFabEl) {
     item.classList.remove('is-label-shown')
   })
   caseFabEl.addEventListener('pointerdown', (e) => {
-    caseFabPointerInside = true
-    if (caseFabHoverTimer) {
-      clearTimeout(caseFabHoverTimer)
-      caseFabHoverTimer = 0
+    if (e.pointerType !== 'mouse') {
+      const wasClosed = !caseFabEl.classList.contains('is-open')
+      caseFabPointerInside = false
+      if (wasClosed) {
+        caseFabSuppressNextClick = true
+        setCaseFabOpen(true)
+        scheduleCaseFabClose(CASE_FAB_CLOSE_DELAY_MS)
+        return
+      }
+      scheduleCaseFabClose(CASE_FAB_CLOSE_DELAY_MS)
+    } else {
+      caseFabPointerInside = true
+      if (caseFabHoverTimer) {
+        clearTimeout(caseFabHoverTimer)
+        caseFabHoverTimer = 0
+      }
     }
     const item = e.target.closest('.case-fab-item')
     if (!item || e.pointerType === 'mouse') return
@@ -859,12 +891,19 @@ if (caseFabEl) {
     item.classList.add('is-label-shown')
   })
   caseFabEl.addEventListener('click', (e) => {
+    if (caseFabSuppressNextClick) {
+      e.preventDefault()
+      caseFabSuppressNextClick = false
+      return
+    }
     const toggle = e.target.closest('[data-fab-toggle]')
     if (toggle) {
       e.preventDefault()
       if (!caseFabEl.classList.contains('is-open')) {
-        caseFabPointerInside = true
         setCaseFabOpen(true)
+      }
+      if (!caseFabPointerInside) {
+        scheduleCaseFabClose(CASE_FAB_CLOSE_DELAY_MS)
       }
       return
     }
@@ -878,13 +917,15 @@ if (caseFabEl) {
       e.preventDefault()
       smoothScrollToY(document.documentElement.scrollHeight)
     }
-    // Keep 4 buttons open on top, bottom, back, and next clicks until user leaves the dock area
+    if (!caseFabPointerInside) {
+      scheduleCaseFabClose(CASE_FAB_CLOSE_DELAY_MS)
+    }
   })
   document.addEventListener('pointerdown', (e) => {
     if (!caseFabEl.classList.contains('is-open')) return
     if (!e.target.closest('[data-case-fab]')) {
       caseFabPointerInside = false
-      scheduleCaseFabClose(480)
+      scheduleCaseFabClose(400)
     }
   })
 }
@@ -1484,7 +1525,7 @@ function render(initial = false, keepScroll = false) {
     case 'work':
       main.innerHTML = work()
       if (projects.length) select(Math.min(current, projects.length - 1))
-      name = getMemberDisplay(activeMemberId)
+      name = context.state?.currentUser ? getMemberDisplay(activeMemberId) : ''
       break
     case 'index':
       main.innerHTML = indexPage()
@@ -1534,7 +1575,10 @@ function render(initial = false, keepScroll = false) {
       name = 'Không tìm thấy trang'
   }
 
-  document.title = `${name} — Sổ Kỷ Niệm`
+  document.title =
+    page === 'work' && !context.state?.currentUser
+      ? 'Lưu Kỷ Niệm — Lưu giữ trọn vẹn từng khoảnh khắc'
+      : `${name} — Lưu Kỷ Niệm`
   photos = [...main.querySelectorAll('.zoom')]
   chapters = [...main.querySelectorAll('.chapter')]
 
@@ -2824,7 +2868,7 @@ function introduce() {
         .join('')}
       ${smile}
     </div>
-    <div class="loader-label">Đang mở cuốn sổ kỷ niệm…</div>
+    <div class="loader-label">Đang mở trang kỷ niệm…</div>
     <div class="loadbar"><i></i></div>
   </div>`
   intro.hidden = false

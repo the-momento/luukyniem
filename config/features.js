@@ -1,4 +1,4 @@
-// Cấu hình trung tâm danh sách các tính năng (plugins) được kích hoạt trong Sổ Kỷ Niệm.
+// Cấu hình trung tâm danh sách các tính năng (plugins) được kích hoạt trong Lưu Kỷ Niệm.
 // Chỉ cần xóa/thêm tên trong ENABLED_FEATURES để bật hoặc tắt tính năng mà không làm sập trang.
 // Toàn bộ đường dẫn đều dùng dạng tương đối (./...) để tương thích GitHub Pages.
 

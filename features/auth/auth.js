@@ -1,4 +1,4 @@
-// Feature Auth: Trang đăng nhập Sổ Kỷ Niệm (Google/Gmail hoặc tài khoản riêng)
+// Feature Auth: Trang đăng nhập Lưu Kỷ Niệm (Google/Gmail hoặc tài khoản riêng)
 // & bắt buộc liên kết Gmail để bảo mật tài khoản và tìm/liên kết tài khoản khác theo Gmail/tên đăng nhập.
 
 import { generateSecureId, verifyPasswordPbkdf2 } from '../../core/crypto.js'
@@ -196,7 +196,7 @@ function buildAuthMarkup({
       ${closeBtn}
       <div class="auth-modal-brand">
         ${renderBrandLogoSvg({ size: 38, color: '#fff2a9' })}
-        <span>Sổ Kỷ Niệm</span>
+        <span>Lưu Kỷ Niệm</span>
       </div>
       <h2>Liên kết Gmail bảo mật</h2>
       <p class="auth-card-sub">
@@ -231,7 +231,7 @@ function buildAuthMarkup({
       ${closeBtn}
       <div class="auth-modal-brand">
         ${renderBrandLogoSvg({ size: 36, color: '#fff2a9' })}
-        <span>Sổ Kỷ Niệm</span>
+        <span>Lưu Kỷ Niệm</span>
       </div>
       ${buildForgotPasswordMarkup({ ...(resetState || {}), status, isError })}
     </div>`
@@ -242,9 +242,9 @@ function buildAuthMarkup({
       ${closeBtn}
       <div class="auth-modal-brand">
         ${renderBrandLogoSvg({ size: 40, color: '#fff2a9' })}
-        <span>Sổ Kỷ Niệm</span>
+        <span>Lưu Kỷ Niệm</span>
       </div>
-      <h2>Đăng ký tài khoản Sổ Kỷ Niệm</h2>
+      <h2>Đăng ký tài khoản Lưu Kỷ Niệm</h2>
       <p class="auth-card-sub">
         Tạo không gian lưu giữ kỷ niệm riêng tư, đồng bộ mọi thiết bị và tạo mã QR chia sẻ khi cần.
       </p>
@@ -321,9 +321,9 @@ function buildAuthMarkup({
     ${closeBtn}
     <div class="auth-modal-brand">
       ${renderBrandLogoSvg({ size: 40, color: '#fff2a9' })}
-      <span>Sổ Kỷ Niệm</span>
+      <span>Lưu Kỷ Niệm</span>
     </div>
-    <h2>Đăng nhập vào Sổ Kỷ Niệm</h2>
+    <h2>Đăng nhập vào Lưu Kỷ Niệm</h2>
     <p class="auth-card-sub">
       Đăng nhập để tiếp tục lưu giữ và quản lý các trang kỷ niệm của riêng bạn.
     </p>
@@ -603,7 +603,7 @@ export function init(context) {
       authGateEl.className = 'auth-gate'
       authGateEl.hidden = true
       authGateEl.setAttribute('hidden', '')
-      authGateEl.setAttribute('aria-label', 'Đăng nhập Sổ Kỷ Niệm')
+      authGateEl.setAttribute('aria-label', 'Đăng nhập Lưu Kỷ Niệm')
       document.body.prepend(authGateEl)
     }
     return authGateEl
@@ -623,7 +623,7 @@ export function init(context) {
       el.innerHTML = markup
     } catch {
       el.innerHTML = `<div class="auth-modal-card">
-        <h2>Đăng nhập Sổ Kỷ Niệm</h2>
+        <h2>Đăng nhập Lưu Kỷ Niệm</h2>
         <p class="auth-status is-error" role="status">${escapeHtml(status || 'Không thể dựng biểu mẫu đăng nhập.')}</p>
       </div>`
     }
@@ -1396,7 +1396,7 @@ export function init(context) {
           </div>
           ${
             isGoogleOnly
-              ? `<p class="skn-legal-note" style="margin-top:0">Bạn đang đăng nhập bằng tài khoản <strong>Google</strong> nên không có mật khẩu riêng tại Sổ Kỷ Niệm. Để đổi mật khẩu, hãy quản lý trực tiếp trong Tài khoản Google của bạn.</p>`
+              ? `<p class="skn-legal-note" style="margin-top:0">Bạn đang đăng nhập bằng tài khoản <strong>Google</strong> nên không có mật khẩu riêng tại Lưu Kỷ Niệm. Để đổi mật khẩu, hãy quản lý trực tiếp trong Tài khoản Google của bạn.</p>`
               : `<form class="acc-section" style="padding:4px 0 0;border:0" data-acc-pw-form>
                   <label class="acc-field">
                     <span>Mật khẩu hiện tại</span>

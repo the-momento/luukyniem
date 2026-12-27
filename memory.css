@@ -1980,8 +1980,9 @@ html.is-admin-workspace .mobile-bottom-nav {
 .header-auth-actions {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 0.45rem;
-  margin-right: 0.35rem;
+  margin-right: 0.25rem;
 }
 
 .header-auth-actions[hidden] {
@@ -1998,6 +1999,7 @@ html.is-admin-workspace .mobile-bottom-nav {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   min-height: 36px;
   padding: 0 0.95rem;
   border-radius: 999px;

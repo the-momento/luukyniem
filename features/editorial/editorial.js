@@ -91,7 +91,7 @@ export function init(context) {
 
   function interview() {
     return `<section class="conversation">
-      <div class="running folio"><span>Tản mạn nhỏ</span><span>Ba điều muốn giữ</span><span>Sổ Kỷ Niệm</span></div>
+      <div class="running folio"><span>Tản mạn nhỏ</span><span>Ba điều muốn giữ</span><span>Lưu Kỷ Niệm</span></div>
       <h2 data-enter>Điều gì xứng đáng được lưu lại?</h2>
       <div class="answers">
         <h3>Một bức ảnh đẹp với tụi mình là gì?</h3>

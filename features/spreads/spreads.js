@@ -408,7 +408,7 @@ function study(p) {
             ${
               p.__isOwnerPreview
                 ? `<button type="button" class="guest-exit-preview-btn" data-exit-guest-preview>← Thoát xem thử</button>`
-                : '<a href="./">Tạo sổ kỷ niệm của riêng bạn →</a>'
+                : '<a href="./">Tạo trang kỷ niệm của riêng bạn →</a>'
             }
           </div>`
         : `<div class="case-owner-strip">
@@ -550,7 +550,7 @@ const cornerNotes = [
 
 function about() {
   return `<article class="about">
-    <h1>${lettering('Sổ Kỷ Niệm')}</h1>
+    <h1>${lettering('Lưu Kỷ Niệm')}</h1>
     <div class="portrait">
       ${img(IMAGES.soloMorning, 'Nụ cười nhẹ buổi sáng bên ly cà phê sữa đá.', true)}
       <img class="sticker" src="./mark.svg" alt="">
@@ -573,7 +573,7 @@ function about() {
   </section>
   <section class="life resume spread">
     <h2 class="big">Hành trình lưu giữ</h2>
-    <span>Ba cột mốc gần nhất trong cuốn sổ ảnh</span>
+    <span>Ba cột mốc gần nhất trong không gian lưu kỷ niệm</span>
     ${timeline
       .map(
         ([year, place, copy, ...items]) => `<div class="career" data-enter>

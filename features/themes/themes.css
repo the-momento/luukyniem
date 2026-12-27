@@ -170,12 +170,14 @@ header {
   position: sticky;
   top: 0;
   z-index: 60;
+  width: 100%;
+  box-sizing: border-box;
   height: var(--head);
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 0 clamp(16px, 2.4vw, 32px);
+  padding: 0 max(clamp(20px, 3vw, 40px), env(safe-area-inset-right)) 0 clamp(14px, 2.4vw, 32px);
   background: color-mix(in srgb, var(--surface) 95%, transparent);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
@@ -233,6 +235,15 @@ header .brand {
   transform: scale(calc(0.6 + var(--moon-p, 0) * 1.45));
   will-change: transform, opacity;
 }
+.moon-full-disc {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0.88);
+  transition:
+    opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
 .brand-moon-svg {
   position: relative;
   z-index: 1;
@@ -244,8 +255,30 @@ header .brand {
   filter: drop-shadow(0 0 calc(var(--moon-p, 0) * 18px) rgba(255, 244, 180, calc(var(--moon-p, 0) * 0.95)));
   transition: transform 0.45s var(--ease);
 }
-header .brand:hover .brand-moon-svg {
-  transform: rotate(-10deg) scale(1.06);
+.brand-moon-svg .moon-full-disc {
+  opacity: var(--moon-p, 0);
+  transform: scale(calc(0.9 + var(--moon-p, 0) * 0.1));
+  transition: none;
+}
+.brand-logo-svg {
+  overflow: visible;
+  transition: filter 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+  header .brand:hover .brand-moon-svg {
+    transform: rotate(-10deg) scale(1.06);
+  }
+  .skn-footer-logo:hover .moon-full-disc,
+  .auth-modal-brand:hover .moon-full-disc,
+  .maint-card:hover .moon-full-disc {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .skn-footer-logo:hover .brand-logo-svg,
+  .auth-modal-brand:hover .brand-logo-svg {
+    filter: drop-shadow(0 0 10px rgba(255, 244, 180, 0.72));
+    transform: scale(1.06);
+  }
 }
 html.is-moon-glowing header .brand .brand-moon-svg {
   transform: scale(calc(1 + var(--moon-p, 0) * 0.14));
@@ -284,8 +317,11 @@ header.is-compact .brand-label {
 }
 
 header nav {
+  display: flex;
+  align-items: center;
+  min-width: 0;
   justify-self: end;
-  gap: clamp(8px, 1vw, 12px);
+  gap: clamp(6px, 0.9vw, 12px);
 }
 header nav a {
   white-space: nowrap;
@@ -313,9 +349,9 @@ header nav a {
     --label-compact-scale: 0.58;
   }
   header {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
-    padding: 0 12px;
+    padding: 0 max(16px, env(safe-area-inset-right)) 0 12px;
   }
   header .brand {
     height: 44px;
@@ -344,7 +380,10 @@ header nav a {
   .brand-moon,
   .brand-label-track,
   .brand-label,
-  .brand-moon-svg {
+  .brand-moon-svg,
+  .moon-full-disc,
+  .brand-logo-svg,
+  .case-fab-dock {
     animation: none !important;
     transition: none !important;
   }
@@ -388,6 +427,7 @@ header nav a {
   justify-content: center;
   min-width: 36px;
   min-height: 36px;
+  flex-shrink: 0;
   padding: 6px;
   border: 0;
   border-radius: 10px;
@@ -1881,22 +1921,27 @@ html.has-milestone-bar body[data-page='work'] .gallery {
   }
 }
 
-/* Collapsible 4-button floating speed-dial hub in bottom-right corner */
+/* Collapsible 4-button floating speed-dial hub tucked at right edge (16px peek) */
 .case-fab-dock {
   position: fixed !important;
-  right: max(20px, env(safe-area-inset-right));
+  right: 0;
   bottom: max(24px, env(safe-area-inset-bottom));
   z-index: 70;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
-  pointer-events: none;
+  pointer-events: auto;
+  transform: translateX(calc(100% - 16px));
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 body[data-page='work'] .case-fab-dock {
   bottom: max(112px, env(safe-area-inset-bottom));
 }
-.case-fab-dock.is-open {
+.case-fab-dock.is-open,
+.case-fab-dock.is-peek {
+  transform: translateX(calc(-1 * max(16px, env(safe-area-inset-right))));
   pointer-events: auto;
 }
 /* Forgiving invisible hover cushion so accidentally brushing outside doesn't immediately close */
@@ -2311,9 +2356,13 @@ article.study .chapter {
 }
 @media (max-width: 700px) {
   .case-fab-dock {
-    right: 12px;
+    right: 0;
     bottom: max(88px, env(safe-area-inset-bottom));
     gap: 8px;
+  }
+  .case-fab-dock.is-open,
+  .case-fab-dock.is-peek {
+    transform: translateX(-10px);
   }
   body[data-page='work'] .case-fab-dock {
     bottom: max(226px, env(safe-area-inset-bottom));

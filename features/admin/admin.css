@@ -79,6 +79,30 @@ body {
   width: 30px;
   height: 30px;
   flex-shrink: 0;
+  overflow: visible;
+  transition: filter 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-root .moon-full-disc {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0.88);
+  transition:
+    opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ad-brand:hover .moon-full-disc,
+  .ad-gate-card:hover .moon-full-disc {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .ad-brand:hover svg {
+    filter: drop-shadow(0 0 10px rgba(255, 244, 180, 0.72));
+    transform: scale(1.06);
+  }
 }
 
 .ad-brand-text h1 {

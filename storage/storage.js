@@ -1019,7 +1019,7 @@ export function createStorageAdapter(deps = {}) {
   }
 
   // ==========================================================
-  // 3. API MIỀN SỔ KỶ NIỆM (Giữ nguyên 100% hành vi hiện tại)
+  // 3. API MIỀN LƯU KỶ NIỆM (Giữ nguyên 100% hành vi hiện tại)
   // ==========================================================
 
   const SCHEMA_VERSION = 3

@@ -1,4 +1,4 @@
-// Điểm khởi động ES Module duy nhất của Sổ Kỷ Niệm (không dùng window.*).
+// Điểm khởi động ES Module duy nhất của Lưu Kỷ Niệm (không dùng window.*).
 // Quy trình:
 // 1. Khởi tạo Context + Storage Adapter duy nhất
 // 2. Chạy Feature Loader tự động nạp JS & CSS theo config/features.js
@@ -79,7 +79,7 @@ function injectStylesheet(href, timeoutMs = 2500) {
 function renderAdminShellState(root, { heading, message, showRetry = false }) {
   root.innerHTML = `<div style="min-height:100vh;display:grid;place-items:center;padding:24px;background:#0c0c0e;color:#f6f0e2;font-family:'Be Vietnam Pro',system-ui,sans-serif;text-transform:none;letter-spacing:0">
     <div style="width:min(460px,100%);padding:32px 28px;border-radius:20px;background:#151519;border:1px solid rgba(246,240,226,0.16);display:grid;gap:14px;justify-items:center;text-align:center">
-      ${renderBrandLogoSvg({ size: 42, color: '#fff2a9', title: 'Sổ Kỷ Niệm' })}
+      ${renderBrandLogoSvg({ size: 42, color: '#fff2a9', title: 'Lưu Kỷ Niệm' })}
       <h1 style="margin:0;font-size:1.25rem;line-height:1.35;font-weight:700;color:#fffdf4">${heading}</h1>
       <p style="margin:0;font-size:0.92rem;line-height:1.58;color:#b8b2a6">${message}</p>
       ${
@@ -169,8 +169,8 @@ function renderMaintenanceGate(message, onAdminSignIn) {
   }
   const safeMsg = String(message || '').trim() || 'Hệ thống đang được nâng cấp & hoàn thiện, vui lòng quay lại sau.'
   el.innerHTML = `<div class="maint-card">
-    ${renderBrandLogoSvg({ size: 48, color: '#fff2a9', title: 'Sổ Kỷ Niệm' })}
-    <p class="maint-eyebrow">Sổ Kỷ Niệm · LuuKyNiem.com</p>
+    ${renderBrandLogoSvg({ size: 48, color: '#fff2a9', title: 'Lưu Kỷ Niệm' })}
+    <p class="maint-eyebrow">Lưu Kỷ Niệm · LuuKyNiem.com</p>
     <h1>Đang bảo trì &amp; nâng cấp</h1>
     <p class="maint-msg" data-maint-msg></p>
     <p class="maint-status" role="status" data-maint-status></p>
@@ -327,7 +327,7 @@ async function startApp() {
         <a href="./" class="action">Về trang chủ LuuKyNiem.com →</a>
       </div>`
     }
-    document.title = 'Chưa mở chia sẻ — Sổ Kỷ Niệm'
+    document.title = 'Chưa mở chia sẻ — Lưu Kỷ Niệm'
     return
   }
 
@@ -398,5 +398,5 @@ async function startApp() {
 }
 
 startApp().catch((err) => {
-  console.error('Lỗi khởi động Sổ Kỷ Niệm:', err)
+  console.error('Lỗi khởi động Lưu Kỷ Niệm:', err)
 })

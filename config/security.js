@@ -1,4 +1,4 @@
-// Cấu hình bảo mật trung tâm cho 3 lớp phòng thủ của Sổ Kỷ Niệm.
+// Cấu hình bảo mật trung tâm cho 3 lớp phòng thủ của Lưu Kỷ Niệm.
 // Không đặt API secret hoặc khóa riêng tư ở file này (chỉ chứa Site Key công khai hoặc URL Worker).
 
 export const SECURITY_CONFIG = Object.freeze({

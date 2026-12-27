@@ -36,7 +36,7 @@ export function init(context) {
 function getMemberById(id) {
   return (
     st.members.find((m) => m.id === id) ||
-    st.members[0] || { id: 'member-a', code: 'A', name: 'An', role: 'Chủ trang' }
+    st.members[0] || { id: 'guest-trial', code: 'B', name: 'Bạn', role: 'Khách' }
   )
 }
 

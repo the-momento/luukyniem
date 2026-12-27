@@ -1,6 +1,6 @@
 import { escapeHtml } from '../../core/dom.js'
 
-// Theme registry and custom appearance helpers for Sổ Kỷ Niệm (Poster Đậm default).
+// Theme registry and custom appearance helpers for Lưu Kỷ Niệm (Poster Đậm default).
 
 export const THEMES = [
   {
