@@ -186,9 +186,9 @@ function studioPreviewHtml() {
         : `Mọi người trong ${catLabel}`
   const active = getMemberById(st.activeMemberId)
   return `<div class="preview-label"><span>Xem trước bìa album</span><span>${escapeHtml(shareLabel)}</span></div>
-    <div class="live-preview" style="background:${palette.surface};color:${palette.color};">
+    <div class="live-preview">
       <div class="preview-img-wrap">
-        <img src="${escapeHtml(coverSrc)}" alt="${hasRealPhoto ? 'Xem trước ảnh bìa' : 'Ảnh mẫu minh họa xem trước'}" />
+        <img src="${escapeHtml(coverSrc)}" loading="eager" decoding="async" data-preview-cover-img alt="${hasRealPhoto ? 'Xem trước ảnh bìa' : 'Ảnh mẫu minh họa xem trước'}" />
         ${!hasRealPhoto ? '<span class="preview-sample-badge">Ảnh mẫu minh họa · Chưa lưu vào album</span>' : ''}
       </div>
       <div class="preview-title">${escapeHtml(titleText)}</div>
@@ -433,18 +433,95 @@ function renderStudioPage() {
       </div>
     </div>
     <p class="studio-status" role="status" data-backup-status></p>
+    <button type="button" class="studio-floating-submit" data-studio-floating-submit aria-hidden="true" tabindex="-1">${isEdit ? 'Lưu thay đổi album' : isAppend ? 'Thêm vào album đã chọn' : 'Đăng album kỷ niệm'}</button>
   </section><footer><a href="#index">${grid} Toàn bộ mục lục</a><a href="#circle">Quản lý liên kết ${jump}</a></footer>`
+}
+
+let floatingObserver = null
+let floatingInlineVisible = false
+
+function attachPreviewFallback() {
+  const img = st.main?.querySelector('[data-preview-cover-img]')
+  if (!img || img.dataset.fallbackBound === '1') return
+  img.dataset.fallbackBound = '1'
+  img.addEventListener('error', () => {
+    if (img.dataset.fallbackApplied === '1') return
+    img.dataset.fallbackApplied = '1'
+    img.src = './pic/anh2.jpg'
+  })
+}
+
+function hasStudioDraftContent() {
+  return Boolean(
+    studioState.photos.length > 0 ||
+      String(studioState.story || '').trim().length > 0 ||
+      String(studioState.title || '').trim().length > 0,
+  )
+}
+
+function syncFloatingSubmit() {
+  const btn = st.main?.querySelector('[data-studio-floating-submit]')
+  const inlineBar = st.main?.querySelector('.studio-submit-bar')
+  if (!btn || !inlineBar) return
+  const shouldFloat = hasStudioDraftContent() && !floatingInlineVisible
+  btn.classList.toggle('is-visible', shouldFloat)
+  btn.setAttribute('aria-hidden', shouldFloat ? 'false' : 'true')
+  btn.tabIndex = shouldFloat ? 0 : -1
+  inlineBar.classList.toggle('is-docked-target', hasStudioDraftContent() && floatingInlineVisible)
+}
+
+function teardownFloatingSubmit() {
+  if (floatingObserver) {
+    floatingObserver.disconnect()
+    floatingObserver = null
+  }
+  floatingInlineVisible = false
+}
+
+function bindFloatingSubmit() {
+  teardownFloatingSubmit()
+  attachPreviewFallback()
+  const btn = st.main?.querySelector('[data-studio-floating-submit]')
+  const inlineBar = st.main?.querySelector('.studio-submit-bar')
+  if (!btn || !inlineBar) return
+
+  btn.addEventListener('click', () => {
+    const form = st.main?.querySelector('[data-studio-form], [data-append-form]')
+    if (!form) return
+    if (typeof form.requestSubmit === 'function') {
+      form.requestSubmit()
+    } else {
+      form.querySelector('button[type="submit"]')?.click()
+    }
+  })
+
+  if (typeof IntersectionObserver === 'function') {
+    floatingObserver = new IntersectionObserver(
+      (entries) => {
+        floatingInlineVisible = entries.some((entry) => entry.isIntersecting)
+        syncFloatingSubmit()
+      },
+      { threshold: 0.15 },
+    )
+    floatingObserver.observe(inlineBar)
+  } else {
+    floatingInlineVisible = false
+  }
+  syncFloatingSubmit()
 }
 
 function syncStudioPreview() {
   const box = st.main.querySelector('[data-studio-preview]')
   if (box) box.innerHTML = studioPreviewHtml()
+  attachPreviewFallback()
+  syncFloatingSubmit()
 }
 
 function syncStudioUploadList() {
   const list = st.main.querySelector('[data-upload-list]')
   if (list) list.innerHTML = renderUploadPhotosGrid()
   syncStudioPreview()
+  syncFloatingSubmit()
 }
 
 function syncSharedPicker() {
@@ -542,5 +619,8 @@ async function handleStudioFiles(fileList) {
     syncStudioUploadList,
     syncSharedPicker,
     handleStudioFiles,
+    bindFloatingSubmit,
+    syncFloatingSubmit,
+    teardownFloatingSubmit,
   }
 }

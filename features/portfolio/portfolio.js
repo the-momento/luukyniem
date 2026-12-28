@@ -100,6 +100,9 @@ export function init(context) {
   const syncStudioUploadList = () => context.callFeature('studio', 'syncStudioUploadList', null)
   const syncSharedPicker = () => context.callFeature('studio', 'syncSharedPicker', null)
   const handleStudioFiles = (...a) => context.callFeature('studio', 'handleStudioFiles', null, ...a)
+  const bindFloatingSubmit = () => context.callFeature('studio', 'bindFloatingSubmit', null)
+  const syncFloatingSubmit = () => context.callFeature('studio', 'syncFloatingSubmit', null)
+  const teardownFloatingSubmit = () => context.callFeature('studio', 'teardownFloatingSubmit', null)
 
   let started = false
 
@@ -1536,6 +1539,7 @@ function render(initial = false, keepScroll = false) {
   document.body.dataset.page = page
   setPageColors(activeAlbum)
 
+  teardownFloatingSubmit()
   let name = 'Bản thân, Cặp đôi, Gia đình & Bạn thân'
   switch (page) {
     case 'work':
@@ -1579,6 +1583,7 @@ function render(initial = false, keepScroll = false) {
     case 'post':
     case 'edit':
       main.innerHTML = renderStudioPage()
+      bindFloatingSubmit()
       name = page === 'edit' ? 'Sửa album' : 'Đăng ảnh'
       break
     case 'contact':
@@ -2550,6 +2555,7 @@ main.addEventListener('input', (e) => {
     if (name && name in studioState) {
       studioState[name] = e.target.value
       syncStudioPreview()
+      syncFloatingSubmit()
     }
   }
 
