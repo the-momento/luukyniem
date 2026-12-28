@@ -1166,10 +1166,10 @@ function updateChapters() {
 window.addEventListener(
   'scroll',
   () => {
-    if (saving || lastHash !== location.hash) return
+    if (saving || lastHash !== location.hash || document.documentElement.classList.contains('has-active-splash')) return
     saving = requestAnimationFrame(() => {
       saving = 0
-      if (lastHash !== location.hash) return
+      if (lastHash !== location.hash || document.documentElement.classList.contains('has-active-splash')) return
       updateChapters()
       if (history.state?.y !== scrollY && performance.now() - lastSaved > 500) {
         lastSaved = performance.now()

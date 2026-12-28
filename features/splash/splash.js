@@ -34,11 +34,20 @@ function clearBrandRevealClasses() {
 
 function unlockScroll() {
   if (typeof document !== 'undefined') {
-    document.documentElement.classList.remove(
+    const root = document.documentElement
+    root.classList.remove(
       'has-active-splash',
       'is-splash-revealing',
       'is-splash-revealing-quick',
     )
+    if (root.dataset.resetScrollOnReveal === '1') {
+      delete root.dataset.resetScrollOnReveal
+      try {
+        window.scrollTo({ top: 0, behavior: 'instant' })
+      } catch {
+        window.scrollTo(0, 0)
+      }
+    }
   }
 }
 
@@ -75,7 +84,6 @@ function createSplashFallbackElement() {
           </g>
         </svg>
       </div>
-      <span class="vn-splash-badge" data-splash-badge>LUUKYNIEM.COM</span>
       <h1 class="vn-splash-title" data-splash-title></h1>
       <p class="vn-splash-greeting" data-splash-greeting></p>
     </div>
@@ -256,12 +264,10 @@ export function showHolidaySplash({ date } = {}) {
   el.setAttribute('aria-label', info.title)
   document.documentElement.classList.add('has-active-splash', 'is-brand-awaiting-moon')
 
-  const badgeEl = el.querySelector('[data-splash-badge]')
   const titleEl = el.querySelector('[data-splash-title]')
   const greetingEl = el.querySelector('[data-splash-greeting]')
   const bgEl = el.querySelector('[data-splash-bg]')
 
-  if (badgeEl) badgeEl.textContent = info.badge
   if (titleEl) titleEl.textContent = info.title
   if (greetingEl) greetingEl.textContent = info.greeting
 

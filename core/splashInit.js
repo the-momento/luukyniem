@@ -4,6 +4,31 @@
   root.classList.add('has-active-splash')
 
   try {
+    if ('scrollRestoration' in history) {
+      history.scrollRestoration = 'manual'
+    }
+    var navEntries =
+      window.performance &&
+      typeof window.performance.getEntriesByType === 'function' &&
+      window.performance.getEntriesByType('navigation')
+    var isReload =
+      navEntries && navEntries[0]
+        ? navEntries[0].type === 'reload'
+        : Boolean(window.performance && window.performance.navigation && window.performance.navigation.type === 1)
+    if (isReload) {
+      var curState = history.state && typeof history.state === 'object' ? Object.assign({}, history.state) : {}
+      delete curState.y
+      delete curState.jump
+      delete curState.focus
+      history.replaceState(curState, '')
+      root.dataset.resetScrollOnReveal = '1'
+    }
+    window.scrollTo(0, 0)
+  } catch (e) {
+    // ignore history/scroll edge cases
+  }
+
+  try {
     var fmt = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Ho_Chi_Minh',
       year: 'numeric',
