@@ -24,6 +24,254 @@ export function normalizeUsername(input) {
     .slice(0, 36)
 }
 
+export function ensureValidUsername(input, uid = '') {
+  const cleaned = normalizeUsername(input)
+  if (cleaned.length >= 2) return cleaned
+  const fallback = normalizeUsername(String(uid || '').slice(0, 12)) || 'user'
+  const merged = normalizeUsername(`${cleaned}${fallback}`)
+  return merged.length >= 2 ? merged.slice(0, 36) : 'user'
+}
+
+export function normalizeAllowedUids(rawList, { isSolo = false, maxLen = 50 } = {}) {
+  if (isSolo || !Array.isArray(rawList)) return []
+  const seen = new Set()
+  const out = []
+  for (const item of rawList) {
+    if (typeof item !== 'string') continue
+    const clean = item.trim()
+    if (!clean || clean.startsWith('member-') || !/^[a-zA-Z0-9_\-]+$/.test(clean) || clean.length > 128) {
+      continue
+    }
+    if (seen.has(clean)) continue
+    seen.add(clean)
+    out.push(clean)
+    if (out.length >= maxLen) break
+  }
+  return out
+}
+
+export function normalizeUserProfileData(uid, profile = {}, { isUpdate = false, existingData = null, emailVerified = false, now = null } = {}) {
+  const cleanDisplay = String(profile.displayName || existingData?.displayName || 'Thành viên').trim().slice(0, 60) || 'Thành viên'
+  const cleanCode = String(profile.code || cleanDisplay.charAt(0) || 'T')
+    .trim()
+    .toUpperCase()
+    .slice(0, 2) || 'T'
+  const cleanUsername = ensureValidUsername(profile.username || existingData?.username || '', uid)
+  const accent = /^#[0-9a-fA-F]{6}$/.test(profile.accent || '') ? profile.accent : existingData?.accent || '#ff5b36'
+  const linkedGmail = normalizeEmail(profile.linkedGmail || '')
+  const gmailVerified = Boolean(emailVerified && profile.gmailVerified)
+
+  const safeAvatarUrl =
+    typeof profile.avatarUrl === 'string' && !profile.avatarUrl.startsWith('data:')
+      ? profile.avatarUrl.trim().slice(0, 512)
+      : undefined
+  const safeDefaultPrivacy = ['private', 'linked', 'selected'].includes(profile.defaultPrivacy)
+    ? profile.defaultPrivacy
+    : undefined
+
+  if (!isUpdate) {
+    return {
+      uid,
+      username: cleanUsername,
+      displayName: cleanDisplay,
+      code: cleanCode,
+      role: String(profile.role || 'Chủ trang').trim().slice(0, 40),
+      accent,
+      linkedGmail,
+      gmailVerified,
+      authProvider: ['google', 'password', 'local'].includes(profile.authProvider)
+        ? profile.authProvider
+        : 'google',
+      ...(safeAvatarUrl !== undefined ? { avatarUrl: safeAvatarUrl } : {}),
+      ...(safeDefaultPrivacy ? { defaultPrivacy: safeDefaultPrivacy } : {}),
+      ...(profile.termsAcceptedAt ? { termsAcceptedAt: String(profile.termsAcceptedAt).slice(0, 40) } : {}),
+      ...(profile.termsVersion ? { termsVersion: String(profile.termsVersion).slice(0, 32) } : {}),
+      createdAt: now,
+      updatedAt: now,
+    }
+  }
+
+  return {
+    displayName: cleanDisplay,
+    code: cleanCode,
+    role: String(profile.role || existingData?.role || 'Chủ trang').trim().slice(0, 40),
+    accent,
+    linkedGmail: linkedGmail || existingData?.linkedGmail || '',
+    gmailVerified: Boolean(gmailVerified || (existingData?.gmailVerified && emailVerified)),
+    authProvider: ['google', 'password', 'local'].includes(profile.authProvider)
+      ? profile.authProvider
+      : existingData?.authProvider || 'google',
+    ...(safeAvatarUrl !== undefined ? { avatarUrl: safeAvatarUrl } : {}),
+    ...(safeDefaultPrivacy ? { defaultPrivacy: safeDefaultPrivacy } : {}),
+    ...(profile.termsAcceptedAt && !existingData?.termsAcceptedAt
+      ? { termsAcceptedAt: String(profile.termsAcceptedAt).slice(0, 40) }
+      : {}),
+    ...(profile.termsVersion && !existingData?.termsVersion
+      ? { termsVersion: String(profile.termsVersion).slice(0, 32) }
+      : {}),
+    updatedAt: now,
+  }
+}
+
+export function normalizePrivateAlbumPayload(encryptedEnvelope = {}, { now = null } = {}) {
+  const ciphertext = String(encryptedEnvelope.ciphertext || '')
+  const iv = String(encryptedEnvelope.iv || '')
+  const salt = String(encryptedEnvelope.salt || '').slice(0, 64)
+  if (ciphertext.length < 12 || ciphertext.length > 200000) {
+    throw new Error('Dữ liệu mã hóa album riêng tư không hợp lệ về độ dài (12–200.000 ký tự).')
+  }
+  if (iv.length < 8 || iv.length > 64) {
+    throw new Error('Vector khởi tạo (IV) của album riêng tư không hợp lệ (8–64 ký tự).')
+  }
+  const deletedAtNum = Number(encryptedEnvelope.deletedAt)
+  return {
+    ciphertext,
+    iv,
+    salt,
+    recoveryWrappedKey:
+      encryptedEnvelope.recoveryWrappedKey && typeof encryptedEnvelope.recoveryWrappedKey === 'object'
+        ? encryptedEnvelope.recoveryWrappedKey
+        : {},
+    mediaRefs: Array.isArray(encryptedEnvelope.mediaRefs)
+      ? encryptedEnvelope.mediaRefs.filter((r) => r && typeof r === 'object').slice(0, 100)
+      : [],
+    status: encryptedEnvelope.status === 'trash' ? 'trash' : 'active',
+    deletedAt:
+      encryptedEnvelope.deletedAt !== null &&
+      encryptedEnvelope.deletedAt !== undefined &&
+      encryptedEnvelope.deletedAt !== '' &&
+      Number.isFinite(deletedAtNum)
+        ? deletedAtNum
+        : null,
+    updatedAt: now,
+  }
+}
+
+export function normalizeMediaKeyPayload(uid, { provider, path, keyBase64, iv, mimeType, allowedUids = [] } = {}, { now = null } = {}) {
+  const cleanKey = String(keyBase64 || '').slice(0, 128)
+  const cleanIv = String(iv || '').slice(0, 64)
+  const cleanPath = String(path || '').slice(0, 512)
+  if (cleanKey.length < 16) {
+    throw new Error('Khóa mã hóa media không hợp lệ.')
+  }
+  if (cleanIv.length < 8) {
+    throw new Error('IV mã hóa media không hợp lệ.')
+  }
+  if (!cleanPath) {
+    throw new Error('Thiếu đường dẫn tệp media được mã hóa.')
+  }
+  return {
+    ownerId: uid,
+    provider: ['r2', 'local'].includes(provider) ? provider : 'local',
+    path: cleanPath,
+    keyBase64: cleanKey,
+    iv: cleanIv,
+    mimeType: String(mimeType || 'application/octet-stream').slice(0, 80) || 'application/octet-stream',
+    allowedUids: normalizeAllowedUids(allowedUids, { maxLen: 50 }),
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+export function normalizeGuestbookPayload(uid, note = {}, { now = null } = {}) {
+  const rawStamp = Number(note?.stamp)
+  const safeStamp = Number.isFinite(rawStamp) ? rawStamp : 0
+  return {
+    ownerId: uid,
+    sender: String(note?.sender || 'Ẩn danh').trim().slice(0, 70) || 'Ẩn danh',
+    relation: String(note?.relation || 'Gia đình').trim().slice(0, 50),
+    message: String(note?.message || '').trim().slice(0, 850),
+    stamp: safeStamp,
+    dateLabel: String(note?.dateLabel || '').slice(0, 32),
+    createdAt: now,
+  }
+}
+
+export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
+  const stripUndefinedDeep = (val) => {
+    if (Array.isArray(val)) return val.filter((v) => v !== undefined).map(stripUndefinedDeep)
+    if (!val || typeof val !== 'object') return val
+    const out = {}
+    for (const [k, v] of Object.entries(val)) {
+      if (v === undefined) continue
+      if (k === 'url' && typeof v === 'string' && v.startsWith('blob:')) continue
+      out[k] = stripUndefinedDeep(v)
+    }
+    return out
+  }
+  const sanitizeRemoteSrc = (raw) => {
+    const s = String(raw || '').trim()
+    if (!s || s.startsWith('blob:')) return ''
+    if (s.startsWith('data:') && s.length > 2000) return ''
+    return s.slice(0, 1200)
+  }
+  const toNullableNumber = (val) => {
+    if (val === null || val === undefined || val === '') return null
+    if (typeof val?.toMillis === 'function') return val.toMillis()
+    const n = Number(val)
+    return Number.isFinite(n) ? n : null
+  }
+  const parsedYear = Number(album?.year)
+  const safeYear = Number.isFinite(parsedYear) && parsedYear > 0 ? parsedYear : new Date().getFullYear()
+  const category = ['solo', 'couple', 'family', 'friends', 'pets'].includes(album?.category)
+    ? album.category
+    : 'couple'
+  const isSolo = category === 'solo'
+  const cleanGallery = (Array.isArray(album?.gallery) ? album.gallery : [])
+    .slice(0, 60)
+    .filter((ph) => ph && typeof ph === 'object')
+    .map((ph) => {
+      const mediaObj =
+        ph?.media && typeof ph.media === 'object' ? stripUndefinedDeep(ph.media) : null
+      const safeSrc = sanitizeRemoteSrc(ph?.src) || sanitizeRemoteSrc(mediaObj?.url)
+      return {
+        src: safeSrc,
+        caption: String(ph?.caption || '').slice(0, 160),
+        alt: String(ph?.alt || '').slice(0, 160),
+        credit: String(ph?.credit || '').slice(0, 80),
+        ...(mediaObj ? { media: mediaObj } : {}),
+      }
+    })
+  const rawCoverMedia =
+    album?.coverMedia && typeof album.coverMedia === 'object'
+      ? stripUndefinedDeep(album.coverMedia)
+      : null
+  const safeCoverUrl = sanitizeRemoteSrc(album?.cover) || sanitizeRemoteSrc(rawCoverMedia?.url)
+  const coverMedia = rawCoverMedia || (safeCoverUrl ? { url: safeCoverUrl } : {})
+  const rawAllowed = Array.isArray(album?.allowedUids)
+    ? album.allowedUids
+    : Array.isArray(album?.allowedMembers)
+      ? album.allowedMembers
+      : []
+
+  return {
+    ownerDisplay: String(album?.ownerDisplay || '').slice(0, 80),
+    title: String(album?.title || 'Kỷ niệm').trim().slice(0, 80) || 'Kỷ niệm',
+    category,
+    shareMode: isSolo
+      ? 'private'
+      : ['private', 'linked', 'selected'].includes(album?.shareMode)
+        ? album.shareMode
+        : 'linked',
+    allowedUids: normalizeAllowedUids(rawAllowed, { isSolo, maxLen: 50 }),
+    allowPhotoReuse: isSolo ? false : Boolean(album?.allowPhotoReuse),
+    date: String(album?.date || '').slice(0, 32),
+    year: safeYear,
+    location: String(album?.location || 'Việt Nam').slice(0, 120),
+    people: String(album?.people || '').slice(0, 120),
+    surface: String(album?.surface || '#ff5b36').slice(0, 16),
+    color: String(album?.color || '#14110f').slice(0, 16),
+    lead: String(album?.lead || '').slice(0, 240),
+    story: String(album?.story || '').slice(0, 4000),
+    quote: String(album?.quote || '').slice(0, 300),
+    coverMedia,
+    gallery: cleanGallery,
+    status: album?.status === 'trash' ? 'trash' : 'active',
+    deletedAt: toNullableNumber(album?.deletedAt),
+    updatedAt: now,
+  }
+}
+
 export function normalizeEmail(input) {
   return String(input || '').trim().toLowerCase().slice(0, 120)
 }
@@ -213,75 +461,34 @@ export function createFirebaseProvider() {
       if (!uid) throw new Error('Chưa đăng nhập.')
       const path = `users/${uid}`
       const now = fsMod.serverTimestamp()
+      let attemptedOp = OperationType.GET
       try {
         const ref = fsMod.doc(db, 'users', uid)
         const snap = await fsMod.getDoc(ref)
-        const cleanDisplay = String(profile.displayName || 'Thành viên').trim().slice(0, 60)
-        const cleanCode = String(profile.code || cleanDisplay.charAt(0) || 'T')
-          .trim()
-          .toUpperCase()
-          .slice(0, 2)
-        const cleanUsername = normalizeUsername(profile.username || uid.slice(0, 12)) || uid.slice(0, 12)
-        const accent = /^#[0-9a-fA-F]{6}$/.test(profile.accent || '') ? profile.accent : '#ff5b36'
-        const linkedGmail = normalizeEmail(profile.linkedGmail || '')
-        const gmailVerified = Boolean(auth.currentUser?.emailVerified && profile.gmailVerified)
-
-        const safeAvatarUrl =
-          typeof profile.avatarUrl === 'string' && !profile.avatarUrl.startsWith('data:')
-            ? profile.avatarUrl.trim().slice(0, 512)
-            : undefined
-        const safeDefaultPrivacy = ['private', 'linked', 'selected'].includes(profile.defaultPrivacy)
-          ? profile.defaultPrivacy
-          : undefined
+        const emailVerified = Boolean(auth.currentUser?.emailVerified)
 
         if (!snap.exists()) {
-          const docData = {
-            uid,
-            username: cleanUsername,
-            displayName: cleanDisplay,
-            code: cleanCode,
-            role: String(profile.role || 'Chủ trang').trim().slice(0, 40),
-            accent,
-            linkedGmail,
-            gmailVerified,
-            authProvider: ['google', 'password', 'local'].includes(profile.authProvider)
-              ? profile.authProvider
-              : 'google',
-            ...(safeAvatarUrl !== undefined ? { avatarUrl: safeAvatarUrl } : {}),
-            ...(safeDefaultPrivacy ? { defaultPrivacy: safeDefaultPrivacy } : {}),
-            ...(profile.termsAcceptedAt ? { termsAcceptedAt: String(profile.termsAcceptedAt).slice(0, 40) } : {}),
-            ...(profile.termsVersion ? { termsVersion: String(profile.termsVersion).slice(0, 32) } : {}),
-            createdAt: now,
-            updatedAt: now,
-          }
+          attemptedOp = OperationType.CREATE
+          const docData = normalizeUserProfileData(uid, profile, {
+            isUpdate: false,
+            emailVerified,
+            now,
+          })
           await fsMod.setDoc(ref, docData)
           return { ...docData, createdAt: Date.now(), updatedAt: Date.now() }
         }
 
-        const patch = {
-          displayName: cleanDisplay,
-          code: cleanCode,
-          role: String(profile.role || snap.data().role || 'Chủ trang').trim().slice(0, 40),
-          accent,
-          linkedGmail: linkedGmail || snap.data().linkedGmail || '',
-          gmailVerified: Boolean(gmailVerified || (snap.data().gmailVerified && auth.currentUser?.emailVerified)),
-          authProvider: ['google', 'password', 'local'].includes(profile.authProvider)
-            ? profile.authProvider
-            : snap.data().authProvider || 'google',
-          ...(safeAvatarUrl !== undefined ? { avatarUrl: safeAvatarUrl } : {}),
-          ...(safeDefaultPrivacy ? { defaultPrivacy: safeDefaultPrivacy } : {}),
-          ...(profile.termsAcceptedAt && !snap.data().termsAcceptedAt
-            ? { termsAcceptedAt: String(profile.termsAcceptedAt).slice(0, 40) }
-            : {}),
-          ...(profile.termsVersion && !snap.data().termsVersion
-            ? { termsVersion: String(profile.termsVersion).slice(0, 32) }
-            : {}),
-          updatedAt: now,
-        }
+        attemptedOp = OperationType.UPDATE
+        const patch = normalizeUserProfileData(uid, profile, {
+          isUpdate: true,
+          existingData: snap.data(),
+          emailVerified,
+          now,
+        })
         await fsMod.updateDoc(ref, patch)
         return { ...snap.data(), ...patch, updatedAt: Date.now() }
       } catch (err) {
-        handleFirestoreError(auth, err, OperationType.WRITE, path)
+        handleFirestoreError(auth, err, attemptedOp, path)
       }
     },
 
@@ -343,17 +550,12 @@ export function createFirebaseProvider() {
       try {
         const ref = fsMod.doc(db, 'mediaKeys', keyId)
         const now = fsMod.serverTimestamp()
-        await fsMod.setDoc(ref, {
-          ownerId: uid,
-          provider: ['r2', 'local'].includes(provider) ? provider : 'local',
-          path: String(path || '').slice(0, 512),
-          keyBase64: String(keyBase64 || '').slice(0, 128),
-          iv: String(iv || '').slice(0, 64),
-          mimeType: String(mimeType || 'application/octet-stream').slice(0, 80),
-          allowedUids: Array.isArray(allowedUids) ? allowedUids.slice(0, 50) : [],
-          createdAt: now,
-          updatedAt: now,
-        })
+        const payload = normalizeMediaKeyPayload(
+          uid,
+          { provider, path, keyBase64, iv, mimeType, allowedUids },
+          { now },
+        )
+        await fsMod.setDoc(ref, payload)
         return keyId
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.CREATE, docPath)
@@ -643,35 +845,22 @@ export function createFirebaseProvider() {
       const docPath = `private_albums/${id}`
       const ref = fsMod.doc(db, 'private_albums', id)
       const now = fsMod.serverTimestamp()
-      const deletedAtNum = Number(encryptedEnvelope.deletedAt)
-      const payload = {
-        ciphertext: String(encryptedEnvelope.ciphertext || ''),
-        iv: String(encryptedEnvelope.iv || ''),
-        salt: String(encryptedEnvelope.salt || ''),
-        recoveryWrappedKey: encryptedEnvelope.recoveryWrappedKey || {},
-        mediaRefs: Array.isArray(encryptedEnvelope.mediaRefs)
-          ? encryptedEnvelope.mediaRefs.slice(0, 100)
-          : [],
-        status: encryptedEnvelope.status === 'trash' ? 'trash' : 'active',
-        deletedAt:
-          encryptedEnvelope.deletedAt !== null &&
-          encryptedEnvelope.deletedAt !== undefined &&
-          encryptedEnvelope.deletedAt !== '' &&
-          Number.isFinite(deletedAtNum)
-            ? deletedAtNum
-            : null,
-        updatedAt: now,
-      }
+      const payload = normalizePrivateAlbumPayload(encryptedEnvelope, { now })
       const createPayload = { id, ownerId: uid, ...payload, createdAt: now }
       const doCreate = () => fsMod.setDoc(ref, createPayload)
       const doUpdate = () => fsMod.updateDoc(ref, payload)
+      let attemptedOp = options.knownExists === true ? OperationType.UPDATE : OperationType.CREATE
       try {
         if (options.knownExists === true) {
           try {
             await doUpdate()
           } catch (updErr) {
-            if (updErr?.code === 'not-found') await doCreate()
-            else throw updErr
+            if (updErr?.code === 'not-found') {
+              attemptedOp = OperationType.CREATE
+              await doCreate()
+            } else {
+              throw updErr
+            }
           }
         } else if (options.knownExists === false) {
           await doCreate()
@@ -679,7 +868,8 @@ export function createFirebaseProvider() {
           try {
             await doCreate()
           } catch (createErr) {
-            if (createErr?.code === 'permission-denied' || createErr?.code === 'already-exists') {
+            if (createErr?.code === 'already-exists') {
+              attemptedOp = OperationType.UPDATE
               await doUpdate()
             } else {
               throw createErr
@@ -688,12 +878,7 @@ export function createFirebaseProvider() {
         }
         return { id, ownerId: uid, ...payload }
       } catch (err) {
-        handleFirestoreError(
-          auth,
-          err,
-          options.knownExists === true ? OperationType.UPDATE : OperationType.CREATE,
-          docPath,
-        )
+        handleFirestoreError(auth, err, attemptedOp, docPath)
       }
     },
 
@@ -722,95 +907,10 @@ export function createFirebaseProvider() {
         .replace(/[^a-zA-Z0-9_\-]/g, '-')
         .slice(0, 128)
       if (!id) throw new Error('Thiếu mã album để đồng bộ lên Cloud.')
-      const stripUndefinedDeep = (val) => {
-        if (Array.isArray(val)) return val.filter((v) => v !== undefined).map(stripUndefinedDeep)
-        if (!val || typeof val !== 'object') return val
-        const out = {}
-        for (const [k, v] of Object.entries(val)) {
-          if (v === undefined) continue
-          if (k === 'url' && typeof v === 'string' && v.startsWith('blob:')) continue
-          out[k] = stripUndefinedDeep(v)
-        }
-        return out
-      }
-      const sanitizeRemoteSrc = (raw) => {
-        const s = String(raw || '').trim()
-        if (!s || s.startsWith('blob:')) return ''
-        if (s.startsWith('data:') && s.length > 2000) return ''
-        return s.slice(0, 1200)
-      }
-      const toNullableNumber = (val) => {
-        if (val === null || val === undefined || val === '') return null
-        if (typeof val?.toMillis === 'function') return val.toMillis()
-        const n = Number(val)
-        return Number.isFinite(n) ? n : null
-      }
-      const parsedYear = Number(album?.year)
-      const safeYear = Number.isFinite(parsedYear) && parsedYear > 0 ? parsedYear : new Date().getFullYear()
       const parsedPrice = Number(album?.priceVnd)
       const safePrice = Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0
-      const category = ['solo', 'couple', 'family', 'friends', 'pets'].includes(album?.category)
-        ? album.category
-        : 'couple'
-      const isSolo = category === 'solo'
       const docPath = `albums/${id}`
-      const cleanGallery = (Array.isArray(album?.gallery) ? album.gallery : [])
-        .slice(0, 60)
-        .filter((ph) => ph && typeof ph === 'object')
-        .map((ph) => {
-          const mediaObj =
-            ph?.media && typeof ph.media === 'object' ? stripUndefinedDeep(ph.media) : null
-          const safeSrc = sanitizeRemoteSrc(ph?.src) || sanitizeRemoteSrc(mediaObj?.url)
-          return {
-            src: safeSrc,
-            caption: String(ph?.caption || '').slice(0, 160),
-            alt: String(ph?.alt || '').slice(0, 160),
-            credit: String(ph?.credit || '').slice(0, 80),
-            ...(mediaObj ? { media: mediaObj } : {}),
-          }
-        })
-      const rawCoverMedia =
-        album?.coverMedia && typeof album.coverMedia === 'object'
-          ? stripUndefinedDeep(album.coverMedia)
-          : null
-      const safeCoverUrl = sanitizeRemoteSrc(album?.cover) || sanitizeRemoteSrc(rawCoverMedia?.url)
-      const coverMedia = rawCoverMedia || (safeCoverUrl ? { url: safeCoverUrl } : {})
-      const baseFields = {
-        ownerDisplay: String(album?.ownerDisplay || '').slice(0, 80),
-        title: String(album?.title || 'Kỷ niệm').trim().slice(0, 80) || 'Kỷ niệm',
-        category,
-        shareMode: isSolo
-          ? 'private'
-          : ['private', 'linked', 'selected'].includes(album?.shareMode)
-            ? album.shareMode
-            : 'linked',
-        allowedUids: isSolo
-          ? []
-          : (Array.isArray(album?.allowedUids)
-              ? album.allowedUids
-              : Array.isArray(album?.allowedMembers)
-                ? album.allowedMembers
-                : []
-            )
-              .map((u) => String(u || '').trim())
-              .filter(Boolean)
-              .slice(0, 50),
-        allowPhotoReuse: isSolo ? false : Boolean(album?.allowPhotoReuse),
-        date: String(album?.date || '').slice(0, 32),
-        year: safeYear,
-        location: String(album?.location || 'Việt Nam').slice(0, 120),
-        people: String(album?.people || '').slice(0, 120),
-        surface: String(album?.surface || '#ff5b36').slice(0, 16),
-        color: String(album?.color || '#14110f').slice(0, 16),
-        lead: String(album?.lead || '').slice(0, 240),
-        story: String(album?.story || '').slice(0, 4000),
-        quote: String(album?.quote || '').slice(0, 300),
-        coverMedia,
-        gallery: cleanGallery,
-        status: album?.status === 'trash' ? 'trash' : 'active',
-        deletedAt: toNullableNumber(album?.deletedAt),
-        updatedAt: fsMod.serverTimestamp(),
-      }
+      const baseFields = normalizeAlbumBaseFields(album, { now: fsMod.serverTimestamp() })
       const createPayload = {
         id,
         ownerId: uid,
@@ -847,7 +947,7 @@ export function createFirebaseProvider() {
           await doCreate()
           return { id, ownerId: uid, ...baseFields, isPaid: false }
         } catch (createErr) {
-          if (createErr?.code === 'permission-denied' || createErr?.code === 'already-exists') {
+          if (createErr?.code === 'already-exists') {
             attemptedOp = OperationType.UPDATE
             await doUpdate()
             return { id, ownerId: uid, ...baseFields }
@@ -908,15 +1008,7 @@ export function createFirebaseProvider() {
         .replace(/[^a-zA-Z0-9_\-]/g, '_')
         .slice(0, 128)
       const docPath = `guestbook/${id}`
-      const payload = {
-        ownerId: uid,
-        sender: String(note?.sender || 'Ẩn danh').trim().slice(0, 70) || 'Ẩn danh',
-        relation: String(note?.relation || 'Gia đình').trim().slice(0, 50),
-        message: String(note?.message || '').trim().slice(0, 850),
-        stamp: Number(note?.stamp || 0),
-        dateLabel: String(note?.dateLabel || '').slice(0, 32),
-        createdAt: fsMod.serverTimestamp(),
-      }
+      const payload = normalizeGuestbookPayload(uid, note, { now: fsMod.serverTimestamp() })
       if (!payload.message) return null
       try {
         await fsMod.setDoc(fsMod.doc(db, 'guestbook', id), payload)

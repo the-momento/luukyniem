@@ -144,35 +144,54 @@ async function hydrateLoadedAlbums(list) {
 }
 
 let quickUploadWarning = ''
+let syncStatusText = ''
+let syncStatusTimer = 0
 
-function renderSyncWarningBanner(activeAlbum = null) {
-  if (sampleMode) return ''
-  const user = context.state?.currentUser || null
-  const messages = []
-  let actionHtml = ''
-  if (user?.authExpired) {
-    messages.push('Phiên đăng nhập Cloud trên thiết bị này đã hết hạn. Vui lòng đăng nhập lại để xem và đồng bộ ảnh giữa các thiết bị.')
-    actionHtml = '<button type="button" data-open-auth="login">Đăng nhập lại</button>'
-  } else if (user && !user.isCloud) {
-    messages.push('Tài khoản cục bộ chỉ lưu trên thiết bị này, không tự đồng bộ sang máy khác. Hãy đăng nhập bằng Google để đồng bộ.')
-    actionHtml = '<button type="button" data-open-auth="login">Đăng nhập Google</button>'
-  } else {
-    if (quickUploadWarning) messages.push(quickUploadWarning)
-    const syncWarn =
-      typeof MemoryStore.getLastSyncWarning === 'function' ? MemoryStore.getLastSyncWarning() : ''
-    if (syncWarn) messages.push(syncWarn)
-    if (Array.isArray(activeAlbum?.mediaErrors) && activeAlbum.mediaErrors.length) {
-      messages.push(activeAlbum.mediaErrors[0])
-    }
-    if (messages.length && user?.isCloud) {
-      actionHtml = '<button type="button" data-sync-retry>Đồng bộ lại</button>'
+function setSyncStatus(text = '', autoClearMs = 0) {
+  syncStatusText = String(text || '')
+  if (syncStatusTimer) {
+    clearTimeout(syncStatusTimer)
+    syncStatusTimer = 0
+  }
+  const existingBar = document.querySelector('[data-sync-status-bar]')
+  if (existingBar) {
+    const label = existingBar.querySelector('span')
+    if (syncStatusText) {
+      if (label) label.textContent = syncStatusText
+    } else {
+      existingBar.remove()
     }
   }
-  if (!messages.length) return ''
-  return `<div class="sample-mode-banner" role="alert">
-    <span>${escapeHtml(messages[0])}</span>
-    ${actionHtml}
-  </div>`
+  if (syncStatusText && autoClearMs > 0) {
+    syncStatusTimer = setTimeout(() => {
+      syncStatusText = ''
+      syncStatusTimer = 0
+      document.querySelector('[data-sync-status-bar]')?.remove()
+    }, autoClearMs)
+  }
+}
+
+function renderSyncWarningBanner() {
+  if (sampleMode) return ''
+  const user = context.state?.currentUser || null
+  if (user?.authExpired) {
+    return `<div class="sample-mode-banner" role="status">
+      <span>Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục đồng bộ giữa các thiết bị.</span>
+      <button type="button" data-open-auth="login">Đăng nhập lại</button>
+    </div>`
+  }
+  if (!user || !user.isCloud) {
+    return `<div class="sample-mode-banner" role="status">
+      <span>Đang lưu tạm trên trình duyệt này. Đăng nhập để lưu trữ vĩnh viễn trên nhiều thiết bị.</span>
+      <button type="button" data-open-auth="login">Đăng nhập</button>
+    </div>`
+  }
+  if (syncStatusText) {
+    return `<div class="sample-mode-banner" role="status" data-sync-status-bar>
+      <span>${escapeHtml(syncStatusText)}</span>
+    </div>`
+  }
+  return ''
 }
 
 function renderSampleBanner() {
@@ -1882,9 +1901,10 @@ main.addEventListener('submit', async (e) => {
       form.reset()
       if (status) {
         status.textContent = entry.cloudError
-          ? `Đã lưu tạm trên máy. ${entry.cloudError}`
-          : `Đã ghim lời nhắn của ${entry.sender} lên sổ lưu bút!`
+          ? `Đã lưu lời nhắn của ${entry.sender} (sẽ tự đồng bộ khi có mạng).`
+          : `Đã lưu & ghim lời nhắn của ${entry.sender} lên sổ lưu bút!`
       }
+      setSyncStatus(entry.cloudError ? 'Đã lưu tạm' : 'Đã lưu', 2500)
     } catch (err) {
       if (status) status.textContent = err.message || 'Không thể lưu lời nhắn.'
     }
@@ -1903,12 +1923,14 @@ main.addEventListener('submit', async (e) => {
         if (status) status.textContent = 'Trang mẫu chỉ đọc — hãy quay về trang của tôi để thêm ảnh.'
         return
       }
+      setSyncStatus('Đang đồng bộ…')
       const appendRes = await MemoryStore.addPhotosToAlbum(targetId, studioState.photos)
       userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
       studioState.photos = []
-      studioState.status = appendRes?.cloudError || ''
+      studioState.status = ''
+      setSyncStatus(appendRes?.cloudError ? 'Đã lưu tạm' : 'Đã lưu', 2500)
       history.pushState({}, '', '#case/' + targetId)
       changePage()
     } catch (err) {
@@ -1997,12 +2019,14 @@ main.addEventListener('submit', async (e) => {
     }
 
     try {
-      await MemoryStore.saveAlbum(album)
+      setSyncStatus('Đang đồng bộ…')
+      const saved = await MemoryStore.saveAlbum(album)
       sampleMode = false
       userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
       resetStudioCreate(studioState.category)
+      setSyncStatus(saved?.cloudError ? 'Đã lưu tạm' : 'Đã lưu', 2500)
       history.pushState({}, '', '#case/' + id)
       changePage()
     } catch (err) {
@@ -2093,22 +2117,6 @@ document.addEventListener('click', async (e) => {
     if (isTopMenuOpen) closeTopMenu()
     history.pushState({}, '', '#work')
     changePage()
-    return
-  }
-  const syncRetryBtn = e.target.closest('[data-sync-retry]')
-  if (syncRetryBtn) {
-    if (syncRetryBtn.disabled) return
-    syncRetryBtn.disabled = true
-    syncRetryBtn.textContent = 'Đang đồng bộ…'
-    try {
-      quickUploadWarning = ''
-      MemoryStore.clearLastSyncWarning?.()
-      await context.getService('appState')?.reloadAlbums?.()
-    } catch (err) {
-      console.error(err)
-      syncRetryBtn.disabled = false
-      syncRetryBtn.textContent = 'Đồng bộ lại'
-    }
     return
   }
 
@@ -2854,14 +2862,21 @@ main.addEventListener('change', async (e) => {
       }
     }
     if (newPhotos.length) {
-      quickUploadWarning = uploadFailed ? `Một số ảnh chưa tải lên được Cloud (${uploadFailed}).` : ''
-      await MemoryStore.addPhotosToAlbum(albumId, newPhotos)
+      if (uploadFailed) {
+        console.warn('Tải ảnh nhanh chưa hoàn tất lên Cloud:', uploadFailed)
+      }
+      quickUploadWarning = ''
+      setSyncStatus('Đang đồng bộ…')
+      const added = await MemoryStore.addPhotosToAlbum(albumId, newPhotos)
       userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
+      setSyncStatus(added?.cloudError ? 'Đã lưu tạm' : 'Đã lưu', 2500)
       render(true, true)
     } else if (uploadFailed) {
-      quickUploadWarning = `Chưa tải được ảnh lên Cloud (${uploadFailed}).`
+      console.warn('Chưa tải được ảnh lên Cloud:', uploadFailed)
+      quickUploadWarning = ''
+      setSyncStatus('Chưa tải được ảnh — sẽ tự thử lại khi có mạng', 3500)
       render(true, true)
     }
     e.target.value = ''
@@ -3445,34 +3460,25 @@ window.addEventListener('resize', () => {
   resizeParticleCanvas()
   syncAmbientParticles()
 })
-let lastCloudVisibilitySyncAt = 0
-let visibilitySyncRunning = false
-document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) {
-    stopAmbientParticlesLoop()
-    return
-  }
-  if (particleState.enabled && !particleState.raf) {
-    particleState.raf = requestAnimationFrame(stepAmbientParticles)
-  }
+let lastCloudBackgroundSyncAt = 0
+let backgroundSyncRunning = false
+
+async function runSilentBackgroundSync({ force = false } = {}) {
   const user = context.state?.currentUser
-  if (!user?.isCloud || user?.authExpired || sampleMode || visibilitySyncRunning) return
+  if (!user?.isCloud || user?.authExpired || sampleMode || backgroundSyncRunning) return
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
   const now = Date.now()
-  if (now - lastCloudVisibilitySyncAt < 15000) return
-  lastCloudVisibilitySyncAt = now
-  visibilitySyncRunning = true
+  if (!force && now - lastCloudBackgroundSyncAt < 15000) return
+  lastCloudBackgroundSyncAt = now
+  backgroundSyncRunning = true
   try {
-    const prevWarn =
-      typeof MemoryStore.getLastSyncWarning === 'function' ? MemoryStore.getLastSyncWarning() : ''
+    MemoryStore.clearLastSyncWarning?.()
     const [freshAlbums, freshNotes] = await Promise.all([
       MemoryStore.getAllAlbums({ syncCloud: true }),
       MemoryStore.getGuestbook({ syncCloud: true }),
     ])
     const hydrated = await hydrateLoadedAlbums(freshAlbums)
-    const nextWarn =
-      typeof MemoryStore.getLastSyncWarning === 'function' ? MemoryStore.getLastSyncWarning() : ''
     const changed =
-      nextWarn !== prevWarn ||
       hydrated.length !== userAlbums.length ||
       freshNotes.length !== userGuestbookNotes.length ||
       hydrated.some(
@@ -3489,10 +3495,25 @@ document.addEventListener('visibilitychange', async () => {
       render(true, true)
     }
   } catch {
-    // Keep current view intact if background refresh fails
+    // Silent retry on next visibilitychange / online event
   } finally {
-    visibilitySyncRunning = false
+    backgroundSyncRunning = false
   }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopAmbientParticlesLoop()
+    return
+  }
+  if (particleState.enabled && !particleState.raf) {
+    particleState.raf = requestAnimationFrame(stepAmbientParticles)
+  }
+  runSilentBackgroundSync()
+})
+
+window.addEventListener('online', () => {
+  runSilentBackgroundSync({ force: true })
 })
 
 async function bootstrap() {

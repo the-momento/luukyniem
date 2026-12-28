@@ -25,6 +25,14 @@ import {
   resetGuardState,
 } from './guard.js'
 import { createStorageAdapter } from '../storage/storage.js'
+import {
+  ensureValidUsername,
+  normalizeAlbumBaseFields,
+  normalizeGuestbookPayload,
+  normalizeMediaKeyPayload,
+  normalizePrivateAlbumPayload,
+  normalizeUserProfileData,
+} from '../storage/providers/firebaseProvider.js'
 
 test('CSPRNG IDs & filenames are >= 20 chars and unique', () => {
   const seen = new Set()
@@ -320,5 +328,84 @@ test('regular cloud users never read/write admin_quotas while still syncing albu
     'updateAdminQuota',
     'incrementTrafficViews',
   ])
+})
+
+test('Firestore payload normalizers satisfy firestore.rules constraints and edge cases', () => {
+  // 1. User profile: 1-char username padded to >= 2 chars
+  assert.ok(ensureValidUsername('a', 'xAPmJpRWG104B91stHkrgjngh572').length >= 2)
+  const profileCreate = normalizeUserProfileData(
+    'xAPmJpRWG104B91stHkrgjngh572',
+    { username: 'a', displayName: 'Huynh Chuong', gmailVerified: true, authProvider: 'google' },
+    { isUpdate: false, emailVerified: false, now: 'TS' },
+  )
+  assert.ok(profileCreate.username.length >= 2 && profileCreate.username.length <= 40)
+  assert.equal(profileCreate.gmailVerified, false)
+  assert.equal(profileCreate.uid, 'xAPmJpRWG104B91stHkrgjngh572')
+
+  // 2. Albums: solo forces private + empty allowedUids + allowPhotoReuse false
+  const soloAlbum = normalizeAlbumBaseFields(
+    {
+      title: 'Riêng tư',
+      category: 'solo',
+      shareMode: 'selected',
+      allowedMembers: ['uidReal123', 'member-local-1'],
+      allowPhotoReuse: true,
+      gallery: [],
+    },
+    { now: 'TS' },
+  )
+  assert.equal(soloAlbum.shareMode, 'private')
+  assert.deepEqual(soloAlbum.allowedUids, [])
+  assert.equal(soloAlbum.allowPhotoReuse, false)
+
+  // 3. Albums: couple filters out local member-* IDs and duplicates
+  const coupleAlbum = normalizeAlbumBaseFields(
+    {
+      title: 'Cặp đôi 28/12/2026',
+      category: 'couple',
+      shareMode: 'selected',
+      allowedMembers: ['member-abc', 'uidAlice1', 'uidAlice1', '', 'uidBob2'],
+      cover: 'https://media.luukyniem.com/a.jpg',
+      gallery: [{ src: 'https://media.luukyniem.com/a.jpg' }],
+    },
+    { now: 'TS' },
+  )
+  assert.deepEqual(coupleAlbum.allowedUids, ['uidAlice1', 'uidBob2'])
+  assert.equal(typeof coupleAlbum.year, 'number')
+  assert.equal(coupleAlbum.coverMedia.url, 'https://media.luukyniem.com/a.jpg')
+
+  // 4. Private album: enforces ciphertext/iv length limits and salt cap
+  assert.throws(() => normalizePrivateAlbumPayload({ ciphertext: 'short', iv: '12345678' }))
+  assert.throws(() => normalizePrivateAlbumPayload({ ciphertext: '123456789012', iv: 'short' }))
+  const prv = normalizePrivateAlbumPayload(
+    { ciphertext: '123456789012', iv: '12345678', salt: 's'.repeat(100), mediaRefs: [null, { path: 'a' }] },
+    { now: 'TS' },
+  )
+  assert.equal(prv.salt.length, 64)
+  assert.equal(prv.mediaRefs.length, 1)
+
+  // 5. Media keys: filters invalid allowedUids and validates key/iv/path
+  assert.throws(() => normalizeMediaKeyPayload('uid1', { path: 'p', keyBase64: 'short', iv: '12345678' }))
+  const mk = normalizeMediaKeyPayload(
+    'uid1',
+    {
+      provider: 'r2',
+      path: 'enc/obj.bin',
+      keyBase64: 'a'.repeat(32),
+      iv: 'i'.repeat(12),
+      allowedUids: ['member-x', '', 'uidFriend9'],
+    },
+    { now: 'TS' },
+  )
+  assert.deepEqual(mk.allowedUids, ['uidFriend9'])
+
+  // 6. Guestbook: guards NaN stamp to finite number
+  const note = normalizeGuestbookPayload(
+    'uid1',
+    { sender: 'An', relation: 'Bạn bè', message: 'Chúc vui', stamp: Number.NaN, dateLabel: '28/12/2026' },
+    { now: 'TS' },
+  )
+  assert.equal(note.stamp, 0)
+  assert.equal(Number.isFinite(note.stamp), true)
 })
 
