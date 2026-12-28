@@ -21,7 +21,7 @@ figure {
   margin: 0;
 }
 body,
-button {
+:where(body > :not(.admin-root, .auth-gate, .skn-modal-backdrop, .skn-legal-bar, .skn-cookie-banner)) button {
   font:
     var(--label) / 1.28 Anton,
     Impact,
@@ -69,8 +69,8 @@ a {
   padding: 0;
   cursor: pointer;
 }
-button,
-a:not(.slide) {
+:where(body > :not(.admin-root, .auth-gate, .skn-modal-backdrop, .skn-legal-bar, .skn-cookie-banner)) button,
+:where(body > :not(.admin-root, .auth-gate, .skn-modal-backdrop, .skn-legal-bar, .skn-cookie-banner)) a:not(.slide) {
   display: inline-flex;
   align-items: center;
   gap: 0.42em;
@@ -119,17 +119,17 @@ h2 {
   transform: rotate(-45deg);
   background: currentColor;
 }
-header,
+:where(body > header),
 .controls {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   padding: 0 var(--margin);
 }
-header {
+:where(body > header) {
   height: var(--head);
 }
-header .brand {
+:where(body > header) .brand {
   justify-self: start;
   gap: 0.68em;
   line-height: 1.24;
@@ -140,8 +140,8 @@ header .brand {
   transition: transform 0.65s var(--ease);
 }
 .location,
-nav,
-footer,
+:where(body > header) nav,
+:where(main) footer,
 .case-top,
 .index-top,
 .dialog-top {
@@ -175,17 +175,17 @@ footer,
   height: 26%;
   transform: rotate(var(--h));
 }
-nav {
+:where(body > header) nav {
   justify-self: end;
   gap: clamp(22px, 2.55vw, 60px);
 }
-nav a,
-nav button,
+:where(body > header) nav a,
+:where(body > header) nav button,
 .index-link,
-footer > * {
+:where(main) footer > * {
   position: relative;
 }
-nav a:not(.header-nav-link):not(.mobile-nav-item)[aria-current]:before {
+:where(body > header) nav a:not(.header-nav-link):not(.mobile-nav-item)[aria-current]:before {
   content: '';
   position: absolute;
   background: currentColor;
@@ -194,8 +194,8 @@ nav a:not(.header-nav-link):not(.mobile-nav-item)[aria-current]:before {
   left: -0.76em;
   border-radius: 100%;
 }
-nav > *:not(.header-primary-nav):not(.top-menu-btn):not(.mobile-nav-item):not(.header-auth-actions):after,
-footer > *:after,
+:where(body > header) nav > *:not(.header-primary-nav):not(.top-menu-btn):not(.mobile-nav-item):not(.header-auth-actions):after,
+:where(main) footer > *:after,
 .index-link:after {
   content: '';
   position: absolute;
@@ -251,7 +251,7 @@ footer > *:after,
 }
 .slide .lettering path,
 .about .lettering path,
-article h1 path {
+:where(main) article h1 path {
   animation: lift 0.58s var(--ease) calc(var(--i) * 30ms) both;
 }
 .meta {
@@ -359,13 +359,13 @@ article h1 path {
 /* Index */
 .archive,
 .lost,
-footer,
-article {
+:where(main) footer,
+:where(main) article {
   margin: 0 var(--margin);
 }
 .index-top,
 .case-top,
-footer,
+:where(main) footer,
 .dialog-top {
   justify-content: space-between;
 }
@@ -409,7 +409,7 @@ footer,
   font-size: 2em;
 }
 /* Reading pages */
-article h1 {
+:where(main) article h1 {
   height: auto;
   overflow: visible;
 }
@@ -433,10 +433,10 @@ figcaption {
   gap: 4vw;
   align-items: center;
 }
-dt {
+:where(main) dt {
   opacity: 0.68;
 }
-article h2,
+:where(main) article h2,
 .lost h1 {
   font-size: clamp(46px, 6.6vw, 160px);
   letter-spacing: -0.025em;
@@ -444,7 +444,7 @@ article h2,
   padding-block: 0.06em;
   text-wrap: balance;
 }
-article p,
+:where(main) article p,
 .copy {
   font:
     500 clamp(17px, 1.45vw, 25px) / 1.56 Archivo,
@@ -476,7 +476,7 @@ article p,
 .next .lettering {
   height: 10vw;
 }
-footer {
+:where(main) footer {
   border-top: 1px solid;
   padding: 1.5em 0;
 }
@@ -531,8 +531,8 @@ body[data-page='about'] .brand img {
   .sticker:hover {
     transform: rotate(-35deg);
   }
-  nav > *:not(.header-primary-nav):not(.top-menu-btn):not(.mobile-nav-item):not(.header-auth-actions):hover:after,
-  footer > *:hover:after,
+  :where(body > header) nav > *:not(.header-primary-nav):not(.top-menu-btn):not(.mobile-nav-item):not(.header-auth-actions):hover:after,
+  :where(main) footer > *:hover:after,
   .index-link:hover:after {
     transform: scaleX(1);
   }
@@ -682,16 +682,16 @@ body[data-page='about'] .brand img {
     --head: clamp(78px, 11svh, 100px);
     --label: clamp(14px, 3.7vw, 18px);
   }
-  header {
+  :where(body > header) {
     grid-template-columns: 1fr auto;
   }
   .brand img {
     width: clamp(34px, 9vw, 51px);
   }
-  header .brand {
+  :where(body > header) .brand {
     gap: 1.8vw;
   }
-  nav {
+  :where(body > header) nav {
     gap: 4vw;
   }
   .location {
@@ -789,7 +789,7 @@ body[data-page='about'] .brand img {
   .case-top {
     margin: 0 0 1em;
   }
-  article h1,
+  :where(main) article h1,
   .next .lettering {
     height: 14vw;
   }
@@ -803,7 +803,7 @@ body[data-page='about'] .brand img {
     padding: 1em 0 7vw;
     gap: 1em !important;
   }
-  dialog {
+  :where(body > dialog) {
     padding: 1em;
   }
 }
@@ -858,10 +858,10 @@ body[data-page='about'] .brand img {
 }
 
 @media (max-width: 355px) {
-  nav {
+  :where(body > header) nav {
     gap: 3.5vw;
   }
-  header .brand {
+  :where(body > header) .brand {
     font-size: 12.5px;
   }
   .brand img {
@@ -890,7 +890,7 @@ body[data-page='about'] .brand img {
   }
 }
 @media (min-width: 701px) and (max-width: 870px) {
-  nav {
+  :where(body > header) nav {
     gap: 20px;
   }
   .location {

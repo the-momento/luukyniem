@@ -17,7 +17,7 @@ const contentTypes = {
 }
 
 const allowedFilePattern =
-  /^(?:index\.html|mark\.svg|firebase-applet-config\.json|[\w-]+\.(?:css|js)|(?:config|core|storage|features)(?:\/[\w-]+)+\.(?:js|css)|(?:src\/assets\/)?images\/[\w-]+\.(?:webp|jpg|jpeg|png)|pic\/[\w-]+\.(?:webp|jpg|jpeg|png|svg)|fonts\/[\w-]+\.woff2)$/
+  /^(?:index\.html|mark\.svg|firebase-applet-config\.json|[\w-]+\.(?:css|js)|(?:config|core|storage|features|styles)(?:\/[\w-]+)+\.(?:js|css)|(?:src\/assets\/)?images\/[\w-]+\.(?:webp|jpg|jpeg|png)|pic\/[\w-]+\.(?:webp|jpg|jpeg|png|svg)|fonts\/[\w-]+\.woff2)$/
 
 const rootDir = resolve(process.cwd())
 const distDir = resolve(rootDir, 'dist')

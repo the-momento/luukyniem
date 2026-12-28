@@ -5,7 +5,7 @@ const root = process.cwd()
 const distDir = join(root, 'dist')
 
 const allowedExt = /\.(?:js|css|json|svg|webp|jpg|jpeg|png|woff2)$/i
-const moduleDirs = ['config', 'core', 'storage', 'features']
+const moduleDirs = ['config', 'core', 'storage', 'features', 'styles']
 
 async function copyDirRecursive(srcDir, destDir) {
   let count = 0
