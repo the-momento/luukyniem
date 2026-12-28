@@ -26,8 +26,37 @@ html.has-custom-bg body,
 html.has-custom-bg body[data-page] {
   background-color: transparent !important;
 }
-html.has-custom-bg body[data-page='about'] :is(.voices, .signs, .invite, .conversation, .sunday, .ink-story, .life, .resume) {
-  background: transparent !important;
+html.has-custom-bg body[data-page='about'] :is(.about, .voices, .signs, .invite, .conversation, .sunday, .ink-story, .life, .resume) {
+  color: #f6f3eb !important;
+  background: rgba(10, 12, 16, 0.56) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+html.has-custom-bg body[data-page='about'] .about {
+  background: rgba(10, 12, 16, 0.42) !important;
+}
+html.has-custom-bg body[data-page='about'] :is(h1, h2, h3, p, span, figcaption, blockquote, .copy, .running, .source, .action, a) {
+  color: inherit;
+}
+html.has-custom-bg body[data-page='about'] .running {
+  color: rgba(246, 243, 235, 0.8);
+}
+html.has-custom-bg body[data-page='about'] .zoom span {
+  color: #fff2a9 !important;
+}
+html.has-custom-bg body[data-page='about'] .about-minimal {
+  min-height: min(68vh, 560px);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: 1.5rem;
+}
+html.has-custom-bg body[data-page='about'] .about-minimal .bio {
+  max-width: 60ch;
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
 }
 html.has-custom-bg .invite {
   background: transparent !important;

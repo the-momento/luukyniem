@@ -144,3 +144,32 @@ test('solo privacy and scoped link access rules hold true', async () => {
     false,
   )
 })
+
+test('sample albums and guestbook load in sample mode without leaking into real accounts', async () => {
+  const { seedAlbums, seedGuestbook, SHARED_SCOPES } = await import('../features/projects/projects.js')
+  const adapter = createStorageAdapter()
+  adapter.configureSeeds({
+    members: [],
+    links: [],
+    albums: seedAlbums,
+    guestbook: seedGuestbook,
+    sharedScopes: SHARED_SCOPES,
+  })
+
+  const sampleAlbums = adapter.getSampleAlbums()
+  const sampleGuestbook = adapter.getSampleGuestbook()
+  assert.ok(sampleAlbums.length >= 6)
+  assert.ok(sampleAlbums.every((a) => a.isSeed && a.isSample))
+  assert.ok(sampleGuestbook.length >= 3)
+  assert.ok(sampleGuestbook.every((n) => n.isSample))
+
+  const realAlbums = await adapter.getAllAlbums()
+  const realGuestbook = await adapter.getGuestbook()
+  const realMembers = await adapter.getMembers()
+  const realLinks = await adapter.getLinks()
+  assert.deepEqual(realAlbums, [])
+  assert.deepEqual(realGuestbook, [])
+  assert.deepEqual(realMembers, [])
+  assert.deepEqual(realLinks, [])
+})
+

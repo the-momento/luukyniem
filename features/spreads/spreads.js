@@ -12,13 +12,19 @@ export function init(context) {
     categoryMap: get('projects').CATEGORY_MAP || {},
   })
   const interview = () => context.callFeature('editorial', 'interview', '')
-  const sunday = () => context.callFeature('editorial', 'sunday', '', {
+  const sunday = (opts = {}) => context.callFeature('editorial', 'sunday', '', {
     images: get('projects').IMAGES || {},
     photo,
     jump,
+    items: opts.items || null,
+    sampleMode: opts.sampleMode !== false,
   })
   const env = () => context.getService('appState') || {
     get projects() { return [] },
+    get guestbookNotes() { return [] },
+    get sampleMode() { return false },
+    get hasUserAlbums() { return false },
+    get isLoggedIn() { return false },
     get activeMemberId() { return 'member-a' },
     get hiddenMap() { return {} },
     get homeFilter() { return 'all' },
@@ -47,6 +53,10 @@ export function init(context) {
   // Live getters mapped to appState service
   const stateProxy = {
     get projects() { return env().projects },
+    get guestbookNotes() { return env().guestbookNotes || [] },
+    get sampleMode() { return Boolean(env().sampleMode) },
+    get hasUserAlbums() { return Boolean(env().hasUserAlbums) },
+    get isLoggedIn() { return Boolean(env().isLoggedIn) },
     get activeMemberId() { return env().activeMemberId },
     get hiddenMap() { return env().hiddenMap },
     get homeFilter() { return env().homeFilter },
@@ -305,7 +315,14 @@ function homeSpreads() {
       </div>
     </div>
     <a href="#circle" class="snapshot" aria-label="Quản lý liên kết thành viên">
-      ${img(IMAGES.coupleDalat, 'Hai đứa nắm tay đi giữa rừng thông Đà Lạt.')}
+      ${img(
+        stateProxy.sampleMode
+          ? IMAGES.coupleDalat
+          : stateProxy.projects.find((p) => p?.cover)?.cover || IMAGES.coupleDalat,
+        stateProxy.sampleMode
+          ? 'Hai đứa nắm tay đi giữa rừng thông Đà Lạt.'
+          : stateProxy.projects.find((p) => p?.cover)?.title || 'Khoảnh khắc kỷ niệm của bạn.',
+      )}
       ${smile}
     </a>
   </section>
@@ -548,13 +565,187 @@ const cornerNotes = [
   ],
 ]
 
+function buildRealTimelineGroups(albums) {
+  const byYear = new Map()
+  for (const album of albums) {
+    if (!album?.id) continue
+    const y = String(album.year || (album.date ? String(album.date).slice(0, 4) : new Date().getFullYear()))
+    if (!byYear.has(y)) byYear.set(y, [])
+    byYear.get(y).push(album)
+  }
+  return [...byYear.entries()]
+    .sort((a, b) => Number(b[0]) - Number(a[0]))
+    .slice(0, 3)
+    .map(([year, list]) => ({
+      year,
+      heading: `${list.length} album trong năm ${year}`,
+      copy: list
+        .slice(0, 2)
+        .map((a) => a.title)
+        .filter(Boolean)
+        .join(' · '),
+      albums: list.slice(0, 4),
+    }))
+}
+
+function buildRealSundayItems(albums) {
+  const out = []
+  const seenSrc = new Set()
+  for (const album of albums) {
+    if (!album?.id) continue
+    const candidates = []
+    if (album.cover) {
+      candidates.push({
+        src: album.cover,
+        alt: album.alt || album.title || 'Ảnh kỷ niệm',
+        title: album.title || 'Kỷ niệm',
+        caption: album.date ? `${MemoryStore.formatVietnameseDate(album.date)} / ${album.title}` : album.title,
+        story: album.lead || '',
+        href: `#case/${album.id}`,
+      })
+    }
+    if (Array.isArray(album.gallery)) {
+      for (const ph of album.gallery) {
+        if (!ph?.src) continue
+        candidates.push({
+          src: ph.src,
+          alt: ph.alt || ph.caption || album.title || 'Ảnh kỷ niệm',
+          title: album.title || 'Kỷ niệm',
+          caption: ph.caption || album.title,
+          story: album.lead || '',
+          href: `#case/${album.id}`,
+        })
+      }
+    }
+    for (const c of candidates) {
+      if (seenSrc.has(c.src)) continue
+      seenSrc.add(c.src)
+      out.push(c)
+      if (out.length >= 3) return out
+      break
+    }
+  }
+  return out
+}
+
 function about() {
+  const isSample = stateProxy.sampleMode
+  const realAlbums = isSample ? [] : stateProxy.projects.filter((p) => p && p.id)
+
+  if (!isSample && (!stateProxy.isLoggedIn || realAlbums.length === 0)) {
+    const ctaHtml = !stateProxy.isLoggedIn
+      ? `<button type="button" class="empty-book-cta" data-open-auth="login">Đăng nhập / Tạo trang</button>`
+      : `<a href="#post" class="empty-book-cta">+ Tạo kỷ niệm đầu tiên</a>`
+    return `<article class="about about-minimal">
+      <h1>${lettering('Lưu Kỷ Niệm')}</h1>
+      <div class="bio">
+        <h2>Mỗi ngăn một vòng liên kết riêng, Bản thân luôn giữ kín.</h2>
+        <p>${
+          !stateProxy.isLoggedIn
+            ? 'Lưu trữ riêng tư từng album kỷ niệm theo ngăn Bản thân, Cặp đôi, Gia đình và Bạn thân.'
+            : 'Tài khoản của bạn hiện chưa có kỷ niệm nào. Khi đăng album và lưu bút, câu chuyện của riêng bạn sẽ tự động xuất hiện tại đây.'
+        }</p>
+        <div class="welcome-actions">
+          ${ctaHtml}
+          <button type="button" class="welcome-sample-btn" data-enter-sample>Xem trang mẫu</button>
+        </div>
+      </div>
+    </article>`
+  }
+
+  if (isSample) {
+    return `<article class="about">
+      <h1>${lettering('Lưu Kỷ Niệm')}</h1>
+      <div class="portrait">
+        ${img(IMAGES.soloMorning, 'Nụ cười nhẹ buổi sáng bên ly cà phê sữa đá.', true)}
+        <img class="sticker" src="./mark.svg" alt="">
+      </div>
+      <div class="bio">
+        <h2>Mỗi ngăn một vòng liên kết riêng, Bản thân luôn giữ kín.</h2>
+        <p>Bạn vẫn có trang kỷ niệm riêng của mình. Nếu vào mục Cặp đôi và liên kết với người yêu, hai đứa chỉ nhìn thấy bài đăng của nhau trong mục Cặp đôi — mục Gia đình và Bạn thân vẫn ẩn nếu chưa liên kết riêng.</p>
+        <p>Riêng mục Bản thân luôn cố định riêng tư, chỉ một mình chủ sở hữu xem được. Với các câu chuyện được chia sẻ đúng ngăn, bạn luôn có thể chủ động ẩn khỏi trang riêng mà không ảnh hưởng người khác.</p>
+        <a class="action" href="#circle">Quản lý liên kết từng ngăn ${jump}</a>
+      </div>
+    </article>
+    <section class="life spread">
+      <div class="life-intro" data-enter><span>Lý do bắt đầu</span><h2>Giữ lại những ngày bình thường nhất.</h2></div>
+      <div class="reel">
+        <p class="copy">Chúng ta thường chỉ in ảnh vào những dịp thật lớn, rồi quên mất rằng những khoảnh khắc làm nên hạnh phúc lại chính là bữa cơm nhà, ly cà phê sáng hay cái nắm tay giữa trời se lạnh.</p>
+        <p class="copy">Cơ chế đồng thuận giúp gia đình và bạn bè thoải mái chia sẻ mà không lo xâm phạm sự riêng tư: ai đăng người ấy giữ quyền chia sẻ, ai xem người ấy giữ quyền hiển thị trên trang mình.</p>
+        <p class="copy">Khi muốn cất giữ lâu dài, bạn có thể xuất tệp sao lưu JSON gồm đầy đủ album, thành viên, liên kết và danh sách ẩn/hiện ngay trong mục Đăng ảnh.</p>
+      </div>
+      ${photo(IMAGES.familyDinner, 'Mâm cơm gia đình ấm áp ba thế hệ.', 'Nơi mọi câu chuyện luôn bắt đầu / Gia đình')}
+    </section>
+    <section class="life resume spread">
+      <h2 class="big">Hành trình lưu giữ</h2>
+      <span>Ba cột mốc gần nhất trong không gian lưu kỷ niệm</span>
+      ${timeline
+        .map(
+          ([year, place, copy, ...items]) => `<div class="career" data-enter>
+            <span>${year}</span>
+            <h3>${place}</h3>
+            <div>
+              <p class="copy">${copy}</p>
+              ${items
+                .filter((id) => stateProxy.projects.some((p) => p.id === id))
+                .map((id) => {
+                  const target = stateProxy.projects.find((p) => p.id === id)
+                  return `<a class="action" href="#case/${escapeHtml(id)}">${escapeHtml(target.title)} ${jump}</a>`
+                })
+                .join('')}
+            </div>
+          </div>`,
+        )
+        .join('')}
+    </section>
+    ${interview()}
+    <section class="signs spread" id="signs" tabindex="-1">
+      <h2 class="wide" data-enter>Góc nhỏ đời thường</h2>
+      <div class="edge"><span>Ba ngăn ký ức</span><span>01 – 03</span></div>
+      <div class="lineup">
+        ${cornerNotes.map(([src, title, alt, note], i) => `<div>${photo(src, alt, num(i + 1) + ' / ' + title)}<p class="copy">${note}</p></div>`).join('')}
+      </div>
+    </section>
+    ${sunday({ sampleMode: true })}
+    <section class="voices spread">
+      <div class="edge"><h2>Những lời thương</h2><span>Từ những người thân quanh mình</span></div>
+      <div aria-live="polite">
+        <blockquote>${testimonials[0][0]}</blockquote>
+        <span class="source">${testimonials[0][1]}</span>
+      </div>
+      <div class="turns">
+        <button type="button" data-quote="-1" aria-label="Lời nhắn trước">${arr}</button>
+        <span>01 / 0${testimonials.length}</span>
+        <button type="button" data-quote="1" aria-label="Lời nhắn tiếp theo">${arr}</button>
+      </div>
+    </section>${invitation(true)}`
+  }
+
+  // Real user data mode (!sampleMode && realAlbums.length > 0)
+  const coverAlbum = realAlbums.find((p) => p.cover) || realAlbums[0]
+  const realTimeline = buildRealTimelineGroups(realAlbums)
+  const cornerAlbums = realAlbums.filter((p) => p.cover).slice(0, 3)
+  const sundayItems = buildRealSundayItems(realAlbums)
+  const realVoices = stateProxy.guestbookNotes
+    .filter((n) => n && String(n.message || '').trim())
+    .map((n) => [
+      `“${String(n.message).trim()}”`,
+      `${n.sender || 'Ẩn danh'}${n.relation ? ` / ${n.relation}` : ''}`,
+    ])
+  const countStr = (n) => String(n).padStart(2, '0')
+
   return `<article class="about">
     <h1>${lettering('Lưu Kỷ Niệm')}</h1>
-    <div class="portrait">
-      ${img(IMAGES.soloMorning, 'Nụ cười nhẹ buổi sáng bên ly cà phê sữa đá.', true)}
-      <img class="sticker" src="./mark.svg" alt="">
-    </div>
+    ${
+      coverAlbum?.cover
+        ? `<div class="portrait">
+            <a href="#case/${escapeHtml(coverAlbum.id)}" aria-label="Mở album ${escapeHtml(coverAlbum.title)}">
+              ${img(coverAlbum.cover, coverAlbum.alt || coverAlbum.title, true)}
+            </a>
+            <img class="sticker" src="./mark.svg" alt="">
+          </div>`
+        : ''
+    }
     <div class="bio">
       <h2>Mỗi ngăn một vòng liên kết riêng, Bản thân luôn giữ kín.</h2>
       <p>Bạn vẫn có trang kỷ niệm riêng của mình. Nếu vào mục Cặp đôi và liên kết với người yêu, hai đứa chỉ nhìn thấy bài đăng của nhau trong mục Cặp đôi — mục Gia đình và Bạn thân vẫn ẩn nếu chưa liên kết riêng.</p>
@@ -569,50 +760,89 @@ function about() {
       <p class="copy">Cơ chế đồng thuận giúp gia đình và bạn bè thoải mái chia sẻ mà không lo xâm phạm sự riêng tư: ai đăng người ấy giữ quyền chia sẻ, ai xem người ấy giữ quyền hiển thị trên trang mình.</p>
       <p class="copy">Khi muốn cất giữ lâu dài, bạn có thể xuất tệp sao lưu JSON gồm đầy đủ album, thành viên, liên kết và danh sách ẩn/hiện ngay trong mục Đăng ảnh.</p>
     </div>
-    ${photo(IMAGES.familyDinner, 'Mâm cơm gia đình ấm áp ba thế hệ.', 'Nơi mọi câu chuyện luôn bắt đầu / Gia đình')}
+    ${
+      coverAlbum?.cover
+        ? `<figure data-enter>
+            <a class="zoom" href="#case/${escapeHtml(coverAlbum.id)}" aria-label="Mở album ${escapeHtml(coverAlbum.title)}">
+              ${img(coverAlbum.cover, coverAlbum.alt || coverAlbum.title)}<span aria-hidden="true">→</span>
+            </a>
+            <figcaption><a href="#case/${escapeHtml(coverAlbum.id)}">${escapeHtml(coverAlbum.title)}</a></figcaption>
+          </figure>`
+        : ''
+    }
   </section>
-  <section class="life resume spread">
-    <h2 class="big">Hành trình lưu giữ</h2>
-    <span>Ba cột mốc gần nhất trong không gian lưu kỷ niệm</span>
-    ${timeline
-      .map(
-        ([year, place, copy, ...items]) => `<div class="career" data-enter>
-          <span>${year}</span>
-          <h3>${place}</h3>
-          <div>
-            <p class="copy">${copy}</p>
-            ${items
-              .filter((id) => stateProxy.projects.some((p) => p.id === id))
-              .map((id) => {
-                const target = stateProxy.projects.find((p) => p.id === id)
-                return `<a class="action" href="#case/${escapeHtml(id)}">${escapeHtml(target.title)} ${jump}</a>`
-              })
+  ${
+    realTimeline.length
+      ? `<section class="life resume spread">
+          <h2 class="big">Hành trình lưu giữ</h2>
+          <span>Các cột mốc theo năm từ những album của bạn</span>
+          ${realTimeline
+            .map(
+              (group) => `<div class="career" data-enter>
+                <span>${escapeHtml(group.year)}</span>
+                <h3>${escapeHtml(group.heading)}</h3>
+                <div>
+                  <p class="copy">${escapeHtml(group.copy)}</p>
+                  ${group.albums
+                    .map(
+                      (a) => `<a class="action" href="#case/${escapeHtml(a.id)}">${escapeHtml(a.title)} ${jump}</a>`,
+                    )
+                    .join('')}
+                </div>
+              </div>`,
+            )
+            .join('')}
+        </section>`
+      : ''
+  }
+  ${interview()}
+  ${
+    cornerAlbums.length
+      ? `<section class="signs spread" id="signs" tabindex="-1">
+          <h2 class="wide" data-enter>Góc nhỏ đời thường</h2>
+          <div class="edge"><span>Những kỷ niệm mới nhất</span><span>01 – ${countStr(cornerAlbums.length)}</span></div>
+          <div class="lineup">
+            ${cornerAlbums
+              .map(
+                (a, i) => `<div>
+                  <figure data-enter>
+                    <a class="zoom" href="#case/${escapeHtml(a.id)}" aria-label="Mở album ${escapeHtml(a.title)}">
+                      ${img(a.cover, a.alt || a.title)}<span aria-hidden="true">→</span>
+                    </a>
+                    <figcaption><a href="#case/${escapeHtml(a.id)}">${num(i + 1)} / ${escapeHtml(a.title)}</a></figcaption>
+                  </figure>
+                  <p class="copy">${escapeHtml(a.lead || (a.date ? MemoryStore.formatVietnameseDate(a.date) : ''))}</p>
+                  <a class="action" href="#case/${escapeHtml(a.id)}">Xem kỷ niệm ${jump}</a>
+                </div>`,
+              )
               .join('')}
           </div>
-        </div>`,
-      )
-      .join('')}
-  </section>
-  ${interview()}
-  <section class="signs spread" id="signs" tabindex="-1">
-    <h2 class="wide" data-enter>Góc nhỏ đời thường</h2>
-    <div class="edge"><span>Ba ngăn ký ức</span><span>01 – 03</span></div>
-    <div class="lineup">
-      ${cornerNotes.map(([src, title, alt, note], i) => `<div>${photo(src, alt, num(i + 1) + ' / ' + title)}<p class="copy">${note}</p></div>`).join('')}
-    </div>
-  </section>
-  ${sunday()}
+        </section>`
+      : ''
+  }
+  ${sunday({ items: sundayItems, sampleMode: false })}
   <section class="voices spread">
-    <div class="edge"><h2>Những lời thương</h2><span>Từ những người thân quanh mình</span></div>
-    <div aria-live="polite">
-      <blockquote>${testimonials[0][0]}</blockquote>
-      <span class="source">${testimonials[0][1]}</span>
-    </div>
-    <div class="turns">
-      <button type="button" data-quote="-1" aria-label="Lời nhắn trước">${arr}</button>
-      <span>01 / 0${testimonials.length}</span>
-      <button type="button" data-quote="1" aria-label="Lời nhắn tiếp theo">${arr}</button>
-    </div>
+    <div class="edge"><h2>Những lời thương</h2><span>Từ sổ lưu bút của bạn</span></div>
+    ${
+      realVoices.length
+        ? `<div aria-live="polite">
+            <blockquote>${escapeHtml(realVoices[0][0])}</blockquote>
+            <span class="source">${escapeHtml(realVoices[0][1])}</span>
+          </div>
+          ${
+            realVoices.length > 1
+              ? `<div class="turns">
+                  <button type="button" data-quote="-1" aria-label="Lời nhắn trước">${arr}</button>
+                  <span>01 / ${countStr(realVoices.length)}</span>
+                  <button type="button" data-quote="1" aria-label="Lời nhắn tiếp theo">${arr}</button>
+                </div>`
+              : ''
+          }`
+        : `<div>
+            <p class="copy">Chưa có lời lưu bút nào. Hãy mở sổ lưu bút để viết dòng đầu tiên của riêng bạn.</p>
+            <a class="action" href="#contact">Viết lưu bút ${jump}</a>
+          </div>`
+    }
   </section>${invitation(true)}`
 }
 

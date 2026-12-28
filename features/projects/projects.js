@@ -568,8 +568,8 @@ export function init(context) {
     context.storage.configureSeeds({
       members: [],
       links: [],
-      albums: [],
-      guestbook: [],
+      albums: seedAlbums,
+      guestbook: seedGuestbook,
       sharedScopes: SHARED_SCOPES,
     })
   }

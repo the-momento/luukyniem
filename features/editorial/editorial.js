@@ -107,7 +107,40 @@ export function init(context) {
     </section>`
   }
 
-  function sunday({ images, photo, jump }) {
+  function sunday({ images, photo, jump, items = null, sampleMode = true }) {
+    if (!sampleMode) {
+      const realItems = Array.isArray(items) ? items.filter((it) => it && it.src).slice(0, 3) : []
+      if (!realItems.length) return ''
+      const slotClasses = ['breakfast', 'outside', 'vinyl']
+      return `<section class="sunday">
+        <div class="running folio"><span>Cuộn phim</span><span>Khoảnh khắc thật</span><span>Lưu Kỷ Niệm</span></div>
+        <h2 class="steps" data-enter><span>Một vài</span> <span>khoảnh khắc</span> <span>đáng nhớ</span></h2>
+        <div class="diary">
+          ${realItems
+            .map((item, idx) => {
+              const cls = slotClasses[idx] || ''
+              const caption = item.caption || item.title || `Khoảnh khắc 0${idx + 1}`
+              const href = item.href || '#work'
+              const storyText = item.story || ''
+              const figHtml = `<figure class="${cls}" data-enter>
+                <a class="zoom" href="${escapeHtml(href)}" aria-label="Mở album ${escapeHtml(item.title || caption)}">
+                  <img src="${escapeHtml(item.src)}" alt="${escapeHtml(item.alt || caption)}" loading="lazy" decoding="async" /><span aria-hidden="true">→</span>
+                </a>
+                <figcaption><a href="${escapeHtml(href)}">${escapeHtml(caption)}</a></figcaption>
+              </figure>`
+              if (idx === 0 && storyText) {
+                return `${figHtml}<p class="copy">${escapeHtml(storyText)}</p>`
+              }
+              return figHtml
+            })
+            .join('')}
+          <div>
+            <p class="copy">Chạm vào từng bức ảnh để mở đúng câu chuyện đầy đủ, hoặc thêm kỷ niệm mới vào cuộn phim của bạn.</p>
+            <a href="#post" class="action">Đăng thêm kỷ niệm mới ${jump}</a>
+          </div>
+        </div>
+      </section>`
+    }
     return `<section class="sunday">
       <div class="running folio"><span>Cuộn phim</span><span>Một ngày nghỉ</span><span>Việt Nam</span></div>
       <h2 class="steps" data-enter><span>Một ngày</span> <span>chậm rãi</span> <span>và ấm áp</span></h2>

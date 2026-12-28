@@ -219,6 +219,10 @@ function enterSampleMode() {
   }
   sampleMode = true
   current = 0
+  homeFilter = 'all'
+  indexFilter = 'all'
+  indexQuery = ''
+  quote = 0
   document.body?.classList.add('is-sample-preview')
   syncActiveDataset()
   refreshProjects()
@@ -577,11 +581,11 @@ function work() {
         </div>
       </section>`
     }
-    return `${renderHiddenDrawer()}<section class="lost">
+    return `${renderSampleBanner()}${renderHiddenDrawer()}<section class="lost">
       <h1>Chưa có câu chuyện nào đang hiện</h1>
       <p class="copy">Bạn có thể đăng kỷ niệm mới, mở lại các câu chuyện đang ẩn hoặc kết nối thêm bạn bè trong mục Liên kết.</p>
       <a href="#post" class="action">+ Đăng kỷ niệm ngay <span class="up"></span></a>
-    </section>${homeSpreads()}`
+    </section>`
   }
   return `${renderSampleBanner()}${renderSyncWarningBanner()}<section class="gallery" aria-label="Album kỷ niệm nổi bật" aria-roledescription="carousel">
     <a class="slide"></a>
@@ -1135,7 +1139,7 @@ function getCurrentColorAlbum() {
   const caseId = location.hash.startsWith('#case/') ? location.hash.slice(6) : null
   if (!caseId) return null
   const found = allAlbums.find((p) => p.id === caseId)
-  return found && MemoryStore.canMemberAccessAlbum(found, activeMemberId, memberLinks)
+  return found && (sampleMode || MemoryStore.canMemberAccessAlbum(found, activeMemberId, memberLinks))
     ? found
     : null
 }
@@ -1690,7 +1694,7 @@ function render(initial = false, keepScroll = false) {
       name = 'Không có quyền sửa'
       break
     case 'about':
-      main.innerHTML = about()
+      main.innerHTML = `${renderSampleBanner()}${about()}`
       name = 'Câu chuyện'
       break
     case 'post':
@@ -2547,13 +2551,23 @@ document.addEventListener('click', async (e) => {
 
   // About quotes
   if ('quote' in d) {
-    quote = (quote + Number(d.quote) + testimonials.length) % testimonials.length
-    const block = main.querySelector('blockquote')
-    if (block) block.textContent = testimonials[quote][0]
-    const source = main.querySelector('.source')
-    if (source) source.textContent = testimonials[quote][1]
-    const label = main.querySelector('.turns span')
-    if (label) label.textContent = `${num(quote + 1)} / 0${testimonials.length}`
+    const activeVoices = sampleMode
+      ? testimonials
+      : guestbookNotes
+          .filter((n) => n && String(n.message || '').trim())
+          .map((n) => [
+            `“${String(n.message).trim()}”`,
+            `${n.sender || 'Ẩn danh'}${n.relation ? ` / ${n.relation}` : ''}`,
+          ])
+    if (activeVoices.length) {
+      quote = (quote + Number(d.quote) + activeVoices.length) % activeVoices.length
+      const block = main.querySelector('.voices blockquote')
+      if (block) block.textContent = activeVoices[quote][0]
+      const source = main.querySelector('.voices .source')
+      if (source) source.textContent = activeVoices[quote][1]
+      const label = main.querySelector('.voices .turns span')
+      if (label) label.textContent = `${num(quote + 1)} / ${num(activeVoices.length)}`
+    }
   }
 
   // Stamp cycle
@@ -3602,7 +3616,9 @@ async function bootstrap() {
 
   context.registerService('appState', {
     get allAlbums() { return allAlbums },
+    get guestbookNotes() { return guestbookNotes },
     get hasUserAlbums() { return userAlbums.length > 0 },
+    get isLoggedIn() { return Boolean(context.state?.currentUser) },
     get sampleMode() { return sampleMode },
     get members() { return members },
     get memberLinks() { return memberLinks },
