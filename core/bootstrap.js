@@ -257,7 +257,7 @@ async function startApp() {
     if (firebaseUser) {
       const isServerAdmin = await withTimeout(defaultStorage.admin.checkIsServerAdmin(), 4500, false)
       if (isServerAdmin) {
-        defaultStorage.setCloudSession?.({ enabled: true, uid: firebaseUser.uid })
+        defaultStorage.setCloudSession?.({ enabled: true, uid: firebaseUser.uid, isAdmin: true })
         await mountAdminWorkspace(context, firebaseUser, { preVerified: true })
         return
       }
@@ -271,7 +271,7 @@ async function startApp() {
         const user = await defaultStorage.auth.signInWithGoogle()
         const isServerAdmin = await defaultStorage.admin.checkIsServerAdmin()
         if (isServerAdmin) {
-          defaultStorage.setCloudSession?.({ enabled: true, uid: user.uid })
+          defaultStorage.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: true })
           await mountAdminWorkspace(context, user, { preVerified: true })
           return
         }
@@ -347,15 +347,18 @@ async function startApp() {
   if (session && defaultStorage.admin) {
     try {
       const uid = session.uid || session.memberId || session.username
-      const quota = await withTimeout(
-        defaultStorage.admin.ensureQuota({
-          uid,
-          username: session.username || uid,
-          email: session.linkedGmail || session.email || '',
-        }),
-        2500,
-        null,
-      )
+      const isServerAdmin = Boolean(defaultStorage.admin.isAdminSession?.())
+      const quota = isServerAdmin
+        ? await withTimeout(
+            defaultStorage.admin.ensureQuota({
+              uid,
+              username: session.username || uid,
+              email: session.linkedGmail || session.email || '',
+            }),
+            2500,
+            null,
+          )
+        : await withTimeout(defaultStorage.admin.getQuota?.(uid), 1500, null)
       if (quota?.status === 'trash' || quota?.status === 'suspended') {
         const lockMsg =
           quota.status === 'trash'
@@ -373,7 +376,7 @@ async function startApp() {
         context.state.allowedModes = allowedModes
         applyAllowedModesToDom(allowedModes)
 
-        if (typeof globalThis.sessionStorage !== 'undefined') {
+        if (isServerAdmin && typeof globalThis.sessionStorage !== 'undefined') {
           const key = `skn_view_counted_${uid}`
           if (!globalThis.sessionStorage.getItem(key)) {
             globalThis.sessionStorage.setItem(key, '1')

@@ -85,6 +85,43 @@ async function ensureAuthUser(client, timeoutMs = 4500) {
 }
 
 export function createFirebaseProvider() {
+  let cachedAdminStatus = { uid: null, isAdmin: false }
+
+  async function isCurrentUserAdmin(client, { probeServer = false } = {}) {
+    const { auth, db, fsMod } = client || {}
+    const user = auth?.currentUser || (await ensureAuthUser(client))
+    if (!user?.uid) {
+      cachedAdminStatus = { uid: null, isAdmin: false }
+      return false
+    }
+    if (cachedAdminStatus.uid === user.uid) {
+      return cachedAdminStatus.isAdmin
+    }
+    if (typeof user.getIdTokenResult === 'function') {
+      try {
+        const tokenRes = await user.getIdTokenResult()
+        if (tokenRes?.claims?.admin === true) {
+          cachedAdminStatus = { uid: user.uid, isAdmin: true }
+          return true
+        }
+      } catch {
+        // Ignore claim read failure and fall back to server probe when explicitly requested
+      }
+    }
+    if (!probeServer) {
+      return false
+    }
+    try {
+      const q = fsMod.query(fsMod.collection(db, 'admin_quotas'), fsMod.limit(1))
+      await fsMod.getDocs(q)
+      cachedAdminStatus = { uid: user.uid, isAdmin: true }
+      return true
+    } catch {
+      cachedAdminStatus = { uid: user.uid, isAdmin: false }
+      return false
+    }
+  }
+
   return {
     name: 'firebase',
 
@@ -154,6 +191,7 @@ export function createFirebaseProvider() {
     },
 
     async signOut() {
+      cachedAdminStatus = { uid: null, isAdmin: false }
       const { auth, authMod } = await getFirebaseClient()
       return authMod.signOut(auth)
     },
@@ -442,7 +480,9 @@ export function createFirebaseProvider() {
     },
 
     async getAdminQuota(uid) {
-      const { auth, db, fsMod } = await getFirebaseClient()
+      const client = await getFirebaseClient()
+      if (!(await isCurrentUserAdmin(client))) return null
+      const { auth, db, fsMod } = client
       const targetUid = String(uid || auth.currentUser?.uid || '').trim()
       if (!targetUid) return null
       const docPath = `admin_quotas/${targetUid}`
@@ -455,7 +495,9 @@ export function createFirebaseProvider() {
     },
 
     async ensureAdminQuota(userMeta = {}) {
-      const { auth, db, fsMod } = await getFirebaseClient()
+      const client = await getFirebaseClient()
+      if (!(await isCurrentUserAdmin(client))) return null
+      const { auth, db, fsMod } = client
       const uid = String(userMeta.uid || auth.currentUser?.uid || '').trim()
       if (!uid) return null
       const docPath = `admin_quotas/${uid}`
@@ -496,19 +538,18 @@ export function createFirebaseProvider() {
     },
 
     async checkIsServerAdmin() {
-      const { auth, db, fsMod } = await getFirebaseClient()
-      if (!auth.currentUser) return false
       try {
-        const q = fsMod.query(fsMod.collection(db, 'admin_quotas'), fsMod.limit(1))
-        await fsMod.getDocs(q)
-        return true
+        const client = await getFirebaseClient()
+        return await isCurrentUserAdmin(client, { probeServer: true })
       } catch {
         return false
       }
     },
 
     async listAdminQuotas() {
-      const { auth, db, fsMod } = await getFirebaseClient()
+      const client = await getFirebaseClient()
+      if (!(await isCurrentUserAdmin(client))) return []
+      const { auth, db, fsMod } = client
       try {
         const q = fsMod.query(fsMod.collection(db, 'admin_quotas'), fsMod.limit(200))
         const snap = await fsMod.getDocs(q)
@@ -519,7 +560,9 @@ export function createFirebaseProvider() {
     },
 
     async updateAdminQuota(uid, patch = {}, { asAdmin = false } = {}) {
-      const { auth, db, fsMod } = await getFirebaseClient()
+      const client = await getFirebaseClient()
+      if (!(await isCurrentUserAdmin(client))) return null
+      const { auth, db, fsMod } = client
       const targetUid = String(uid || '').trim()
       if (!targetUid) throw new Error('Thiếu mã tài khoản cần cập nhật hạn mức.')
       const docPath = `admin_quotas/${targetUid}`
@@ -546,7 +589,9 @@ export function createFirebaseProvider() {
     },
 
     async requestAccountDeletion(uid, now = Date.now()) {
-      const { auth, db, fsMod } = await getFirebaseClient()
+      const client = await getFirebaseClient()
+      if (!(await isCurrentUserAdmin(client))) return null
+      const { auth, db, fsMod } = client
       const targetUid = String(uid || auth.currentUser?.uid || '').trim()
       if (!targetUid) throw new Error('Thiếu mã tài khoản.')
       const docPath = `admin_quotas/${targetUid}`
@@ -566,7 +611,9 @@ export function createFirebaseProvider() {
     },
 
     async incrementTrafficViews(uid) {
-      const { auth, db, fsMod } = await getFirebaseClient()
+      const client = await getFirebaseClient()
+      if (!(await isCurrentUserAdmin(client))) return null
+      const { auth, db, fsMod } = client
       const targetUid = String(uid || auth.currentUser?.uid || '').trim()
       if (!targetUid) return null
       const docPath = `admin_quotas/${targetUid}`

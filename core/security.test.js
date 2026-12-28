@@ -212,3 +212,113 @@ test('localProvider falls back cleanly when IndexedDB is blocked or throws', asy
     }
   }
 })
+
+test('regular cloud users never read/write admin_quotas while still syncing albums and keys', async () => {
+  const calls = []
+  const firebaseMock = {
+    getAdminQuota: async (uid) => {
+      calls.push(['getAdminQuota', uid])
+      return { uid, status: 'active', storageUsedBytes: 0, storageLimitBytes: 50_000_000, allowedModes: ['editorial'] }
+    },
+    ensureAdminQuota: async (meta) => {
+      calls.push(['ensureAdminQuota', meta.uid])
+      return { uid: meta.uid, status: 'active', storageUsedBytes: 0, storageLimitBytes: 50_000_000, allowedModes: ['editorial'] }
+    },
+    listAdminQuotas: async () => {
+      calls.push(['listAdminQuotas'])
+      return []
+    },
+    updateAdminQuota: async (uid, patch, opts) => {
+      calls.push(['updateAdminQuota', uid, Boolean(opts?.asAdmin)])
+      return { uid, ...patch }
+    },
+    incrementTrafficViews: async (uid) => {
+      calls.push(['incrementTrafficViews', uid])
+      return 1
+    },
+    requestAccountDeletion: async (uid) => {
+      calls.push(['requestAccountDeletion', uid])
+      return { uid, status: 'trash' }
+    },
+    checkIsServerAdmin: async () => false,
+    saveAlbumToCloud: async (album) => {
+      calls.push(['saveAlbumToCloud', album.id])
+      return { id: album.id }
+    },
+    saveMediaKey: async (keyDoc) => {
+      calls.push(['saveMediaKey', keyDoc.id])
+      return keyDoc.id
+    },
+    saveGuestbookNoteToCloud: async (note) => {
+      calls.push(['saveGuestbookNoteToCloud', note.id])
+      return { id: note.id }
+    },
+  }
+  const localMock = {
+    saveMediaBinary: async () => {},
+    loadMediaBinary: async () => null,
+    saveMediaKey: async () => {},
+    loadMediaKey: async () => null,
+    saveRecord: async (id, d) => ({ id, ...d }),
+    loadRecord: async () => null,
+  }
+  const adapter = createStorageAdapter({ firebase: firebaseMock, local: localMock, config: { defaultMediaProvider: 'local', r2: {} } })
+
+  // 1. Regular user (non-admin)
+  adapter.setCloudSession({ enabled: true, uid: 'user-regular-1', isAdmin: false })
+  assert.equal(adapter.admin.isAdminSession(), false)
+  assert.equal(await adapter.admin.checkIsServerAdmin(), false)
+
+  await adapter.admin.getQuota('user-regular-1')
+  await adapter.admin.ensureQuota({ uid: 'user-regular-1', username: 'user1', email: 'user1@gmail.com' })
+  await adapter.admin.listQuotas()
+  await adapter.admin.updateQuota('user-regular-1', { storageLimitBytes: 1000 }, { asAdmin: false })
+  await adapter.admin.recordTrafficView('user-regular-1')
+
+  const delRes = await adapter.admin.requestAccountDeletion('user-regular-1')
+  assert.equal(delRes.requiresAdmin, true)
+  assert.equal(delRes.skippedRemote, true)
+
+  const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'application/octet-stream' })
+  await adapter.uploadMedia(blob, {
+    ownerUid: 'user-regular-1',
+    provider: 'local',
+    encrypt: true,
+    skipSanitize: true,
+  })
+  await adapter.saveAlbum({
+    id: 'alb-regular-1',
+    title: 'Kỷ niệm thường',
+    category: 'couple',
+    gallery: [{ src: 'https://media.luukyniem.com/test.jpg' }],
+  })
+  await adapter.addNote({ sender: 'Minh', relation: 'Gia đình', message: 'Lưu bút thử nghiệm' })
+
+  const adminQuotaCallsForUser = calls.filter(([fn]) =>
+    ['getAdminQuota', 'ensureAdminQuota', 'listAdminQuotas', 'updateAdminQuota', 'incrementTrafficViews', 'requestAccountDeletion'].includes(fn),
+  )
+  assert.deepEqual(adminQuotaCallsForUser, [])
+  assert.ok(calls.some(([fn]) => fn === 'saveMediaKey'))
+  assert.ok(calls.some(([fn]) => fn === 'saveAlbumToCloud'))
+  assert.ok(calls.some(([fn]) => fn === 'saveGuestbookNoteToCloud'))
+
+  // 2. Verified admin user
+  calls.length = 0
+  adapter.setCloudSession({ enabled: true, uid: 'admin-1', isAdmin: true })
+  assert.equal(adapter.admin.isAdminSession(), true)
+  await adapter.admin.getQuota('admin-1')
+  await adapter.admin.ensureQuota({ uid: 'admin-1', username: 'admin', email: 'admin@example.com' })
+  await adapter.admin.listQuotas()
+  await adapter.admin.updateQuota('user-regular-1', { storageLimitBytes: 100_000_000 }, { asAdmin: true })
+  await adapter.admin.recordTrafficView('admin-1')
+
+  const adminQuotaCallsForAdmin = calls.map(([fn]) => fn)
+  assert.deepEqual(adminQuotaCallsForAdmin, [
+    'getAdminQuota',
+    'ensureAdminQuota',
+    'listAdminQuotas',
+    'updateAdminQuota',
+    'incrementTrafficViews',
+  ])
+})
+

@@ -111,8 +111,14 @@ export function createStorageAdapter(deps = {}) {
 
   let useCloudAuth = false
   let activeUid = null
+  let isAdminSession = false
+  let adminCheckedUid = null
   let lastSyncWarning = ''
   const knownCloudAlbumIds = new Set()
+
+  function canAccessRemoteAdminQuotas() {
+    return Boolean(useCloudAuth && activeUid && isAdminSession && adminCheckedUid === activeUid)
+  }
 
   function getLastSyncWarning() {
     return lastSyncWarning
@@ -141,13 +147,20 @@ export function createStorageAdapter(deps = {}) {
     seedData = { ...seedData, ...nextSeeds }
   }
 
-  function setCloudSession({ enabled, uid }) {
+  function setCloudSession({ enabled, uid, isAdmin }) {
     const nextUid = uid || null
-    if (nextUid !== activeUid) {
+    const nextEnabled = Boolean(enabled)
+    if (nextUid !== activeUid || !nextEnabled) {
       knownCloudAlbumIds.clear()
+      isAdminSession = false
+      adminCheckedUid = null
     }
-    useCloudAuth = Boolean(enabled)
+    useCloudAuth = nextEnabled
     activeUid = nextUid
+    if (useCloudAuth && activeUid && typeof isAdmin === 'boolean') {
+      isAdminSession = isAdmin
+      adminCheckedUid = activeUid
+    }
     if (useCloudAuth && activeUid) {
       setAccountNamespace(activeUid)
     }
@@ -624,7 +637,7 @@ export function createStorageAdapter(deps = {}) {
   async function getQuota(uid) {
     const targetUid = String(uid || activeUid || '').trim()
     if (!targetUid) return createDefaultQuotaRecord('anon')
-    if (useCloudAuth) {
+    if (canAccessRemoteAdminQuotas()) {
       try {
         const remote = await firebase.getAdminQuota(targetUid)
         if (remote) return remote
@@ -639,7 +652,7 @@ export function createStorageAdapter(deps = {}) {
   async function ensureQuota(userMeta = {}) {
     const targetUid = String(userMeta.uid || activeUid || '').trim()
     if (!targetUid) return createDefaultQuotaRecord('anon', userMeta)
-    if (useCloudAuth) {
+    if (canAccessRemoteAdminQuotas()) {
       try {
         const remote = await firebase.ensureAdminQuota({ ...userMeta, uid: targetUid })
         if (remote) return remote
@@ -670,7 +683,7 @@ export function createStorageAdapter(deps = {}) {
       current.dailyUploadDate === today ? Number(current.dailyUploadCount || 0) + 1 : 1
     const nextUsed = Math.max(0, Number(current.storageUsedBytes || 0)) + Math.max(0, Number(addedBytes || 0))
 
-    if (useCloudAuth) {
+    if (canAccessRemoteAdminQuotas()) {
       try {
         await firebase.updateAdminQuota(
           uid,
@@ -700,7 +713,7 @@ export function createStorageAdapter(deps = {}) {
   }
 
   async function listQuotas() {
-    if (useCloudAuth) {
+    if (canAccessRemoteAdminQuotas()) {
       try {
         const list = await firebase.listAdminQuotas()
         if (Array.isArray(list)) return list
@@ -715,7 +728,7 @@ export function createStorageAdapter(deps = {}) {
   async function updateQuota(uid, patch = {}, { asAdmin = true } = {}) {
     const targetUid = String(uid || '').trim()
     if (!targetUid) throw new Error('Thiếu mã tài khoản.')
-    if (useCloudAuth) {
+    if (canAccessRemoteAdminQuotas()) {
       try {
         await firebase.updateAdminQuota(targetUid, patch, { asAdmin })
       } catch {
@@ -751,7 +764,16 @@ export function createStorageAdapter(deps = {}) {
   async function requestAccountDeletion(uid, now = Date.now()) {
     const targetUid = String(uid || activeUid || '').trim()
     if (!targetUid) throw new Error('Thiếu mã tài khoản.')
-    if (useCloudAuth && activeUid) {
+    if (useCloudAuth && activeUid && !canAccessRemoteAdminQuotas()) {
+      return {
+        ok: false,
+        skippedRemote: true,
+        requiresAdmin: true,
+        message:
+          'Để xóa vĩnh viễn tài khoản và dữ liệu trên Cloud, vui lòng liên hệ quản trị viên để được hỗ trợ.',
+      }
+    }
+    if (canAccessRemoteAdminQuotas()) {
       await firebase.requestAccountDeletion(targetUid, now)
     }
     const map = await loadLocalQuotasMap()
@@ -772,7 +794,7 @@ export function createStorageAdapter(deps = {}) {
   async function recordTrafficView(uid) {
     const targetUid = String(uid || activeUid || '').trim()
     if (!targetUid) return 0
-    if (useCloudAuth) {
+    if (canAccessRemoteAdminQuotas()) {
       try {
         const count = await firebase.incrementTrafficViews(targetUid)
         if (typeof count === 'number') return count
@@ -868,8 +890,17 @@ export function createStorageAdapter(deps = {}) {
   async function checkIsServerAdmin() {
     if (!firebase?.checkIsServerAdmin) return false
     try {
-      return Boolean(await firebase.checkIsServerAdmin())
+      const ok = Boolean(await firebase.checkIsServerAdmin())
+      if (activeUid) {
+        isAdminSession = ok
+        adminCheckedUid = activeUid
+      }
+      return ok
     } catch {
+      if (activeUid) {
+        isAdminSession = false
+        adminCheckedUid = activeUid
+      }
       return false
     }
   }
@@ -879,6 +910,7 @@ export function createStorageAdapter(deps = {}) {
     ensureQuota,
     listQuotas,
     checkIsServerAdmin,
+    isAdminSession: () => canAccessRemoteAdminQuotas(),
     updateQuota,
     suspendAccount,
     restoreAccount,

@@ -724,7 +724,7 @@ export function init(context) {
         : 'linked',
       isCloud: true,
     }
-    storage.setCloudSession?.({ enabled: true, uid: user.uid })
+    storage.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: false })
     applyAccountNamespace(session)
     session.memberId = await ensureMemberForSession(session)
     await saveSession(session)
@@ -738,7 +738,7 @@ export function init(context) {
       // Xác thực quyền Quản trị trực tiếp từ máy chủ Firestore (không lưu email Admin ở client)
       const isServerAdmin = Boolean(await storage.admin?.checkIsServerAdmin?.())
       if (isServerAdmin) {
-        storage.setCloudSession?.({ enabled: true, uid: user.uid })
+        storage.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: true })
         hideGate()
         const portal = context?.getService?.('adminPortal')
         if (portal && typeof portal.open === 'function') {
@@ -765,6 +765,7 @@ export function init(context) {
 
   async function checkAccountNotLocked(uid, fallbackMessage = '') {
     if (!storage?.admin?.getQuota || !uid) return true
+    if (currentSession?.isCloud && !storage.admin?.isAdminSession?.()) return true
     try {
       const q = await storage.admin.getQuota(uid)
       if (q?.status === 'suspended' || q?.status === 'trash') {
@@ -904,11 +905,13 @@ export function init(context) {
           termsAcceptedAt,
           termsVersion: CURRENT_TERMS_VERSION,
         })
-        await storage.admin?.ensureQuota?.({
-          uid: session.uid,
-          username: session.username,
-          email: session.linkedGmail || session.email,
-        })
+        if (storage.admin?.isAdminSession?.()) {
+          await storage.admin?.ensureQuota?.({
+            uid: session.uid,
+            username: session.username,
+            email: session.linkedGmail || session.email,
+          })
+        }
         if (!isGmailSecuritySatisfied(session)) {
           renderGate({ session, status: 'Tạo tài khoản thành công! Vui lòng liên kết Gmail để bảo mật.' })
         } else {
@@ -1146,7 +1149,16 @@ export function init(context) {
         const uid = currentSession?.uid || currentSession?.memberId || currentSession?.username
         if (!uid) return
         try {
-          await storage.admin?.requestAccountDeletion?.(uid)
+          const delResult = await storage.admin?.requestAccountDeletion?.(uid)
+          if (delResult?.requiresAdmin) {
+            if (statusEl) {
+              statusEl.textContent =
+                delResult.message ||
+                'Để xóa vĩnh viễn tài khoản và dữ liệu trên Cloud, vui lòng liên hệ quản trị viên để được hỗ trợ.'
+              statusEl.style.color = '#fde68a'
+            }
+            return
+          }
           await signOut({
             notice: 'Tài khoản đã chuyển vào trạng thái Chờ xóa (30 ngày) và tạm khóa đăng nhập. Nếu muốn khôi phục trong 30 ngày, vui lòng liên hệ quản trị viên.',
             isError: true,
