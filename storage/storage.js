@@ -41,7 +41,7 @@ import {
   recordFailedAttempt,
 } from '../core/guard.js'
 import { createMediaRecord, isMediaRecord } from './mediaRecord.js'
-import { createFirebaseProvider } from './providers/firebaseProvider.js'
+import { createFirebaseProvider, getDailyFirestoreUsage } from './providers/firebaseProvider.js'
 import {
   getGlobalMeta,
   getMeta as rawGetMeta,
@@ -118,6 +118,11 @@ export function createStorageAdapter(deps = {}) {
 
   function canAccessRemoteAdminQuotas() {
     return Boolean(useCloudAuth && activeUid && isAdminSession && adminCheckedUid === activeUid)
+  }
+
+  function canSyncOwnQuota(uid) {
+    const target = String(uid || activeUid || '').trim()
+    return Boolean(useCloudAuth && activeUid && target && target === String(activeUid).trim())
   }
 
   function getLastSyncWarning() {
@@ -641,7 +646,7 @@ export function createStorageAdapter(deps = {}) {
   async function getQuota(uid) {
     const targetUid = String(uid || activeUid || '').trim()
     if (!targetUid) return createDefaultQuotaRecord('anon')
-    if (canAccessRemoteAdminQuotas()) {
+    if (canAccessRemoteAdminQuotas() || canSyncOwnQuota(targetUid)) {
       try {
         const remote = await firebase.getAdminQuota(targetUid)
         if (remote) return remote
@@ -656,7 +661,7 @@ export function createStorageAdapter(deps = {}) {
   async function ensureQuota(userMeta = {}) {
     const targetUid = String(userMeta.uid || activeUid || '').trim()
     if (!targetUid) return createDefaultQuotaRecord('anon', userMeta)
-    if (canAccessRemoteAdminQuotas()) {
+    if (canAccessRemoteAdminQuotas() || canSyncOwnQuota(targetUid)) {
       try {
         const remote = await firebase.ensureAdminQuota({ ...userMeta, uid: targetUid })
         if (remote) return remote
@@ -681,16 +686,22 @@ export function createStorageAdapter(deps = {}) {
   }
 
   async function recordUploadUsage(uid, addedBytes) {
-    const current = await getQuota(uid)
+    const targetUid = String(uid || activeUid || '').trim()
+    const current = await getQuota(targetUid)
     const today = getTodayKey()
     const nextDailyCount =
       current.dailyUploadDate === today ? Number(current.dailyUploadCount || 0) + 1 : 1
-    const nextUsed = Math.max(0, Number(current.storageUsedBytes || 0)) + Math.max(0, Number(addedBytes || 0))
+    const baseUsed = Math.max(0, Number(current.storageUsedBytes || 0))
+    const limitBytes = Math.max(
+      baseUsed,
+      Number(current.storageLimitBytes) || SECURITY_CONFIG.quotas.defaultStorageLimitBytes,
+    )
+    const nextUsed = Math.min(limitBytes, baseUsed + Math.max(0, Number(addedBytes || 0)))
 
-    if (canAccessRemoteAdminQuotas()) {
+    if (canAccessRemoteAdminQuotas() || canSyncOwnQuota(targetUid)) {
       try {
         await firebase.updateAdminQuota(
-          uid,
+          targetUid,
           {
             storageUsedBytes: nextUsed,
             dailyUploadCount: nextDailyCount,
@@ -704,8 +715,8 @@ export function createStorageAdapter(deps = {}) {
       }
     }
     const map = await loadLocalQuotasMap()
-    map[uid] = {
-      ...(map[uid] || createDefaultQuotaRecord(uid)),
+    map[targetUid] = {
+      ...(map[targetUid] || createDefaultQuotaRecord(targetUid)),
       storageUsedBytes: nextUsed,
       dailyUploadCount: nextDailyCount,
       dailyUploadDate: today,
@@ -713,7 +724,7 @@ export function createStorageAdapter(deps = {}) {
       updatedAt: Date.now(),
     }
     await saveLocalQuotasMap(map)
-    return map[uid]
+    return map[targetUid]
   }
 
   async function listQuotas() {
@@ -732,7 +743,10 @@ export function createStorageAdapter(deps = {}) {
   async function updateQuota(uid, patch = {}, { asAdmin = true } = {}) {
     const targetUid = String(uid || '').trim()
     if (!targetUid) throw new Error('Thiếu mã tài khoản.')
-    if (canAccessRemoteAdminQuotas()) {
+    const canRemote = asAdmin
+      ? canAccessRemoteAdminQuotas()
+      : canAccessRemoteAdminQuotas() || canSyncOwnQuota(targetUid)
+    if (canRemote) {
       try {
         await firebase.updateAdminQuota(targetUid, patch, { asAdmin })
       } catch {
@@ -768,7 +782,8 @@ export function createStorageAdapter(deps = {}) {
   async function requestAccountDeletion(uid, now = Date.now()) {
     const targetUid = String(uid || activeUid || '').trim()
     if (!targetUid) throw new Error('Thiếu mã tài khoản.')
-    if (useCloudAuth && activeUid && !canAccessRemoteAdminQuotas()) {
+    const allowedRemote = canAccessRemoteAdminQuotas() || canSyncOwnQuota(targetUid)
+    if (useCloudAuth && activeUid && !allowedRemote) {
       return {
         ok: false,
         skippedRemote: true,
@@ -777,7 +792,7 @@ export function createStorageAdapter(deps = {}) {
           'Để xóa vĩnh viễn tài khoản và dữ liệu trên Cloud, vui lòng liên hệ quản trị viên để được hỗ trợ.',
       }
     }
-    if (canAccessRemoteAdminQuotas()) {
+    if (allowedRemote) {
       await firebase.requestAccountDeletion(targetUid, now)
     }
     const map = await loadLocalQuotasMap()
@@ -798,7 +813,7 @@ export function createStorageAdapter(deps = {}) {
   async function recordTrafficView(uid) {
     const targetUid = String(uid || activeUid || '').trim()
     if (!targetUid) return 0
-    if (canAccessRemoteAdminQuotas()) {
+    if (canAccessRemoteAdminQuotas() || canSyncOwnQuota(targetUid)) {
       try {
         const count = await firebase.incrementTrafficViews(targetUid)
         if (typeof count === 'number') return count
@@ -924,6 +939,7 @@ export function createStorageAdapter(deps = {}) {
     isTrashExpired,
     getExpiredTrashItems,
     runExpiredTrashCleanup,
+    getDailyFirestoreUsage: (now, store) => getDailyFirestoreUsage(now, store),
   }
 
   // ==========================================================

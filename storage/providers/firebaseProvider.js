@@ -9,10 +9,51 @@ import { getTodayKey } from '../../core/guard.js'
 const EMAIL_DOMAIN_INTERNAL = 'taikhoan.sokyniem.local'
 const PENDING_GOOGLE_AUTH_KEY = 'lkn_pending_google_auth_v1'
 const PENDING_GOOGLE_AUTH_TTL_MS = 10 * 60 * 1000
+const FS_USAGE_STORAGE_KEY = 'lkn_fs_usage_v1'
 const POPUP_REDIRECT_FALLBACK_CODES = new Set([
   'auth/popup-blocked',
   'auth/operation-not-supported-in-this-environment',
 ])
+
+export function getDailyFirestoreUsage(now = new Date(), storage = globalThis.localStorage) {
+  const date = getTodayKey(now)
+  const fallback = { date, reads: 0, writes: 0 }
+  if (!storage || typeof storage.getItem !== 'function') return fallback
+  try {
+    const raw = storage.getItem(FS_USAGE_STORAGE_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw)
+    if (!parsed || parsed.date !== date) return fallback
+    return {
+      date,
+      reads: Math.max(0, Math.round(Number(parsed.reads || 0))),
+      writes: Math.max(0, Math.round(Number(parsed.writes || 0))),
+    }
+  } catch {
+    return fallback
+  }
+}
+
+export function trackDailyFirestoreUsage({ reads = 0, writes = 0 } = {}, now = new Date(), storage = globalThis.localStorage) {
+  const r = Math.max(0, Math.round(Number(reads || 0)))
+  const w = Math.max(0, Math.round(Number(writes || 0)))
+  if (!r && !w) return getDailyFirestoreUsage(now, storage)
+  if (!storage || typeof storage.setItem !== 'function') {
+    return { date: getTodayKey(now), reads: r, writes: w }
+  }
+  const current = getDailyFirestoreUsage(now, storage)
+  const next = {
+    date: current.date,
+    reads: current.reads + r,
+    writes: current.writes + w,
+  }
+  try {
+    storage.setItem(FS_USAGE_STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    // ignore storage quota errors
+  }
+  return next
+}
 
 export function isTopLevelWindow(win = globalThis.window) {
   if (!win) return false
@@ -602,6 +643,7 @@ export function createFirebaseProvider() {
       const path = `users/${uid}`
       try {
         const snap = await fsMod.getDoc(fsMod.doc(db, 'users', uid))
+        trackDailyFirestoreUsage({ reads: 1 })
         return snap.exists() ? snap.data() : null
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.GET, path)
@@ -618,6 +660,7 @@ export function createFirebaseProvider() {
       try {
         const ref = fsMod.doc(db, 'users', uid)
         const snap = await fsMod.getDoc(ref)
+        trackDailyFirestoreUsage({ reads: 1 })
         const emailVerified = Boolean(auth.currentUser?.emailVerified)
 
         if (!snap.exists()) {
@@ -628,6 +671,7 @@ export function createFirebaseProvider() {
             now,
           })
           await fsMod.setDoc(ref, docData)
+          trackDailyFirestoreUsage({ writes: 1 })
           return { ...docData, createdAt: Date.now(), updatedAt: Date.now() }
         }
 
@@ -639,6 +683,7 @@ export function createFirebaseProvider() {
           now,
         })
         await fsMod.updateDoc(ref, patch)
+        trackDailyFirestoreUsage({ writes: 1 })
         return { ...snap.data(), ...patch, updatedAt: Date.now() }
       } catch (err) {
         handleFirestoreError(auth, err, attemptedOp, path)
@@ -836,13 +881,16 @@ export function createFirebaseProvider() {
 
     async getAdminQuota(uid) {
       const client = await getFirebaseClient()
-      if (!(await isCurrentUserAdmin(client))) return null
       const { auth, db, fsMod } = client
-      const targetUid = String(uid || auth.currentUser?.uid || '').trim()
-      if (!targetUid) return null
+      const user = auth?.currentUser || (await ensureAuthUser(client))
+      const targetUid = String(uid || user?.uid || '').trim()
+      if (!user?.uid || !targetUid) return null
+      const isSelf = targetUid === user.uid
+      if (!isSelf && !(await isCurrentUserAdmin(client))) return null
       const docPath = `admin_quotas/${targetUid}`
       try {
         const snap = await fsMod.getDoc(fsMod.doc(db, 'admin_quotas', targetUid))
+        trackDailyFirestoreUsage({ reads: 1 })
         return snap.exists() ? { uid: snap.id, ...snap.data() } : null
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.GET, docPath)
@@ -851,26 +899,33 @@ export function createFirebaseProvider() {
 
     async ensureAdminQuota(userMeta = {}) {
       const client = await getFirebaseClient()
-      if (!(await isCurrentUserAdmin(client))) return null
       const { auth, db, fsMod } = client
-      const uid = String(userMeta.uid || auth.currentUser?.uid || '').trim()
-      if (!uid) return null
+      const user = auth?.currentUser || (await ensureAuthUser(client))
+      const uid = String(userMeta.uid || user?.uid || '').trim()
+      if (!user?.uid || !uid) return null
+      const isSelf = uid === user.uid
+      if (!isSelf && !(await isCurrentUserAdmin(client))) return null
       const docPath = `admin_quotas/${uid}`
       try {
         const ref = fsMod.doc(db, 'admin_quotas', uid)
         const snap = await fsMod.getDoc(ref)
+        trackDailyFirestoreUsage({ reads: 1 })
         if (snap.exists()) {
           return { uid: snap.id, ...snap.data() }
+        }
+        // firestore.rules disallows create when isAdmin() is true; skip silently for admin accounts without a quota doc
+        if (await isCurrentUserAdmin(client)) {
+          return null
         }
         const now = fsMod.serverTimestamp()
         const quotaDoc = {
           uid,
-          username: normalizeUsername(userMeta.username || uid.slice(0, 12)) || uid.slice(0, 12),
-          email: normalizeEmail(userMeta.email || userMeta.linkedGmail || auth.currentUser?.email || ''),
+          username: ensureValidUsername(userMeta.username || user.displayName || uid.slice(0, 12), uid),
+          email: normalizeEmail(userMeta.email || userMeta.linkedGmail || user.email || ''),
           storageUsedBytes: 0,
-          storageLimitBytes: SECURITY_CONFIG.quotas.defaultStorageLimitBytes,
+          storageLimitBytes: Math.min(52428800, SECURITY_CONFIG.quotas.defaultStorageLimitBytes),
           dailyUploadCount: 0,
-          dailyUploadLimit: SECURITY_CONFIG.quotas.defaultDailyUploadLimit,
+          dailyUploadLimit: Math.min(20, SECURITY_CONFIG.quotas.defaultDailyUploadLimit),
           dailyUploadDate: getTodayKey(),
           trafficViews: 0,
           allowedModes: [...SECURITY_CONFIG.manageableModes],
@@ -881,6 +936,7 @@ export function createFirebaseProvider() {
           updatedAt: now,
         }
         await fsMod.setDoc(ref, quotaDoc)
+        trackDailyFirestoreUsage({ writes: 1 })
         return {
           ...quotaDoc,
           createdAt: Date.now(),
@@ -888,6 +944,7 @@ export function createFirebaseProvider() {
           lastActiveAt: Date.now(),
         }
       } catch (err) {
+        if (err?.code === 'permission-denied') return null
         handleFirestoreError(auth, err, OperationType.WRITE, docPath)
       }
     },
@@ -908,6 +965,7 @@ export function createFirebaseProvider() {
       try {
         const q = fsMod.query(fsMod.collection(db, 'admin_quotas'), fsMod.limit(200))
         const snap = await fsMod.getDocs(q)
+        trackDailyFirestoreUsage({ reads: Math.max(1, snap.docs.length) })
         return snap.docs.map((d) => ({ uid: d.id, ...d.data() }))
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.LIST, 'admin_quotas')
@@ -916,19 +974,33 @@ export function createFirebaseProvider() {
 
     async updateAdminQuota(uid, patch = {}, { asAdmin = false } = {}) {
       const client = await getFirebaseClient()
-      if (!(await isCurrentUserAdmin(client))) return null
       const { auth, db, fsMod } = client
+      const user = auth?.currentUser || (await ensureAuthUser(client))
       const targetUid = String(uid || '').trim()
-      if (!targetUid) throw new Error('Thiếu mã tài khoản cần cập nhật hạn mức.')
+      if (!user?.uid || !targetUid) throw new Error('Thiếu mã tài khoản cần cập nhật hạn mức.')
+      if (asAdmin) {
+        if (!(await isCurrentUserAdmin(client))) return null
+      } else if (targetUid !== user.uid && !(await isCurrentUserAdmin(client))) {
+        return null
+      }
       const docPath = `admin_quotas/${targetUid}`
       const allowedKeys = asAdmin
         ? ['storageLimitBytes', 'dailyUploadLimit', 'allowedModes', 'status', 'deletedAt', 'deletionSource']
-        : ['storageUsedBytes', 'dailyUploadCount', 'dailyUploadDate', 'trafficViews', 'username', 'email', 'status', 'deletedAt', 'deletionSource']
+        : ['storageUsedBytes', 'dailyUploadCount', 'dailyUploadDate', 'trafficViews', 'username', 'email']
       const cleanPatch = {}
       for (const key of allowedKeys) {
         if (key in patch && patch[key] !== undefined) {
           cleanPatch[key] = patch[key]
         }
+      }
+      if ('username' in cleanPatch) {
+        cleanPatch.username = ensureValidUsername(cleanPatch.username, targetUid)
+      }
+      if ('email' in cleanPatch) {
+        cleanPatch.email = normalizeEmail(cleanPatch.email)
+      }
+      if ('dailyUploadDate' in cleanPatch) {
+        cleanPatch.dailyUploadDate = String(cleanPatch.dailyUploadDate || '').slice(0, 16)
       }
       if (!asAdmin && patch.touchLastActive !== false) {
         cleanPatch.lastActiveAt = fsMod.serverTimestamp()
@@ -937,6 +1009,7 @@ export function createFirebaseProvider() {
       try {
         const ref = fsMod.doc(db, 'admin_quotas', targetUid)
         await fsMod.updateDoc(ref, cleanPatch)
+        trackDailyFirestoreUsage({ writes: 1 })
         return { uid: targetUid, ...cleanPatch }
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.UPDATE, docPath)
@@ -945,10 +1018,12 @@ export function createFirebaseProvider() {
 
     async requestAccountDeletion(uid, now = Date.now()) {
       const client = await getFirebaseClient()
-      if (!(await isCurrentUserAdmin(client))) return null
       const { auth, db, fsMod } = client
-      const targetUid = String(uid || auth.currentUser?.uid || '').trim()
-      if (!targetUid) throw new Error('Thiếu mã tài khoản.')
+      const user = auth?.currentUser || (await ensureAuthUser(client))
+      const targetUid = String(uid || user?.uid || '').trim()
+      if (!user?.uid || !targetUid) throw new Error('Thiếu mã tài khoản.')
+      const isSelf = targetUid === user.uid
+      if (!isSelf && !(await isCurrentUserAdmin(client))) return null
       const docPath = `admin_quotas/${targetUid}`
       try {
         const ref = fsMod.doc(db, 'admin_quotas', targetUid)
@@ -959,6 +1034,7 @@ export function createFirebaseProvider() {
           updatedAt: fsMod.serverTimestamp(),
         }
         await fsMod.updateDoc(ref, patch)
+        trackDailyFirestoreUsage({ writes: 1 })
         return { uid: targetUid, ...patch, updatedAt: Date.now() }
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.UPDATE, docPath)
@@ -967,14 +1043,17 @@ export function createFirebaseProvider() {
 
     async incrementTrafficViews(uid) {
       const client = await getFirebaseClient()
-      if (!(await isCurrentUserAdmin(client))) return null
       const { auth, db, fsMod } = client
-      const targetUid = String(uid || auth.currentUser?.uid || '').trim()
-      if (!targetUid) return null
+      const user = auth?.currentUser || (await ensureAuthUser(client))
+      const targetUid = String(uid || user?.uid || '').trim()
+      if (!user?.uid || !targetUid) return null
+      const isSelf = targetUid === user.uid
+      if (!isSelf && !(await isCurrentUserAdmin(client))) return null
       const docPath = `admin_quotas/${targetUid}`
       try {
         const ref = fsMod.doc(db, 'admin_quotas', targetUid)
         const snap = await fsMod.getDoc(ref)
+        trackDailyFirestoreUsage({ reads: 1 })
         if (!snap.exists()) return null
         const current = Number(snap.data().trafficViews || 0)
         await fsMod.updateDoc(ref, {
@@ -982,6 +1061,7 @@ export function createFirebaseProvider() {
           lastActiveAt: fsMod.serverTimestamp(),
           updatedAt: fsMod.serverTimestamp(),
         })
+        trackDailyFirestoreUsage({ writes: 1 })
         return current + 1
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.UPDATE, docPath)
@@ -1075,8 +1155,14 @@ export function createFirebaseProvider() {
         createdAt: fsMod.serverTimestamp(),
       }
       const ref = fsMod.doc(db, 'albums', id)
-      const doCreate = () => fsMod.setDoc(ref, createPayload)
-      const doUpdate = () => fsMod.updateDoc(ref, baseFields)
+      const doCreate = async () => {
+        await fsMod.setDoc(ref, createPayload)
+        trackDailyFirestoreUsage({ writes: 1 })
+      }
+      const doUpdate = async () => {
+        await fsMod.updateDoc(ref, baseFields)
+        trackDailyFirestoreUsage({ writes: 1 })
+      }
       let attemptedOp = options.knownExists === true ? OperationType.UPDATE : OperationType.CREATE
       try {
         if (options.knownExists === true) {
@@ -1137,12 +1223,15 @@ export function createFirebaseProvider() {
           throw ownedRes.reason
         }
         const byId = new Map()
+        let readCount = 0
         for (const res of [ownedRes, sharedRes]) {
           if (res.status !== 'fulfilled') continue
+          readCount += Math.max(1, res.value.docs.length)
           for (const d of res.value.docs) {
             byId.set(d.id, { id: d.id, ...d.data() })
           }
         }
+        trackDailyFirestoreUsage({ reads: readCount })
         return [...byId.values()]
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.LIST, 'albums')
@@ -1165,6 +1254,7 @@ export function createFirebaseProvider() {
       if (!payload.message) return null
       try {
         await fsMod.setDoc(fsMod.doc(db, 'guestbook', id), payload)
+        trackDailyFirestoreUsage({ writes: 1 })
         return { id, ...payload, createdAt: Number(note?.createdAt || Date.now()) }
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.CREATE, docPath)
@@ -1187,6 +1277,7 @@ export function createFirebaseProvider() {
           fsMod.limit(100),
         )
         const snap = await fsMod.getDocs(q)
+        trackDailyFirestoreUsage({ reads: Math.max(1, snap.docs.length) })
         return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.LIST, 'guestbook')
@@ -1202,6 +1293,7 @@ export function createFirebaseProvider() {
       const docPath = `memberPrefs/${targetUid}`
       try {
         const snap = await fsMod.getDoc(fsMod.doc(db, 'memberPrefs', targetUid))
+        trackDailyFirestoreUsage({ reads: 1 })
         return snap.exists() ? { id: snap.id, ...snap.data() } : null
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.GET, docPath)
@@ -1248,6 +1340,7 @@ export function createFirebaseProvider() {
       const ref = fsMod.doc(db, 'memberPrefs', uid)
       try {
         const snap = await fsMod.getDoc(ref)
+        trackDailyFirestoreUsage({ reads: 1 })
         const existingData = snap.exists() ? snap.data() || {} : {}
         const existingPrefs =
           existingData.prefs && typeof existingData.prefs === 'object' ? existingData.prefs : {}
@@ -1268,6 +1361,7 @@ export function createFirebaseProvider() {
             updatedAt: fsMod.serverTimestamp(),
           })
         }
+        trackDailyFirestoreUsage({ writes: 1 })
         return { id: uid, ownerId: uid, prefs: mergedPrefs }
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.WRITE, docPath)
@@ -1281,6 +1375,7 @@ export function createFirebaseProvider() {
       const docPath = `albums/${id}`
       try {
         const snap = await fsMod.getDoc(fsMod.doc(db, 'albums', id))
+        trackDailyFirestoreUsage({ reads: 1 })
         return snap.exists() ? { id: snap.id, ...snap.data() } : null
       } catch (err) {
         if (err?.code === 'permission-denied') return null
@@ -1293,6 +1388,7 @@ export function createFirebaseProvider() {
       try {
         const q = fsMod.query(fsMod.collection(db, 'albums'), fsMod.limit(200))
         const snap = await fsMod.getDocs(q)
+        trackDailyFirestoreUsage({ reads: Math.max(1, snap.docs.length) })
         return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.LIST, 'albums')
@@ -1314,6 +1410,7 @@ export function createFirebaseProvider() {
       if (priceVnd !== undefined) patch.priceVnd = Math.max(0, Number(priceVnd || 0))
       try {
         await fsMod.updateDoc(fsMod.doc(db, 'albums', id), patch)
+        trackDailyFirestoreUsage({ writes: 1 })
         return { id, ...patch }
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.UPDATE, docPath)
@@ -1325,6 +1422,7 @@ export function createFirebaseProvider() {
       const docPath = 'site_config/public'
       try {
         const snap = await fsMod.getDoc(fsMod.doc(db, 'site_config', 'public'))
+        trackDailyFirestoreUsage({ reads: 1 })
         return snap.exists() ? snap.data() : null
       } catch (err) {
         if (err?.code === 'permission-denied') return null
@@ -1374,6 +1472,7 @@ export function createFirebaseProvider() {
       try {
         const ref = fsMod.doc(db, 'site_config', 'public')
         await fsMod.setDoc(ref, payload, { merge: true })
+        trackDailyFirestoreUsage({ writes: 1 })
         return { ...payload, updatedAt: Date.now() }
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.WRITE, docPath)

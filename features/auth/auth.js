@@ -725,6 +725,15 @@ export function init(context) {
       isCloud: true,
     }
     storage.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: false })
+    try {
+      await storage.admin?.ensureQuota?.({
+        uid: session.uid,
+        username: session.username,
+        email: session.linkedGmail || session.email || '',
+      })
+    } catch {
+      // Non-blocking: admin_quotas sync retries on next login/boot
+    }
     applyAccountNamespace(session)
     session.memberId = await ensureMemberForSession(session)
     await saveSession(session)
@@ -946,13 +955,6 @@ export function init(context) {
           termsAcceptedAt,
           termsVersion: CURRENT_TERMS_VERSION,
         })
-        if (storage.admin?.isAdminSession?.()) {
-          await storage.admin?.ensureQuota?.({
-            uid: session.uid,
-            username: session.username,
-            email: session.linkedGmail || session.email,
-          })
-        }
         if (!isGmailSecuritySatisfied(session)) {
           renderGate({ session, status: 'Tạo tài khoản thành công! Vui lòng liên kết Gmail để bảo mật.' })
         } else {

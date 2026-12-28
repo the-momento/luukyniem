@@ -221,7 +221,7 @@ test('localProvider falls back cleanly when IndexedDB is blocked or throws', asy
   }
 })
 
-test('regular cloud users never read/write admin_quotas while still syncing albums and keys', async () => {
+test('regular cloud users only sync their own admin_quotas record while admin operations stay restricted', async () => {
   const calls = []
   const firebaseMock = {
     getAdminQuota: async (uid) => {
@@ -272,7 +272,7 @@ test('regular cloud users never read/write admin_quotas while still syncing albu
   }
   const adapter = createStorageAdapter({ firebase: firebaseMock, local: localMock, config: { defaultMediaProvider: 'local', r2: {} } })
 
-  // 1. Regular user (non-admin)
+  // 1. Regular user (non-admin): owner self-sync allowed, list/cross-user/asAdmin blocked
   adapter.setCloudSession({ enabled: true, uid: 'user-regular-1', isAdmin: false })
   assert.equal(adapter.admin.isAdminSession(), false)
   assert.equal(await adapter.admin.checkIsServerAdmin(), false)
@@ -280,12 +280,22 @@ test('regular cloud users never read/write admin_quotas while still syncing albu
   await adapter.admin.getQuota('user-regular-1')
   await adapter.admin.ensureQuota({ uid: 'user-regular-1', username: 'user1', email: 'user1@gmail.com' })
   await adapter.admin.listQuotas()
-  await adapter.admin.updateQuota('user-regular-1', { storageLimitBytes: 1000 }, { asAdmin: false })
+  await adapter.admin.updateQuota('user-regular-1', { storageUsedBytes: 1000 }, { asAdmin: false })
+  await adapter.admin.updateQuota('user-regular-1', { storageLimitBytes: 100_000_000 }, { asAdmin: true })
   await adapter.admin.recordTrafficView('user-regular-1')
 
-  const delRes = await adapter.admin.requestAccountDeletion('user-regular-1')
-  assert.equal(delRes.requiresAdmin, true)
-  assert.equal(delRes.skippedRemote, true)
+  // Cross-user calls must never hit Firebase for non-admin
+  await adapter.admin.getQuota('user-other-2')
+  await adapter.admin.ensureQuota({ uid: 'user-other-2', username: 'other' })
+  await adapter.admin.updateQuota('user-other-2', { storageUsedBytes: 500 }, { asAdmin: false })
+  await adapter.admin.recordTrafficView('user-other-2')
+  const crossDel = await adapter.admin.requestAccountDeletion('user-other-2')
+  assert.equal(crossDel.requiresAdmin, true)
+  assert.equal(crossDel.skippedRemote, true)
+
+  const selfDel = await adapter.admin.requestAccountDeletion('user-regular-1')
+  assert.equal(selfDel.status, 'trash')
+  assert.equal(selfDel.deletionSource, 'user_request')
 
   const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'application/octet-stream' })
   await adapter.uploadMedia(blob, {
@@ -305,7 +315,19 @@ test('regular cloud users never read/write admin_quotas while still syncing albu
   const adminQuotaCallsForUser = calls.filter(([fn]) =>
     ['getAdminQuota', 'ensureAdminQuota', 'listAdminQuotas', 'updateAdminQuota', 'incrementTrafficViews', 'requestAccountDeletion'].includes(fn),
   )
-  assert.deepEqual(adminQuotaCallsForUser, [])
+  assert.deepEqual(adminQuotaCallsForUser, [
+    ['getAdminQuota', 'user-regular-1'],
+    ['ensureAdminQuota', 'user-regular-1'],
+    ['updateAdminQuota', 'user-regular-1', false],
+    ['incrementTrafficViews', 'user-regular-1'],
+    ['requestAccountDeletion', 'user-regular-1'],
+    ['getAdminQuota', 'user-regular-1'],
+    ['getAdminQuota', 'user-regular-1'],
+    ['updateAdminQuota', 'user-regular-1', false],
+  ])
+  assert.equal(calls.some(([fn]) => fn === 'listAdminQuotas'), false)
+  assert.equal(calls.some(([, uid]) => uid === 'user-other-2'), false)
+  assert.equal(calls.some(([fn, , asAdmin]) => fn === 'updateAdminQuota' && asAdmin === true), false)
   assert.ok(calls.some(([fn]) => fn === 'saveMediaKey'))
   assert.ok(calls.some(([fn]) => fn === 'saveAlbumToCloud'))
   assert.ok(calls.some(([fn]) => fn === 'saveGuestbookNoteToCloud'))

@@ -390,10 +390,12 @@ async function startApp() {
   if (session && defaultStorage.admin) {
     try {
       const uid = session.uid || session.memberId || session.username
+      const isCloudSession = session.isCloud !== false && Boolean(session.uid)
       const isServerAdmin = Boolean(defaultStorage.admin.isAdminSession?.())
-      const quota = isServerAdmin
+      const shouldEnsureQuota = isServerAdmin || isCloudSession
+      const quota = shouldEnsureQuota
         ? await withTimeout(
-            defaultStorage.admin.ensureQuota({
+            defaultStorage.admin.ensureQuota?.({
               uid,
               username: session.username || uid,
               email: session.linkedGmail || session.email || '',
@@ -419,7 +421,7 @@ async function startApp() {
         context.state.allowedModes = allowedModes
         applyAllowedModesToDom(allowedModes)
 
-        if (isServerAdmin && typeof globalThis.sessionStorage !== 'undefined') {
+        if (shouldEnsureQuota && typeof globalThis.sessionStorage !== 'undefined') {
           const key = `skn_view_counted_${uid}`
           if (!globalThis.sessionStorage.getItem(key)) {
             globalThis.sessionStorage.setItem(key, '1')

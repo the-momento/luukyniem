@@ -11,6 +11,13 @@ import { defaultStorage } from '../../storage/storage.js'
 import { buildPublicAlbumUrl, DEFAULT_SITE_CONFIG, formatVnd, normalizePlans } from '../legal/legal.js'
 
 const LOCAL_SESSION_KEY = 'skn_active_session_v1'
+const QUOTA_WARNING_STORAGE_KEY = 'lkn_admin_quota_warning_pct_v1'
+const DEFAULT_QUOTA_WARNING_PCT = 80
+const CRITICAL_QUOTA_WARNING_PCT = 90
+const R2_FREE_LIMIT_BYTES = 10 * 1024 * 1024 * 1024
+const FIRESTORE_FREE_LIMIT_BYTES = 1 * 1024 * 1024 * 1024
+const FIRESTORE_FREE_READS_PER_DAY = 50000
+const FIRESTORE_FREE_WRITES_PER_DAY = 20000
 const MODE_LABELS = {
   editorial: 'Tạp chí',
   grids: 'Lưới ảnh',
@@ -20,6 +27,32 @@ const MODE_LABELS = {
   circle: 'Vòng kết nối',
   studio: 'Studio',
   themes: 'Giao diện',
+}
+
+function clampWarningThreshold(value) {
+  const num = Math.round(Number(value))
+  if (!Number.isFinite(num)) return DEFAULT_QUOTA_WARNING_PCT
+  return Math.max(50, Math.min(95, num))
+}
+
+function loadQuotaWarningThreshold() {
+  try {
+    const raw = globalThis.localStorage?.getItem(QUOTA_WARNING_STORAGE_KEY)
+    if (raw == null || raw === '') return DEFAULT_QUOTA_WARNING_PCT
+    return clampWarningThreshold(raw)
+  } catch {
+    return DEFAULT_QUOTA_WARNING_PCT
+  }
+}
+
+function saveQuotaWarningThreshold(value) {
+  const next = clampWarningThreshold(value)
+  try {
+    globalThis.localStorage?.setItem(QUOTA_WARNING_STORAGE_KEY, String(next))
+  } catch {
+    // ignore storage quota errors
+  }
+  return next
 }
 
 function toMillis(val) {
@@ -88,6 +121,7 @@ export async function mountAdminDashboard({
   let searchQuery = ''
   let pageFilter = 'all'
   let editingBillingId = null
+  let quotaWarningThreshold = loadQuotaWarningThreshold()
   let notice = { text: '', kind: 'info' }
   let lastActivityAt = Date.now()
   let idleIntervalId = null
@@ -189,7 +223,208 @@ export async function mountAdminDashboard({
     }
   }
 
-  function computeSummary() {
+  function findUnsyncedAlbumOwners() {
+    const syncedUids = new Set(quotas.map((q) => String(q?.uid || '').trim()).filter(Boolean))
+    const missingMap = new Map()
+    for (const p of pages) {
+      const ownerId = String(p?.ownerId || '').trim()
+      if (!ownerId || syncedUids.has(ownerId)) continue
+      const existing = missingMap.get(ownerId)
+      if (existing) {
+        existing.albumCount += 1
+        if (!existing.ownerDisplay && p?.ownerDisplay) existing.ownerDisplay = String(p.ownerDisplay)
+      } else {
+        missingMap.set(ownerId, {
+          uid: ownerId,
+          ownerDisplay: String(p?.ownerDisplay || ownerId),
+          albumCount: 1,
+        })
+      }
+    }
+    return [...missingMap.values()]
+  }
+
+  function sumMediaBytesFromAlbums() {
+    let total = 0
+    for (const p of pages) {
+      total += Math.max(0, Number(p?.coverMedia?.sizeBytes || 0))
+      const gallery = Array.isArray(p?.gallery) ? p.gallery : []
+      for (const item of gallery) {
+        total += Math.max(0, Number(item?.media?.sizeBytes || 0))
+      }
+    }
+    return total
+  }
+
+  function estimateFirestoreBytes() {
+    try {
+      const serialized = JSON.stringify({ quotas, pages, siteConfig })
+      if (typeof TextEncoder !== 'undefined') {
+        return new TextEncoder().encode(serialized).length
+      }
+      return serialized.length
+    } catch {
+      return 0
+    }
+  }
+
+  function buildQuotaMetric({ id, label, used, limit, formatValue, note }) {
+    const safeUsed = Math.max(0, Number(used || 0))
+    const safeLimit = Math.max(1, Number(limit || 1))
+    const remaining = Math.max(0, safeLimit - safeUsed)
+    const rawPct = (safeUsed / safeLimit) * 100
+    const pct = Math.min(100, Number(rawPct.toFixed(rawPct >= 10 ? 1 : 2)))
+    const level =
+      rawPct >= CRITICAL_QUOTA_WARNING_PCT
+        ? 'crit'
+        : rawPct >= quotaWarningThreshold
+          ? 'warn'
+          : 'ok'
+    return {
+      id,
+      label,
+      used: safeUsed,
+      limit: safeLimit,
+      remaining,
+      pct,
+      rawPct,
+      level,
+      usedLabel: formatValue(safeUsed),
+      remainingLabel: formatValue(remaining),
+      limitLabel: formatValue(safeLimit),
+      note,
+    }
+  }
+
+  function computeResourceMonitoring() {
+    const r2FromQuotas = quotas.reduce((sum, q) => sum + Math.max(0, Number(q?.storageUsedBytes || 0)), 0)
+    const r2FromAlbums = sumMediaBytesFromAlbums()
+    const r2UsedBytes = Math.max(r2FromQuotas, r2FromAlbums)
+    const firestoreBytes = estimateFirestoreBytes()
+    const fsUsage =
+      typeof store.admin?.getDailyFirestoreUsage === 'function'
+        ? store.admin.getDailyFirestoreUsage()
+        : { reads: 0, writes: 0 }
+    const fmtCount = (n) => `${Math.round(n).toLocaleString('vi-VN')}`
+    const metrics = [
+      buildQuotaMetric({
+        id: 'r2_storage',
+        label: 'Cloudflare R2 (Lưu trữ ảnh/media)',
+        used: r2UsedBytes,
+        limit: R2_FREE_LIMIT_BYTES,
+        formatValue: (n) => formatBytes(n),
+        note: `Gói miễn phí 10 GB · Nguồn: ${r2FromAlbums > r2FromQuotas ? 'metadata ảnh album' : 'admin_quotas'}. Ảnh mã hóa trong private_albums không cộng được từ client.`,
+      }),
+      buildQuotaMetric({
+        id: 'fs_storage',
+        label: 'Firebase Firestore (Dung lượng dữ liệu)',
+        used: firestoreBytes,
+        limit: FIRESTORE_FREE_LIMIT_BYTES,
+        formatValue: (n) => formatBytes(n),
+        note: 'Gói Spark 1 GB · Ước tính UTF-8 JSON từ các tài liệu đã tải (admin_quotas, albums, site_config).',
+      }),
+      buildQuotaMetric({
+        id: 'fs_reads',
+        label: 'Firestore Lượt đọc / ngày',
+        used: Number(fsUsage?.reads || 0),
+        limit: FIRESTORE_FREE_READS_PER_DAY,
+        formatValue: fmtCount,
+        note: 'Gói Spark 50.000/ngày · Theo dõi phiên cục bộ trên trình duyệt Admin (xem số chính xác tại Firebase Console).',
+      }),
+      buildQuotaMetric({
+        id: 'fs_writes',
+        label: 'Firestore Lượt ghi / ngày',
+        used: Number(fsUsage?.writes || 0),
+        limit: FIRESTORE_FREE_WRITES_PER_DAY,
+        formatValue: fmtCount,
+        note: 'Gói Spark 20.000/ngày · Theo dõi phiên cục bộ trên trình duyệt Admin (xem số chính xác tại Firebase Console).',
+      }),
+    ]
+    const alerts = metrics
+      .filter((m) => m.level !== 'ok')
+      .sort((a, b) => (a.level === 'crit' ? -1 : 1) - (b.level === 'crit' ? -1 : 1))
+    const hasCrit = alerts.some((m) => m.level === 'crit')
+    return {
+      metrics,
+      alerts,
+      hasCrit,
+      r2UsedBytes,
+      missingOwners: findUnsyncedAlbumOwners(),
+    }
+  }
+
+  function renderWarningBanner(monitoring) {
+    if (!monitoring.alerts.length) return ''
+    const isCrit = monitoring.hasCrit
+    const heading = isCrit
+      ? `Cảnh báo Đỏ: ${monitoring.alerts.length} chỉ số sắp chạm trần miễn phí (>= 90%)`
+      : `Cảnh báo Vàng: ${monitoring.alerts.length} chỉ số đã đạt ngưỡng ${quotaWarningThreshold}%`
+    const items = monitoring.alerts
+      .map(
+        (m) =>
+          `<li><strong>${escapeHtml(m.label)}</strong>: đã dùng <strong>${m.pct}%</strong> (${escapeHtml(m.usedLabel)} / ${escapeHtml(m.limitLabel)}) — còn lại <strong>${escapeHtml(m.remainingLabel)}</strong></li>`,
+      )
+      .join('')
+    return `<section class="ad-alert-banner ${isCrit ? 'is-crit' : 'is-warn'}" role="alert" aria-live="polite">
+      <div class="ad-alert-head">
+        <strong>${escapeHtml(heading)}</strong>
+        <span class="ad-badge ${isCrit ? 'is-trash' : 'is-suspended'}">${isCrit ? 'Nguy cấp' : 'Cần theo dõi'}</span>
+      </div>
+      <ul class="ad-alert-list">${items}</ul>
+    </section>`
+  }
+
+  function renderResourceMonitor(monitoring) {
+    const levelLabel = (lvl) => (lvl === 'crit' ? 'Nguy cấp' : lvl === 'warn' ? 'Cảnh báo' : 'Bình thường')
+    const levelBadge = (lvl) => (lvl === 'crit' ? 'is-trash' : lvl === 'warn' ? 'is-suspended' : 'is-active')
+    const cards = monitoring.metrics
+      .map(
+        (m) => `<article class="ad-monitor-item is-${m.level}">
+          <div class="ad-monitor-top">
+            <div>
+              <h3>${escapeHtml(m.label)}</h3>
+              <p class="ad-monitor-ratio">
+                Đã dùng: <strong>${escapeHtml(m.usedLabel)}</strong> · Còn lại: <strong>${escapeHtml(m.remainingLabel)}</strong> / ${escapeHtml(m.limitLabel)}
+              </p>
+            </div>
+            <div class="ad-monitor-stat">
+              <strong class="ad-monitor-pct">${m.pct}%</strong>
+              <span class="ad-badge ${levelBadge(m.level)}">${levelLabel(m.level)}</span>
+            </div>
+          </div>
+          <div class="ad-progress" role="progressbar" aria-label="${escapeHtml(m.label)}" aria-valuenow="${Math.round(m.pct)}" aria-valuemin="0" aria-valuemax="100">
+            <span class="ad-progress-fill is-${m.level}" style="width:${Math.max(m.used > 0 ? 1.5 : 0, Math.min(100, m.pct))}%"></span>
+          </div>
+          <p class="ad-monitor-note">${escapeHtml(m.note)}</p>
+        </article>`,
+      )
+      .join('')
+    const missingCount = monitoring.missingOwners.length
+    return `<section class="ad-card ad-monitor-card" aria-label="Giám sát hạn mức và lưu lượng R2 và Firebase">
+      <div class="ad-card-head">
+        <div>
+          <h2>Giám sát Hạn mức &amp; Lưu lượng (R2 &amp; Firebase)</h2>
+          <p>
+            Tài khoản đã đồng bộ: <strong>${quotas.length.toLocaleString('vi-VN')}</strong> ·
+            Chưa đồng bộ quota: <strong>${missingCount.toLocaleString('vi-VN')}</strong> ·
+            Trang/Album công khai &amp; chia sẻ: <strong>${pages.length.toLocaleString('vi-VN')}</strong>.
+            Cảnh báo vàng ở ngưỡng tùy chỉnh, đỏ ở <strong>90%</strong>.
+          </p>
+        </div>
+        <form class="ad-threshold-form" data-threshold-form>
+          <label for="ad-warning-threshold">Ngưỡng cảnh báo (%)</label>
+          <div class="ad-threshold-controls">
+            <input id="ad-warning-threshold" type="number" name="threshold" min="50" max="95" step="1" value="${quotaWarningThreshold}" inputmode="numeric" />
+            <button type="submit" class="ad-btn ad-btn-sm ad-btn-primary">Lưu ngưỡng</button>
+          </div>
+          <small>Lưu trên trình duyệt Admin (localStorage)</small>
+        </form>
+      </div>
+      <div class="ad-monitor-grid">${cards}</div>
+    </section>`
+  }
+
+  function computeSummary(monitoring) {
     const totalAccounts = quotas.length
     let totalStorage = 0
     let totalTraffic = 0
@@ -202,7 +437,14 @@ export async function mountAdminDashboard({
       if (q.status === 'suspended' || q.status === 'trash') suspendedOrTrash += 1
       if (q.status === 'trash' && getTrashCountdown(q, now).expired) expiredTrash += 1
     }
-    return { totalAccounts, totalStorage, totalTraffic, suspendedOrTrash, expiredTrash }
+    return {
+      totalAccounts,
+      unsyncedAccounts: monitoring?.missingOwners?.length || 0,
+      totalStorage: Math.max(totalStorage, monitoring?.r2UsedBytes || 0),
+      totalTraffic,
+      suspendedOrTrash,
+      expiredTrash,
+    }
   }
 
   function renderAccessDenied(message = '') {
@@ -284,7 +526,8 @@ export async function mountAdminDashboard({
       })
       .join('')
 
-    return `<div class="ad-table-wrap">
+    return `<div class="ad-scroll-hint" aria-hidden="true">Vuốt ngang bảng để xem đầy đủ cột →</div>
+    <div class="ad-table-wrap">
       <table class="ad-table">
         <thead>
           <tr>
@@ -349,6 +592,7 @@ export async function mountAdminDashboard({
           Xác nhận dọn dẹp (${expiredCount} mục quá hạn)
         </button>
       </div>
+      <div class="ad-scroll-hint" aria-hidden="true">Vuốt ngang bảng để xem đầy đủ cột →</div>
       <div class="ad-table-wrap">
         <table class="ad-table">
           <thead>
@@ -432,6 +676,7 @@ export async function mountAdminDashboard({
       .join('')
 
     return `${header}
+      <div class="ad-scroll-hint" aria-hidden="true">Vuốt ngang bảng để xem đầy đủ cột →</div>
       <div class="ad-table-wrap">
         <table class="ad-table">
           <thead>
@@ -624,7 +869,8 @@ export async function mountAdminDashboard({
   }
 
   function renderDashboard() {
-    const sum = computeSummary()
+    const monitoring = computeResourceMonitoring()
+    const sum = computeSummary(monitoring)
     const query = searchQuery.trim().toLowerCase()
     const filtered = quotas.filter((q) => {
       if (!query) return true
@@ -645,6 +891,19 @@ export async function mountAdminDashboard({
       )
     })
 
+    const reconcileNote = monitoring.missingOwners.length
+      ? `<div class="ad-reconcile-note" role="status">
+          <strong>Phát hiện ${monitoring.missingOwners.length} chủ album chưa đồng bộ hồ sơ <code>admin_quotas</code>:</strong>
+          ${monitoring.missingOwners
+            .map(
+              (o) =>
+                `<span>${escapeHtml(o.ownerDisplay)} (<code>${escapeHtml(o.uid)}</code> · ${o.albumCount} album)</span>`,
+            )
+            .join(', ')}.
+          Hồ sơ sẽ tự động ghi nhận khi người dùng đăng nhập lại.
+        </div>`
+      : ''
+
     const activeEmail = session?.email || 'Admin'
 
     root.innerHTML = `<header class="ad-header">
@@ -662,6 +921,7 @@ export async function mountAdminDashboard({
         </div>
       </header>
       <main class="ad-main">
+        ${renderWarningBanner(monitoring)}
         ${
           siteConfig.siteLocked === true
             ? '<div class="ad-notice">Trang web hiện đang ở <strong>chế độ bảo trì (khóa truy cập khách)</strong>. Vào mục <strong>Pháp lý &amp; Thanh toán</strong> để mở lại khi đã hoàn tất.</div>'
@@ -676,7 +936,11 @@ export async function mountAdminDashboard({
           <article class="ad-kpi-card">
             <span class="ad-kpi-label">Tổng số tài khoản</span>
             <strong class="ad-kpi-value">${sum.totalAccounts.toLocaleString('vi-VN')}</strong>
-            <span class="ad-kpi-sub">Chỉ hiển thị siêu dữ liệu vận hành</span>
+            <span class="ad-kpi-sub">${
+              sum.unsyncedAccounts
+                ? `Còn ${sum.unsyncedAccounts} chủ album chờ đồng bộ khi đăng nhập lại`
+                : 'Chỉ hiển thị siêu dữ liệu vận hành'
+            }</span>
           </article>
           <article class="ad-kpi-card">
             <span class="ad-kpi-label">Tổng dung lượng đã dùng</span>
@@ -694,6 +958,8 @@ export async function mountAdminDashboard({
             <span class="ad-kpi-sub">${sum.expiredTrash} mục đã quá hạn 30 ngày</span>
           </article>
         </section>
+
+        ${renderResourceMonitor(monitoring)}
 
         <div class="ad-toolbar">
           <div class="ad-tabs" role="tablist" aria-label="Chuyển mục quản trị">
@@ -727,7 +993,7 @@ export async function mountAdminDashboard({
                      <h2>Quản lý tài khoản &amp; Mode từ xa</h2>
                      <p>Admin tuyệt đối không đọc được nội dung riêng tư đã mã hóa AES-GCM và không biết mật khẩu khách hàng. Khi tắt mode của tài khoản nào, lần mở trang tiếp theo mode đó sẽ tự ẩn.</p>
                    </div>
-                 </div>${renderAccountsTable(filtered)}`
+                 </div>${reconcileNote}${renderAccountsTable(filtered)}`
               : activeTab === 'pages'
                 ? renderPagesTable(filteredPages)
                 : activeTab === 'settings'
@@ -907,6 +1173,17 @@ export async function mountAdminDashboard({
     })
 
     root.addEventListener('submit', async (e) => {
+      if (e.target.matches('[data-threshold-form]')) {
+        e.preventDefault()
+        const fd = new FormData(e.target)
+        quotaWarningThreshold = saveQuotaWarningThreshold(fd.get('threshold'))
+        notice = {
+          text: `Đã lưu ngưỡng cảnh báo hạn mức: ${quotaWarningThreshold}% (cảnh báo đỏ cố định ở 90%) trên trình duyệt này.`,
+          kind: 'success',
+        }
+        renderDashboard()
+        return
+      }
       if (e.target.matches('[data-billing-form]')) {
         e.preventDefault()
         const albumId = e.target.dataset.billingForm
