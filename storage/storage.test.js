@@ -178,3 +178,52 @@ test('sample albums and guestbook load in sample mode without leaking into real 
   assert.deepEqual(realLinks, [])
 })
 
+test('memberPrefs featuredAlbumByCategory syncs with Firestore provider when cloud session is active', async () => {
+  let cloudPrefsDoc = {
+    ownerId: 'uid-alice',
+    prefs: {
+      sortOrder: 'newest',
+      featuredAlbumByCategory: { family: 'alb-tet' },
+    },
+  }
+  let savedPayloads = []
+  const fakeFirebase = {
+    async loadMemberPrefsFromCloud(uid) {
+      assert.equal(uid, 'uid-alice')
+      return structuredClone(cloudPrefsDoc)
+    },
+    async saveMemberPrefsToCloud(patch) {
+      savedPayloads.push(structuredClone(patch))
+      cloudPrefsDoc = {
+        ...cloudPrefsDoc,
+        prefs: { ...cloudPrefsDoc.prefs, ...patch },
+      }
+      return cloudPrefsDoc
+    },
+  }
+
+  const adapter = createStorageAdapter({ firebase: fakeFirebase })
+  adapter.setCloudSession({ enabled: true, uid: 'uid-alice', isAdmin: false })
+
+  const loaded = await adapter.getMemberPrefsMap({ syncCloud: true, memberId: 'member-alice' })
+  assert.deepEqual(loaded['member-alice'].featuredAlbumByCategory, { family: 'alb-tet' })
+
+  const updated = await adapter.setMemberPrefs('member-alice', {
+    featuredAlbumByCategory: { family: 'alb-tet', couple: 'alb-dalat' },
+  })
+  assert.deepEqual(updated['member-alice'].featuredAlbumByCategory, {
+    family: 'alb-tet',
+    couple: 'alb-dalat',
+  })
+  assert.equal(savedPayloads.length, 1)
+  assert.deepEqual(savedPayloads[0].featuredAlbumByCategory, {
+    family: 'alb-tet',
+    couple: 'alb-dalat',
+  })
+  assert.deepEqual(cloudPrefsDoc.prefs.featuredAlbumByCategory, {
+    family: 'alb-tet',
+    couple: 'alb-dalat',
+  })
+})
+
+

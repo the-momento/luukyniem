@@ -1918,9 +1918,33 @@ export function createStorageAdapter(deps = {}) {
     return map
   }
 
-  async function getMemberPrefsMap() {
+  async function getMemberPrefsMap({ syncCloud = false, memberId = '' } = {}) {
     const saved = await getMeta('memberPrefs', null)
-    return saved && typeof saved === 'object' ? saved : {}
+    const map = saved && typeof saved === 'object' ? saved : {}
+    if (
+      syncCloud &&
+      useCloudAuth &&
+      activeUid &&
+      typeof firebase.loadMemberPrefsFromCloud === 'function'
+    ) {
+      try {
+        const remote = await firebase.loadMemberPrefsFromCloud(activeUid)
+        if (remote?.prefs && typeof remote.prefs === 'object') {
+          const targetKey = memberId || activeUid
+          const prev = map[targetKey] && typeof map[targetKey] === 'object' ? map[targetKey] : {}
+          const merged = { ...prev, ...remote.prefs }
+          if (remote.prefs.featuredAlbumByCategory && typeof remote.prefs.featuredAlbumByCategory === 'object') {
+            merged.featuredAlbumByCategory = { ...remote.prefs.featuredAlbumByCategory }
+          }
+          map[targetKey] = merged
+          await setMeta('memberPrefs', map)
+        }
+      } catch (err) {
+        const detail = extractReadableSyncError(err, 'Không thể tải thiết lập ghim từ Cloud.')
+        lastSyncWarning = detail
+      }
+    }
+    return map
   }
 
   async function setMemberPrefs(memberId, patch) {
@@ -1928,6 +1952,21 @@ export function createStorageAdapter(deps = {}) {
     const current = map[memberId] && typeof map[memberId] === 'object' ? map[memberId] : {}
     map[memberId] = { ...current, ...patch }
     await setMeta('memberPrefs', map)
+    if (
+      useCloudAuth &&
+      activeUid &&
+      patch &&
+      typeof patch === 'object' &&
+      typeof firebase.saveMemberPrefsToCloud === 'function'
+    ) {
+      try {
+        await firebase.saveMemberPrefsToCloud(patch)
+        lastSyncWarning = ''
+      } catch (err) {
+        const detail = extractReadableSyncError(err, 'Không thể đồng bộ thiết lập lên Cloud.')
+        lastSyncWarning = `Đã lưu tạm trên máy này, chưa đồng bộ thiết lập lên Cloud (${detail}).`
+      }
+    }
     return map
   }
 

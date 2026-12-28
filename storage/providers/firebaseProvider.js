@@ -1193,6 +1193,87 @@ export function createFirebaseProvider() {
       }
     },
 
+    async loadMemberPrefsFromCloud(uid) {
+      const client = await getFirebaseClient()
+      const { auth, db, fsMod } = client
+      const user = await ensureAuthUser(client)
+      const targetUid = String(uid || user?.uid || '').trim()
+      if (!targetUid || !user?.uid || targetUid !== user.uid) return null
+      const docPath = `memberPrefs/${targetUid}`
+      try {
+        const snap = await fsMod.getDoc(fsMod.doc(db, 'memberPrefs', targetUid))
+        return snap.exists() ? { id: snap.id, ...snap.data() } : null
+      } catch (err) {
+        handleFirestoreError(auth, err, OperationType.GET, docPath)
+      }
+    },
+
+    async saveMemberPrefsToCloud(patch = {}) {
+      const client = await getFirebaseClient()
+      const { auth, db, fsMod } = client
+      const user = await ensureAuthUser(client)
+      const uid = user?.uid
+      if (!uid) {
+        throw new Error('Phiên đăng nhập Firebase chưa sẵn sàng. Vui lòng đăng nhập lại để đồng bộ thiết lập.')
+      }
+      const allowedCats = new Set(['solo', 'couple', 'family', 'friends', 'pets'])
+      const sanitizeFeatured = (raw) => {
+        const out = {}
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+        for (const [k, v] of Object.entries(raw)) {
+          if (!allowedCats.has(k)) continue
+          const id = String(v || '').trim().slice(0, 128)
+          if (id) out[k] = id
+        }
+        return out
+      }
+      const sanitizePrefsMap = (raw) => {
+        const out = {}
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+        for (const [k, v] of Object.entries(raw)) {
+          if (!k || k.length > 64 || v === undefined) continue
+          if (k === 'featuredAlbumByCategory') {
+            out.featuredAlbumByCategory = sanitizeFeatured(v)
+          } else if (typeof v === 'string') {
+            if (v.length <= 256) out[k] = v
+          } else if (typeof v === 'number') {
+            if (Number.isFinite(v)) out[k] = v
+          } else if (typeof v === 'boolean' || v === null) {
+            out[k] = v
+          }
+        }
+        return out
+      }
+      const docPath = `memberPrefs/${uid}`
+      const ref = fsMod.doc(db, 'memberPrefs', uid)
+      try {
+        const snap = await fsMod.getDoc(ref)
+        const existingData = snap.exists() ? snap.data() || {} : {}
+        const existingPrefs =
+          existingData.prefs && typeof existingData.prefs === 'object' ? existingData.prefs : {}
+        const cleanPatch = sanitizePrefsMap(patch)
+        const mergedPrefs = { ...existingPrefs, ...cleanPatch }
+        if ('featuredAlbumByCategory' in cleanPatch) {
+          mergedPrefs.featuredAlbumByCategory = cleanPatch.featuredAlbumByCategory
+        }
+        if (snap.exists()) {
+          await fsMod.updateDoc(ref, {
+            prefs: mergedPrefs,
+            updatedAt: fsMod.serverTimestamp(),
+          })
+        } else {
+          await fsMod.setDoc(ref, {
+            ownerId: uid,
+            prefs: mergedPrefs,
+            updatedAt: fsMod.serverTimestamp(),
+          })
+        }
+        return { id: uid, ownerId: uid, prefs: mergedPrefs }
+      } catch (err) {
+        handleFirestoreError(auth, err, OperationType.WRITE, docPath)
+      }
+    },
+
     async getPublicAlbumById(albumId) {
       const { auth, db, fsMod } = await getFirebaseClient()
       const id = String(albumId || '').trim()

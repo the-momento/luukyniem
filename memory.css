@@ -1486,14 +1486,52 @@ a.print-caption {
   text-transform: none;
   opacity: 0.86;
 }
+.print-owner-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45em 0.85em;
+}
 .print-hide-btn,
-.print-edit-link {
+.print-edit-link,
+.print-pin-btn {
   font: 600 clamp(12px, 0.9vw, 13.5px) / 1.2 var(--grotesk);
   text-transform: none;
   min-height: 30px;
   padding: 0 0.25em;
   text-decoration: underline;
   text-underline-offset: 0.22em;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.print-pin-btn.is-pinned {
+  text-decoration: none;
+  padding: 0.2em 0.6em;
+  border: 1px solid currentColor;
+  background: currentColor;
+}
+.print-pin-btn.is-pinned span {
+  filter: invert(1);
+  mix-blend-mode: difference;
+}
+.case-pin-btn {
+  font: 600 13px / 1.2 var(--grotesk);
+  text-transform: none;
+  padding: 0.45em 0.85em;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.case-pin-btn.is-pinned {
+  background: currentColor;
+}
+.case-pin-btn.is-pinned span {
+  color: #f6f3eb;
+  mix-blend-mode: difference;
 }
 .start-actions {
   display: flex;

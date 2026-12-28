@@ -28,6 +28,7 @@ export function init(context) {
     get activeMemberId() { return 'member-a' },
     get hiddenMap() { return {} },
     get homeFilter() { return 'all' },
+    get featuredAlbumByCategory() { return {} },
     get showHiddenPanel() { return false },
     getActiveSortOrder: () => 'newest',
     getMemberById: () => ({ id: 'member-a', code: 'A', name: 'An', role: 'Chủ trang' }),
@@ -60,7 +61,30 @@ export function init(context) {
     get activeMemberId() { return env().activeMemberId },
     get hiddenMap() { return env().hiddenMap },
     get homeFilter() { return env().homeFilter },
+    get featuredAlbumByCategory() { return env().featuredAlbumByCategory || {} },
     get showHiddenPanel() { return env().showHiddenPanel },
+  }
+
+  function isAlbumPinned(p) {
+    if (!p?.id || !p?.category) return false
+    const map = stateProxy.featuredAlbumByCategory
+    return Boolean(map && typeof map === 'object' && map[p.category] === p.id)
+  }
+
+  function pickSnapshotAlbum(list, filter = 'all') {
+    const map = stateProxy.featuredAlbumByCategory || {}
+    if (['solo', 'couple', 'family', 'friends', 'pets'].includes(filter)) {
+      const pinnedId = map[filter]
+      const pinned = pinnedId ? list.find((p) => p?.id === pinnedId && p?.cover) : null
+      if (pinned) return pinned
+      return list.find((p) => p?.category === filter && p?.cover) || list.find((p) => p?.cover) || null
+    }
+    const pinnedIds = Object.values(map).filter(Boolean)
+    for (const id of pinnedIds) {
+      const matched = list.find((p) => p?.id === id && p?.cover)
+      if (matched) return matched
+    }
+    return list.find((p) => p?.cover) || null
   }
 // Page spreads for the Vietnamese memory book preserving the editorial portfolio layout.
 const markSvg = (fill) =>
@@ -285,13 +309,23 @@ function renderPrintsGrid(filter = 'all') {
         </a>
         <div class="print-owner-bar">
           <span>${escapeHtml(ownerTag)}${escapeHtml(privacyNote)}</span>
-          ${
-            !isMine
-              ? `<button type="button" class="print-hide-btn" data-toggle-hide="${escapeHtml(p.id)}" data-hide-next="hide">Ẩn khỏi trang tôi</button>`
-              : isSolo
-                ? `<span class="print-lock-note">Riêng tư cố định</span>`
-                : `<a href="#edit/${escapeHtml(p.id)}" class="print-edit-link">Quyền chia sẻ</a>`
-          }
+          <span class="print-owner-actions">
+            ${
+              isMine && !stateProxy.sampleMode && !env().guestView
+                ? (() => {
+                    const pinned = isAlbumPinned(p)
+                    return `<button type="button" class="print-pin-btn${pinned ? ' is-pinned' : ''}" data-pin-featured="${escapeHtml(p.id)}" data-pin-cat="${escapeHtml(p.category)}" aria-pressed="${pinned}"><span>${pinned ? 'Đang ghim' : 'Ghim bìa'}</span></button>`
+                  })()
+                : ''
+            }
+            ${
+              !isMine
+                ? `<button type="button" class="print-hide-btn" data-toggle-hide="${escapeHtml(p.id)}" data-hide-next="hide">Ẩn khỏi trang tôi</button>`
+                : isSolo
+                  ? `<span class="print-lock-note">Riêng tư cố định</span>`
+                  : `<a href="#edit/${escapeHtml(p.id)}" class="print-edit-link">Quyền chia sẻ</a>`
+            }
+          </span>
         </div>
       </div>`
     })
@@ -315,14 +349,17 @@ function homeSpreads() {
       </div>
     </div>
     <a href="#circle" class="snapshot" aria-label="Quản lý liên kết thành viên">
-      ${img(
-        stateProxy.sampleMode
-          ? IMAGES.coupleDalat
-          : stateProxy.projects.find((p) => p?.cover)?.cover || IMAGES.coupleDalat,
-        stateProxy.sampleMode
-          ? 'Hai đứa nắm tay đi giữa rừng thông Đà Lạt.'
-          : stateProxy.projects.find((p) => p?.cover)?.title || 'Khoảnh khắc kỷ niệm của bạn.',
-      )}
+      ${(() => {
+        const snapAlbum = stateProxy.sampleMode ? null : pickSnapshotAlbum(stateProxy.projects, activeFilter)
+        return img(
+          stateProxy.sampleMode
+            ? IMAGES.coupleDalat
+            : snapAlbum?.cover || IMAGES.coupleDalat,
+          stateProxy.sampleMode
+            ? 'Hai đứa nắm tay đi giữa rừng thông Đà Lạt.'
+            : snapAlbum?.title || 'Khoảnh khắc kỷ niệm của bạn.',
+        )
+      })()}
       ${smile}
     </a>
   </section>
@@ -431,6 +468,14 @@ function study(p) {
         : `<div class="case-owner-strip">
             <span>${escapeHtml(ownerLabel)} · ${escapeHtml(shareLabel)}</span>
             <div class="case-meta-bar">
+              ${
+                isOwner && !stateProxy.sampleMode && !isGuestView
+                  ? (() => {
+                      const pinned = isAlbumPinned(p)
+                      return `<button type="button" class="case-pin-btn${pinned ? ' is-pinned' : ''}" data-pin-featured="${escapeHtml(p.id)}" data-pin-cat="${escapeHtml(p.category)}" aria-pressed="${pinned}"><span>${pinned ? 'Đang ghim trang bìa' : 'Ghim lên trang bìa'}</span></button>`
+                    })()
+                  : ''
+              }
               ${
                 isOwner && !isSolo
                   ? `${shareBadgeHtml}

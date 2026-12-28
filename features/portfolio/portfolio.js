@@ -317,12 +317,38 @@ function getAccessibleAlbums() {
   return allAlbums.filter((a) => MemoryStore.canMemberAccessAlbum(a, activeMemberId, memberLinks))
 }
 
+function getFeaturedAlbumMap() {
+  const raw = memberPrefsMap?.[activeMemberId]?.featuredAlbumByCategory
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+}
+
+function getFeaturedAlbumForFilter(list, filter = 'all', map = getFeaturedAlbumMap()) {
+  if (!Array.isArray(list) || !list.length) return null
+  if (['solo', 'couple', 'family', 'friends', 'pets'].includes(filter)) {
+    const pinnedId = map[filter]
+    const pinned = pinnedId ? list.find((a) => a?.id === pinnedId && a?.cover) : null
+    if (pinned) return pinned
+    return list.find((a) => a?.category === filter && a?.cover) || list.find((a) => a?.cover) || list[0]
+  }
+  const pinnedIds = Object.values(map).filter(Boolean)
+  for (const id of pinnedIds) {
+    const matched = list.find((a) => a?.id === id && a?.cover)
+    if (matched) return matched
+  }
+  return list.find((a) => a?.cover) || list[0]
+}
+
 function getVisibleAlbums() {
   if (sampleMode) return sortAlbumsByTime(allAlbums, getActiveSortOrder())
   const visible = getAccessibleAlbums().filter(
     (a) => !MemoryStore.isAlbumHiddenForMember(a.id, activeMemberId, hiddenMap),
   )
-  return sortAlbumsByTime(visible, getActiveSortOrder())
+  const sorted = sortAlbumsByTime(visible, getActiveSortOrder())
+  const featured = getFeaturedAlbumForFilter(sorted, 'all')
+  if (featured && sorted[0]?.id !== featured.id) {
+    return [featured, ...sorted.filter((a) => a.id !== featured.id)]
+  }
+  return sorted
 }
 
 // `projects` always represents the currently visible albums on the active member's page.
@@ -2575,6 +2601,33 @@ document.addEventListener('click', async (e) => {
   }
   if ('more' in d) moveTo(main.querySelector('.start'))
 
+  // Pin / unpin album as cover story for its category
+  if (d.pinFeatured) {
+    if (sampleMode || context.state?.guestView?.enabled || ownerPreviewAlbum) return
+    const targetId = d.pinFeatured
+    const target = userAlbums.find((a) => a.id === targetId)
+    if (!target || !isOwnedByCurrentMember(target)) return
+    const cat = ['solo', 'couple', 'family', 'friends', 'pets'].includes(target.category)
+      ? target.category
+      : ''
+    if (!cat) return
+    const nextMap = { ...getFeaturedAlbumMap() }
+    const willPin = nextMap[cat] !== targetId
+    if (willPin) nextMap[cat] = targetId
+    else delete nextMap[cat]
+    await saveMemberPrefPatch({ featuredAlbumByCategory: nextMap })
+    refreshProjects()
+    if (page === 'work') current = 0
+    render(true, true)
+    setSyncStatus(
+      willPin
+        ? `Đã ghim "${target.title}" lên trang bìa ngăn ${CATEGORY_MAP[cat] || cat}`
+        : `Đã bỏ ghim "${target.title}" khỏi trang bìa`,
+      2600,
+    )
+    return
+  }
+
   // Home filter
   if (d.filter) {
     homeFilter = d.filter
@@ -2585,6 +2638,14 @@ document.addEventListener('click', async (e) => {
     if (prints) {
       prints.innerHTML = renderPrintsGrid(homeFilter)
       prints.querySelectorAll('[data-enter]').forEach((el) => entrances.observe(el))
+    }
+    if (!sampleMode) {
+      const snapImg = main.querySelector('.snapshot img')
+      const snapAlbum = getFeaturedAlbumForFilter(projects, homeFilter)
+      if (snapImg && snapAlbum?.cover) {
+        snapImg.src = snapAlbum.cover
+        snapImg.alt = snapAlbum.title || 'Khoảnh khắc kỷ niệm của bạn.'
+      }
     }
   }
 
@@ -3550,12 +3611,15 @@ async function runSilentBackgroundSync({ force = false } = {}) {
   backgroundSyncRunning = true
   try {
     MemoryStore.clearLastSyncWarning?.()
-    const [freshAlbums, freshNotes] = await Promise.all([
+    const [freshAlbums, freshNotes, freshPrefs] = await Promise.all([
       MemoryStore.getAllAlbums({ syncCloud: true }),
       MemoryStore.getGuestbook({ syncCloud: true }),
+      MemoryStore.getMemberPrefsMap({ syncCloud: true, memberId: activeMemberId }),
     ])
     const hydrated = await hydrateLoadedAlbums(freshAlbums)
+    const prefsChanged = JSON.stringify(freshPrefs) !== JSON.stringify(memberPrefsMap)
     const changed =
+      prefsChanged ||
       hydrated.length !== userAlbums.length ||
       freshNotes.length !== userGuestbookNotes.length ||
       hydrated.some(
@@ -3567,6 +3631,7 @@ async function runSilentBackgroundSync({ force = false } = {}) {
     if (changed) {
       userAlbums = hydrated
       userGuestbookNotes = freshNotes
+      memberPrefsMap = freshPrefs
       syncActiveDataset()
       refreshProjects()
       render(true, true)
@@ -3612,7 +3677,10 @@ async function bootstrap() {
       MemoryStore.getLinks(),
       MemoryStore.getHiddenMap(),
       MemoryStore.getThemesMap(),
-      MemoryStore.getMemberPrefsMap(),
+      MemoryStore.getMemberPrefsMap({
+        syncCloud: true,
+        memberId: context.state?.currentUser?.memberId || '',
+      }),
       MemoryStore.getActiveMemberId(),
       MemoryStore.getGuestbook({ syncCloud: true }),
     ])
@@ -3686,6 +3754,8 @@ async function bootstrap() {
     get projects() { return projects },
     get page() { return page },
     get homeFilter() { return homeFilter },
+    get featuredAlbumByCategory() { return getFeaturedAlbumMap() },
+    getFeaturedAlbumForFilter,
     get indexFilter() { return indexFilter },
     get circleScope() { return circleScope },
     get circleTab() { return circleTab },
