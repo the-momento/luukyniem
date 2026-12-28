@@ -515,14 +515,14 @@ const timeline = [
   [
     '2025',
     'Tách biệt từng ngăn liên kết',
-    'An liên kết với Bình (B) trong ngăn Cặp đôi, với Chi (C) trong ngăn Gia đình. Hai ngăn độc lập hoàn toàn để không lẫn chuyện riêng.',
+    'Minh Anh liên kết với Hoàng Nam (HN) trong ngăn Cặp đôi, với Mẹ & Gia đình (GĐ) trong ngăn Gia đình. Hai ngăn độc lập hoàn toàn để không lẫn chuyện riêng.',
     'hai-nam',
     'com-nha',
   ],
   [
     '2026',
     'Mở rộng vòng Bạn thân',
-    'An và Dũng (D) liên kết riêng trong ngăn Bạn thân. Ai liên kết ngăn nào chỉ xem được đúng ngăn đó và có thể tự ẩn bài mình không muốn hiện.',
+    'Minh Anh và Hội bạn Đại học (ĐH) liên kết riêng trong ngăn Bạn thân. Ai liên kết ngăn nào chỉ xem được đúng ngăn đó và có thể tự ẩn bài mình không muốn hiện.',
     'da-lat',
     'tet-ve',
     'cuoi-tuan',
@@ -532,15 +532,15 @@ const timeline = [
 const testimonials = [
   [
     '“Mỗi lần mở ngăn Gia đình lên là cả nhà lại ngồi kể chuyện tới tận khuya, chẳng bị lẫn với album riêng khác.”',
-    'Chi (C) / Gia đình',
+    'Mẹ & Gia đình (GĐ) / Gia đình',
   ],
   [
     '“Thích nhất là ngăn Cặp đôi chỉ hai đứa thấy nhau, còn chuyện riêng của mỗi người vẫn được tôn trọng tuyệt đối.”',
-    'Bình (B) / Người yêu',
+    'Hoàng Nam (HN) / Người yêu',
   ],
   [
     '“Ngăn Bạn thân tách riêng hẳn, tụi mình tha hồ gom ảnh cà phê cuối tuần mà không làm loãng trang gia đình.”',
-    'Dũng (D) / Bạn thân',
+    'Hội bạn Đại học (ĐH) / Bạn thân',
   ],
 ]
 
@@ -862,7 +862,11 @@ function renderGuestbookCards(notes) {
         </div>
         <div class="note-card-foot">
           <strong>${escapeHtml(n.sender)}</strong>
-          <button type="button" class="note-del-btn" data-del-note="${escapeHtml(n.id)}">Xóa</button>
+          ${
+            stateProxy.sampleMode
+              ? '<span class="folio">Lưu bút mẫu</span>'
+              : `<button type="button" class="note-del-btn" data-del-note="${escapeHtml(n.id)}">Xóa</button>`
+          }
         </div>
       </article>`,
     )

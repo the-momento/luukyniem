@@ -530,7 +530,10 @@ function renderCirclePage() {
           })
           .join('')}
       </div>
-      <form class="add-member-form" data-add-member-form>
+      ${
+        st.sampleMode
+          ? ''
+          : `<form class="add-member-form" data-add-member-form>
         <input name="name" required maxlength="40" placeholder="Tên thành viên mới (ví dụ: Lan, Mẹ, Minh)" aria-label="Tên thành viên mới" />
         <input name="code" maxlength="2" placeholder="Ký hiệu (L)" aria-label="Ký hiệu viết tắt" />
         <select name="role" aria-label="Vai trò">
@@ -542,6 +545,7 @@ function renderCirclePage() {
         <button type="submit">+ Thêm thành viên</button>
         <span class="studio-status" role="status" data-member-status></span>
       </form>`
+      }`
 
   const linkedOrPendingRows = others.filter((other) => {
     const link = MemoryStore.getLinkBetween(st.memberLinks, scope, active.id, other.id)
@@ -590,12 +594,16 @@ function renderCirclePage() {
       }).join('')}
     </div>
 
-    <form class="add-member-form link-identifier-form" data-link-identifier-form>
+    ${
+      st.sampleMode
+        ? `<p class="solo-lock-note">Đang xem dữ liệu liên kết mẫu của <strong>Minh Anh</strong> (chỉ đọc). Bạn có thể chuyển đổi góc nhìn ở phía dưới để xem cách mỗi vòng chỉ thấy đúng ngăn đã kết nối.</p>`
+        : `<form class="add-member-form link-identifier-form" data-link-identifier-form>
       <input name="identifier" required maxlength="120" placeholder="Nhập Gmail (vd: ten@gmail.com) hoặc tên đăng nhập để mời" aria-label="Gmail hoặc tên đăng nhập cần liên kết" />
       <input type="hidden" name="scope" value="${escapeHtml(scope)}" />
       <button type="submit" class="action-solid">Tìm &amp; Mời vào ${escapeHtml(scopeLabel)}</button>
       <span class="studio-status" role="status" data-link-id-status></span>
-    </form>
+    </form>`
+    }
     <p class="solo-lock-note">Ngăn <strong>Bản thân</strong> luôn giữ kín — chỉ một mình ${escapeHtml(active.name)} xem được, không kết nối với bất kỳ ai.</p>
 
     ${
@@ -614,13 +622,19 @@ function renderCirclePage() {
                 let actions = ''
                 if (link?.status === 'accepted') {
                   stateText = `Đã kết nối ${scopeLabel} · thấy ${theirSharedInScope} câu chuyện trong ngăn này`
-                  actions = `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Hủy kết nối ${escapeHtml(scopeLabel)}</button>`
+                  actions = st.sampleMode
+                    ? '<span class="scope-lock-tag">Liên kết mẫu</span>'
+                    : `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Hủy kết nối ${escapeHtml(scopeLabel)}</button>`
                 } else if (link?.status === 'pending' && link.requestedBy === active.id) {
                   stateText = `Đã gửi lời mời ngăn ${scopeLabel} · đang chờ đồng ý`
-                  actions = `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Thu hồi</button>`
+                  actions = st.sampleMode
+                    ? ''
+                    : `<button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Thu hồi</button>`
                 } else if (link?.status === 'pending') {
                   stateText = `Đang mời bạn kết nối trong ngăn ${scopeLabel}`
-                  actions = `<button type="button" class="action-solid" data-accept-link="${escapeHtml(link.id)}">Đồng ý</button><button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Từ chối</button>`
+                  actions = st.sampleMode
+                    ? ''
+                    : `<button type="button" class="action-solid" data-accept-link="${escapeHtml(link.id)}">Đồng ý</button><button type="button" class="action-outline" data-remove-link="${escapeHtml(link.id)}">Từ chối</button>`
                 }
                 return `<div class="circle-row">
                   <div>
@@ -632,11 +646,11 @@ function renderCirclePage() {
               })
               .join('')}
           </div>`
-        : `<p class="copy">Bạn chưa kết nối với ai trong ngăn <strong>${escapeHtml(scopeLabel)}</strong>. Nhập Gmail hoặc tên đăng nhập ở ô phía trên để gửi lời mời.</p>`
+        : `<p class="copy">Bạn chưa kết nối với ai trong ngăn <strong>${escapeHtml(scopeLabel)}</strong>.${st.sampleMode ? '' : ' Nhập Gmail hoặc tên đăng nhập ở ô phía trên để gửi lời mời.'}</p>`
     }
   </div>
 
-  ${isCloudUser || !st.members.length ? '' : `<div class="circle-section">${localMembersSection}</div>`}`
+  ${(!st.sampleMode && isCloudUser) || !st.members.length ? '' : `<div class="circle-section">${localMembersSection}</div>`}`
 
   const minePanel = `<div class="circle-section">
     <div class="circle-section-head">
@@ -671,18 +685,20 @@ function renderCirclePage() {
                       ${
                         isSolo
                           ? `<span class="scope-lock-tag">Luôn riêng tư (chỉ mình ${escapeHtml(active.code)})</span>`
-                          : `<select data-quick-share="${escapeHtml(a.id)}" aria-label="Quyền chia sẻ cho ${escapeHtml(a.title)}">
-                              <option value="private" ${a.shareMode === 'private' ? 'selected' : ''}>Chỉ mình tôi xem</option>
-                              <option value="linked" ${a.shareMode === 'linked' ? 'selected' : ''}>Mọi người trong ngăn ${escapeHtml(catName)}</option>
-                              <option value="selected" ${a.shareMode === 'selected' ? 'selected' : ''}>Chọn vài người (${escapeHtml(catName)})</option>
-                            </select>
-                            <button type="button" class="action-outline circle-share-mini" data-open-share="${escapeHtml(a.id)}">
-                              ${unlocked ? 'Chia sẻ & QR' : 'Mở khóa QR'}
-                            </button>
-                            <label class="reuse-check">
-                              <input type="checkbox" data-quick-reuse="${escapeHtml(a.id)}" ${a.allowPhotoReuse !== false ? 'checked' : ''} />
-                              <span>Cho dùng lại ảnh</span>
-                            </label>`
+                          : st.sampleMode
+                            ? `<span class="scope-lock-tag">${a.shareMode === 'private' ? 'Chỉ mình tôi' : `Chia sẻ trong ngăn ${escapeHtml(catName)}`}</span>`
+                            : `<select data-quick-share="${escapeHtml(a.id)}" aria-label="Quyền chia sẻ cho ${escapeHtml(a.title)}">
+                                <option value="private" ${a.shareMode === 'private' ? 'selected' : ''}>Chỉ mình tôi xem</option>
+                                <option value="linked" ${a.shareMode === 'linked' ? 'selected' : ''}>Mọi người trong ngăn ${escapeHtml(catName)}</option>
+                                <option value="selected" ${a.shareMode === 'selected' ? 'selected' : ''}>Chọn vài người (${escapeHtml(catName)})</option>
+                              </select>
+                              <button type="button" class="action-outline circle-share-mini" data-open-share="${escapeHtml(a.id)}">
+                                ${unlocked ? 'Chia sẻ & QR' : 'Mở khóa QR'}
+                              </button>
+                              <label class="reuse-check">
+                                <input type="checkbox" data-quick-reuse="${escapeHtml(a.id)}" ${a.allowPhotoReuse !== false ? 'checked' : ''} />
+                                <span>Cho dùng lại ảnh</span>
+                              </label>`
                       }
                     </div>
                   </div>
@@ -733,9 +749,13 @@ function renderCirclePage() {
                     </div>
                   </a>
                   <div class="circle-row-btns">
-                    <button type="button" class="${isHidden ? 'action-solid' : 'action-outline'}" data-toggle-hide="${escapeHtml(a.id)}" data-hide-next="${isHidden ? 'show' : 'hide'}">
-                      ${isHidden ? 'Hiện lại trên trang' : 'Ẩn khỏi trang tôi'}
-                    </button>
+                    ${
+                      st.sampleMode
+                        ? '<span class="scope-lock-tag">Chia sẻ mẫu</span>'
+                        : `<button type="button" class="${isHidden ? 'action-solid' : 'action-outline'}" data-toggle-hide="${escapeHtml(a.id)}" data-hide-next="${isHidden ? 'show' : 'hide'}">
+                            ${isHidden ? 'Hiện lại trên trang' : 'Ẩn khỏi trang tôi'}
+                          </button>`
+                    }
                   </div>
                 </div>`
               })

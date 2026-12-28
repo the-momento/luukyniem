@@ -112,6 +112,10 @@ let userAlbums = []
 let userGuestbookNotes = []
 let sampleMode = false
 let prevHashBeforeSample = '#work'
+let userMembers = []
+let userMemberLinks = []
+let userActiveMemberId = ''
+let sampleActiveMemberId = ''
 let members = []
 let memberLinks = []
 let hiddenMap = {}
@@ -120,13 +124,32 @@ let memberPrefsMap = {}
 let activeMemberId = ''
 let activeBgDataUrl = null
 
+function getSampleMembersInMemory() {
+  const list = proj().seedMembers
+  return Array.isArray(list) ? list.map((m) => structuredClone(m)) : []
+}
+
+function getSampleLinksInMemory() {
+  const list = proj().seedLinks
+  return Array.isArray(list) ? list.map((l) => structuredClone(l)) : []
+}
+
 function syncActiveDataset() {
   if (sampleMode) {
     allAlbums = typeof MemoryStore.getSampleAlbums === 'function' ? MemoryStore.getSampleAlbums() : []
     guestbookNotes = typeof MemoryStore.getSampleGuestbook === 'function' ? MemoryStore.getSampleGuestbook() : []
+    members = getSampleMembersInMemory()
+    memberLinks = getSampleLinksInMemory()
+    activeMemberId =
+      sampleActiveMemberId && members.some((m) => m.id === sampleActiveMemberId)
+        ? sampleActiveMemberId
+        : members[0]?.id || 'member-a'
   } else {
     allAlbums = userAlbums
     guestbookNotes = userGuestbookNotes
+    members = userMembers
+    memberLinks = userMemberLinks
+    activeMemberId = userActiveMemberId
   }
 }
 
@@ -218,6 +241,7 @@ function enterSampleMode() {
       h && h !== '#post' && h !== '#edit' && h !== '#circle' ? h : '#work'
   }
   sampleMode = true
+  sampleActiveMemberId = ''
   current = 0
   homeFilter = 'all'
   indexFilter = 'all'
@@ -1145,6 +1169,7 @@ function getCurrentColorAlbum() {
 }
 
 function saveMemberPrefPatch(patch) {
+  if (sampleMode) return Promise.resolve()
   const prev = memberPrefsMap[activeMemberId] || {}
   memberPrefsMap = { ...memberPrefsMap, [activeMemberId]: { ...prev, ...patch } }
   return MemoryStore.setMemberPrefs(activeMemberId, patch).catch((err) => {
@@ -1669,7 +1694,7 @@ function render(initial = false, keepScroll = false) {
       name = 'Mục lục kỷ niệm'
       break
     case 'circle':
-      main.innerHTML = renderCirclePage()
+      main.innerHTML = `${renderSampleBanner()}${renderCirclePage()}`
       name = 'Liên kết & Chia sẻ'
       break
     case 'case':
@@ -1677,7 +1702,7 @@ function render(initial = false, keepScroll = false) {
         main.innerHTML = `${renderSampleBanner()}${renderSyncWarningBanner(activeAlbum)}${study(activeAlbum)}`
         name = activeAlbum.title
       } else {
-        main.innerHTML = `<div class="lost">
+        main.innerHTML = `${renderSampleBanner()}<div class="lost">
           <h1>Câu chuyện này đang riêng tư</h1>
           <p class="copy">${escapeHtml(getMemberDisplay(activeMemberId))} chưa có quyền xem hoặc chưa liên kết với chủ sở hữu của câu chuyện này.</p>
           <a href="#circle" class="action">Kiểm tra liên kết &amp; quyền chia sẻ →</a>
@@ -1686,7 +1711,7 @@ function render(initial = false, keepScroll = false) {
       }
       break
     case 'denied':
-      main.innerHTML = `<div class="lost">
+      main.innerHTML = `${renderSampleBanner()}<div class="lost">
         <h1>Chỉ chủ sở hữu mới chỉnh sửa</h1>
         <p class="copy">Hãy chuyển sang tài khoản chủ sở hữu album để thay đổi nội dung hoặc quyền chia sẻ.</p>
         <a href="#work" class="action">Quay về trang chủ →</a>
@@ -1699,7 +1724,7 @@ function render(initial = false, keepScroll = false) {
       break
     case 'post':
     case 'edit':
-      main.innerHTML = renderStudioPage()
+      main.innerHTML = `${renderSampleBanner()}${renderStudioPage()}`
       bindFloatingSubmit()
       name = page === 'edit' ? 'Sửa album' : 'Đăng ảnh'
       break
@@ -1810,6 +1835,10 @@ main.addEventListener('submit', async (e) => {
   if (e.target.matches('[data-link-identifier-form]')) {
     const form = e.target
     const status = form.querySelector('[data-link-id-status]')
+    if (sampleMode) {
+      if (status) status.textContent = 'Bạn đang xem Trang Mẫu (chỉ đọc). Hãy tạo trang riêng để kết nối thật.'
+      return
+    }
     const data = new FormData(form)
     const identifier = String(data.get('identifier') || '').trim().toLowerCase()
     const scope = SHARED_SCOPES.includes(String(data.get('scope'))) ? String(data.get('scope')) : circleScope
@@ -1830,7 +1859,7 @@ main.addEventListener('submit', async (e) => {
         if (status) status.textContent = 'Chưa tìm thấy tài khoản khớp Gmail hoặc tên đăng nhập này.'
         return
       }
-      let targetMember = members.find(
+      let targetMember = userMembers.find(
         (m) =>
           (found.uid && m.uid === found.uid) ||
           (found.id && m.id === found.id) ||
@@ -1846,7 +1875,8 @@ main.addEventListener('submit', async (e) => {
           gmail: identifier.includes('@') ? identifier : found.gmail || '',
           username: identifier.includes('@') ? found.username || '' : identifier,
         })
-        members = added.members
+        userMembers = added.members
+        members = userMembers
         targetMember = added.member
       }
       if (targetMember.id === activeMemberId) {
@@ -1861,7 +1891,8 @@ main.addEventListener('submit', async (e) => {
           bName: targetMember.name,
         }).catch(() => {})
       }
-      memberLinks = await MemoryStore.requestLink(scope, activeMemberId, targetMember.id)
+      userMemberLinks = await MemoryStore.requestLink(scope, activeMemberId, targetMember.id)
+      memberLinks = userMemberLinks
       form.reset()
       render(true, true)
       const stEl = main.querySelector('[data-link-id-status]')
@@ -1875,6 +1906,10 @@ main.addEventListener('submit', async (e) => {
   if (e.target.matches('[data-add-member-form]')) {
     const form = e.target
     const status = form.querySelector('[data-member-status]')
+    if (sampleMode) {
+      if (status) status.textContent = 'Trang Mẫu chỉ đọc — đăng nhập để thêm thành viên thật.'
+      return
+    }
     const data = new FormData(form)
     try {
       const res = await MemoryStore.addMember({
@@ -1882,7 +1917,8 @@ main.addEventListener('submit', async (e) => {
         code: data.get('code'),
         role: data.get('role'),
       })
-      members = res.members
+      userMembers = res.members
+      members = userMembers
       form.reset()
       render(true)
       const st = main.querySelector('[data-member-status]')
@@ -2423,11 +2459,17 @@ document.addEventListener('click', async (e) => {
   if (d.switchMember) {
     const anchorMemberId = !b.closest('[data-top-menu-drawer]') ? d.switchMember : null
     const anchorTop = anchorMemberId ? b.getBoundingClientRect().top : null
-    activeMemberId = d.switchMember
-    editingTimerId = null
-    timerNotice = ''
-    await MemoryStore.setActiveMemberId(activeMemberId)
-    await loadMemberMedia(activeMemberId)
+    if (sampleMode) {
+      sampleActiveMemberId = d.switchMember
+      activeMemberId = d.switchMember
+    } else {
+      userActiveMemberId = d.switchMember
+      activeMemberId = d.switchMember
+      editingTimerId = null
+      timerNotice = ''
+      await MemoryStore.setActiveMemberId(activeMemberId)
+      await loadMemberMedia(activeMemberId)
+    }
     showHiddenPanel = false
     current = 0
     if (studioState.mode === 'edit') resetStudioCreate()
@@ -2463,6 +2505,7 @@ document.addEventListener('click', async (e) => {
 
   // Per-viewer hide / show toggle
   if (d.toggleHide) {
+    if (sampleMode) return
     const willHide = d.hideNext !== 'show'
     hiddenMap = await MemoryStore.setAlbumHiddenForMember(activeMemberId, d.toggleHide, willHide)
     refreshProjects()
@@ -2489,20 +2532,26 @@ document.addEventListener('click', async (e) => {
 
   // Scoped link request / accept / remove
   if (d.requestLink) {
+    if (sampleMode) return
     const scope = SHARED_SCOPES.includes(d.scope) ? d.scope : circleScope
-    memberLinks = await MemoryStore.requestLink(scope, activeMemberId, d.requestLink)
+    userMemberLinks = await MemoryStore.requestLink(scope, activeMemberId, d.requestLink)
+    memberLinks = userMemberLinks
     refreshProjects()
     render(true, true)
     return
   }
   if (d.acceptLink) {
-    memberLinks = await MemoryStore.acceptLink(d.acceptLink)
+    if (sampleMode) return
+    userMemberLinks = await MemoryStore.acceptLink(d.acceptLink)
+    memberLinks = userMemberLinks
     refreshProjects()
     render(true, true)
     return
   }
   if (d.removeLink) {
-    memberLinks = await MemoryStore.removeLink(d.removeLink)
+    if (sampleMode) return
+    userMemberLinks = await MemoryStore.removeLink(d.removeLink)
+    memberLinks = userMemberLinks
     refreshProjects()
     render(true, true)
     return
@@ -3588,14 +3637,17 @@ async function bootstrap() {
 
     userAlbums = hydratedAlbums
     userGuestbookNotes = loadedNotes
-    syncActiveDataset()
-    members = loadedMembers
-    memberLinks = loadedLinks
+    userMembers = loadedMembers
+    userMemberLinks = loadedLinks
     hiddenMap = loadedHidden
     themesMap = loadedThemes
     memberPrefsMap = loadedPrefs
     const sessionMemberId = context.state?.currentUser?.memberId
-    activeMemberId = sessionMemberId && loadedMembers.some((m) => m.id === sessionMemberId) ? sessionMemberId : loadedActiveId
+    userActiveMemberId =
+      sessionMemberId && loadedMembers.some((m) => m.id === sessionMemberId)
+        ? sessionMemberId
+        : loadedActiveId
+    syncActiveDataset()
     refreshProjects()
 
     await loadMemberMedia(activeMemberId)
@@ -3697,6 +3749,10 @@ async function bootstrap() {
     document.body?.classList.remove('is-sample-preview')
     userAlbums = []
     userGuestbookNotes = []
+    userMembers = []
+    userMemberLinks = []
+    userActiveMemberId = ''
+    sampleActiveMemberId = ''
     allAlbums = []
     projects = []
     members = []

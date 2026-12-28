@@ -38,16 +38,16 @@ export const SHARE_MODES = {
 }
 
 export const seedMembers = [
-  { id: 'member-a', code: 'A', name: 'An', role: 'Chủ trang', accent: '#ff5b36' },
-  { id: 'member-b', code: 'B', name: 'Bình', role: 'Người yêu', accent: '#1039a5' },
-  { id: 'member-c', code: 'C', name: 'Chi', role: 'Gia đình', accent: '#114b3c' },
-  { id: 'member-d', code: 'D', name: 'Dũng', role: 'Bạn thân', accent: '#1b4965' },
+  { id: 'member-a', code: 'MA', name: 'Minh Anh', role: 'Chủ trang mẫu', accent: '#ff5b36' },
+  { id: 'member-b', code: 'HN', name: 'Hoàng Nam', role: 'Người yêu', accent: '#1039a5' },
+  { id: 'member-c', code: 'GĐ', name: 'Mẹ & Gia đình', role: 'Gia đình', accent: '#114b3c' },
+  { id: 'member-d', code: 'ĐH', name: 'Hội bạn Đại học', role: 'Bạn thân', accent: '#1b4965' },
 ]
 
-// Liên kết hai chiều độc lập theo từng ngăn:
-// - An ↔ Bình: CHỈ liên kết trong ngăn Cặp đôi
-// - An ↔ Chi: CHỈ liên kết trong ngăn Gia đình
-// - An ↔ Dũng: CHỈ liên kết trong ngăn Bạn thân
+// Liên kết mẫu hai chiều độc lập theo từng ngăn (chỉ nạp tạm trong chế độ Xem trang mẫu):
+// - Minh Anh ↔ Hoàng Nam: CHỈ liên kết trong ngăn Cặp đôi
+// - Minh Anh ↔ Mẹ & Gia đình: CHỈ liên kết trong ngăn Gia đình
+// - Minh Anh ↔ Hội bạn Đại học: CHỈ liên kết trong ngăn Bạn thân
 // Ngăn Bản thân (solo) luôn riêng tư tuyệt đối, không bao giờ liên kết.
 export const seedLinks = [
   {
@@ -90,7 +90,7 @@ export const seedAlbums = [
     year: 2026,
     date: '2026-03-14',
     location: 'Quận 1, Sài Gòn',
-    people: 'An (A)',
+    people: 'Minh Anh (MA)',
     mood: 'Bình yên, chậm rãi',
     surface: '#ff5b36',
     color: '#14110f',
@@ -154,7 +154,7 @@ export const seedAlbums = [
     year: 2026,
     date: '2026-01-22',
     location: 'Đồi thông, Đà Lạt',
-    people: 'An (A) & Bình (B)',
+    people: 'Minh Anh (MA) & Hoàng Nam (HN)',
     mood: 'Ấm áp, sương sớm',
     surface: '#1039a5',
     color: '#e6ff7a',
@@ -218,7 +218,7 @@ export const seedAlbums = [
     year: 2025,
     date: '2025-11-08',
     location: 'Nhà ông bà, Hà Nội',
-    people: 'Cả nhà (A, C)',
+    people: 'Minh Anh & Mẹ & Gia đình',
     mood: 'Sum vầy, rộn ràng',
     surface: '#ffda36',
     color: '#14110f',
@@ -282,7 +282,7 @@ export const seedAlbums = [
     year: 2025,
     date: '2025-09-02',
     location: 'Vịnh Hạ Long',
-    people: 'An (A)',
+    people: 'Minh Anh (MA)',
     mood: 'Tự do, lắng đọng',
     surface: '#f6f3eb',
     color: '#161614',
@@ -346,7 +346,7 @@ export const seedAlbums = [
     year: 2025,
     date: '2025-12-06',
     location: 'Sân thượng, TP. HCM',
-    people: 'An (A) & Bình (B)',
+    people: 'Minh Anh (MA) & Hoàng Nam (HN)',
     mood: 'Rạng rỡ, thân thương',
     surface: '#ffd2e2',
     color: '#7d112a',
@@ -410,7 +410,7 @@ export const seedAlbums = [
     year: 2026,
     date: '2026-02-10',
     location: 'Phòng khách, Hà Nội',
-    people: 'Cả nhà (A, C)',
+    people: 'Minh Anh & Mẹ & Gia đình',
     mood: 'Ấm cúng, tươi vui',
     surface: '#114b3c',
     color: '#fff0a3',
@@ -474,7 +474,7 @@ export const seedAlbums = [
     year: 2026,
     date: '2026-03-22',
     location: 'Cà phê vỉa hè, Sài Gòn',
-    people: 'An (A) & Dũng (D)',
+    people: 'Minh Anh & Hội bạn Đại học',
     mood: 'Rộn rã, thoải mái',
     surface: '#1b4965',
     color: '#fff2a9',
@@ -525,27 +525,37 @@ export const seedAlbums = [
 export const seedGuestbook = [
   {
     id: 'gb-1',
-    sender: 'Mẹ',
+    sender: 'Mẹ & Gia đình',
     relation: 'Gia đình',
     message:
-      'Nhìn lại những tấm ảnh cơm nhà và bình đào Tết thấy ấm lòng quá. Mong các con luôn giữ gìn những khoảnh khắc giản dị như thế này.',
+      'Nhìn lại những tấm ảnh cơm nhà và bình đào Tết thấy ấm lòng quá. Mong con luôn giữ gìn những khoảnh khắc giản dị như thế này.',
     stamp: 1,
     dateLabel: '14/02/2026',
     createdAt: Date.now() - 86400000 * 12,
   },
   {
     id: 'gb-2',
-    sender: 'Minh',
+    sender: 'Hoàng Nam',
     relation: 'Người thương',
     message:
-      'Cảm ơn em đã gom tất cả ảnh của hai đứa vào một cuốn sổ thật đẹp. Hẹn mùa đông năm nay lại lên Đà Lạt săn sương nhé!',
+      'Cảm ơn Minh Anh đã gom tất cả ảnh của hai đứa vào một cuốn sổ thật đẹp. Hẹn mùa đông năm nay lại lên Đà Lạt săn sương nhé!',
     stamp: 0,
     dateLabel: '25/01/2026',
     createdAt: Date.now() - 86400000 * 24,
   },
   {
     id: 'gb-3',
-    sender: 'Bản thân',
+    sender: 'Hội bạn Đại học',
+    relation: 'Bạn thân',
+    message:
+      'Cuối tuần nào cũng nhớ góc quán cà phê vỉa hè hồi mới ra trường. Hẹn cuối năm cả nhóm lại làm một chuyến đi thật vui!',
+    stamp: 2,
+    dateLabel: '12/01/2026',
+    createdAt: Date.now() - 86400000 * 31,
+  },
+  {
+    id: 'gb-4',
+    sender: 'Minh Anh',
     relation: 'Gửi tương lai',
     message:
       'Dù cuộc sống có bận rộn đến đâu, nhớ luôn dành thời gian uống cà phê sáng, ngắm biển và ăn cơm cùng gia đình.',
