@@ -731,11 +731,31 @@ export function init(context) {
     return session
   }
 
-  async function handleGoogleLogin() {
-    renderGate({ status: 'Đang mở đăng nhập Google / Gmail…' })
-    try {
-      const user = await storage.auth.signInWithGoogle()
-      // Xác thực quyền Quản trị trực tiếp từ máy chủ Firestore (không lưu email Admin ở client)
+  function formatGoogleAuthError(err, mode = 'login') {
+    const code = String(err?.code || '')
+    if (code === 'auth/popup-closed-by-user') {
+      return 'Bạn đã đóng cửa sổ đăng nhập Google.'
+    }
+    if (code === 'auth/popup-blocked') {
+      return 'Trình duyệt đang chặn cửa sổ bật lên Google. Vui lòng cho phép popup rồi thử lại.'
+    }
+    if (code === 'auth/credential-already-in-use') {
+      return 'Gmail này đã gắn với tài khoản khác. Vui lòng chọn Gmail khác.'
+    }
+    if (code === 'auth/account-exists-with-different-credential') {
+      return 'Email này đã được đăng ký bằng phương thức khác. Hãy đăng nhập bằng mật khẩu trước.'
+    }
+    if (code === 'auth/unauthorized-domain') {
+      return 'Tên miền hiện tại chưa được cấp phép đăng nhập Google trên Firebase.'
+    }
+    return mode === 'link'
+      ? 'Chưa liên kết được Gmail qua Google. Bạn có thể thử lại hoặc nhập Gmail thủ công bên dưới.'
+      : 'Không thể đăng nhập bằng Google lúc này. Bạn có thể tạo tài khoản riêng hoặc thử lại.'
+  }
+
+  async function finalizeGoogleUser(user, extra = {}) {
+    // Xác thực quyền Quản trị trực tiếp từ máy chủ Firestore (không lưu email Admin ở client)
+    if (extra.action !== 'link') {
       const isServerAdmin = Boolean(await storage.admin?.checkIsServerAdmin?.())
       if (isServerAdmin) {
         storage.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: true })
@@ -743,21 +763,42 @@ export function init(context) {
         const portal = context?.getService?.('adminPortal')
         if (portal && typeof portal.open === 'function') {
           await portal.open(user, { preVerified: true })
-          return
+          return { openedAdmin: true, session: null }
         }
       }
-      const session = await syncFirebaseProfile(user, {
+    }
+    const session = await syncFirebaseProfile(user, {
+      termsAcceptedAt: extra.termsAcceptedAt || new Date().toISOString(),
+      termsVersion: extra.termsVersion || CURRENT_TERMS_VERSION,
+      ...(extra.username ? { username: extra.username } : {}),
+      ...(extra.displayName ? { displayName: extra.displayName } : {}),
+    })
+    return { openedAdmin: false, session }
+  }
+
+  async function handleGoogleLogin() {
+    renderGate({ status: 'Đang mở đăng nhập Google / Gmail…' })
+    try {
+      const result = await storage.auth.signInWithGoogle({
+        termsAcceptedAt: new Date().toISOString(),
+        termsVersion: CURRENT_TERMS_VERSION,
+        returnHash: globalThis.location?.hash || '',
+      })
+      if (result?.redirected) {
+        renderGate({ status: 'Đang chuyển tới trang đăng nhập Google…' })
+        return
+      }
+      const { openedAdmin, session } = await finalizeGoogleUser(result, {
+        action: 'login',
         termsAcceptedAt: new Date().toISOString(),
         termsVersion: CURRENT_TERMS_VERSION,
       })
+      if (openedAdmin) return
       finishGate(session)
     } catch (err) {
       document.documentElement.classList.remove('is-admin-workspace')
       renderGate({
-        status:
-          err?.code === 'auth/popup-closed-by-user'
-            ? 'Bạn đã đóng cửa sổ đăng nhập Google.'
-            : 'Không thể đăng nhập bằng Google lúc này. Bạn có thể tạo tài khoản riêng hoặc thử lại.',
+        status: formatGoogleAuthError(err, 'login'),
         isError: true,
       })
     }
@@ -1024,10 +1065,19 @@ export function init(context) {
     if (!currentSession) return
     renderGate({ session: currentSession, status: 'Đang liên kết với Google / Gmail…' })
     try {
-      const user = currentSession.isCloud
-        ? await storage.auth.linkGoogleAccount()
-        : await storage.auth.signInWithGoogle()
-      const updated = await syncFirebaseProfile(user, {
+      const linkMeta = {
+        username: currentSession.username,
+        displayName: currentSession.displayName,
+        returnHash: globalThis.location?.hash || '',
+      }
+      const result = currentSession.isCloud
+        ? await storage.auth.linkGoogleAccount(linkMeta)
+        : await storage.auth.signInWithGoogle(linkMeta)
+      if (result?.redirected) {
+        renderGate({ session: currentSession, status: 'Đang chuyển tới trang xác thực Google…' })
+        return
+      }
+      const updated = await syncFirebaseProfile(result, {
         username: currentSession.username,
         displayName: currentSession.displayName,
       })
@@ -1035,10 +1085,7 @@ export function init(context) {
     } catch (err) {
       renderGate({
         session: currentSession,
-        status:
-          err?.code === 'auth/credential-already-in-use'
-            ? 'Gmail này đã gắn với tài khoản khác. Vui lòng chọn Gmail khác.'
-            : 'Chưa liên kết được Gmail qua Google. Bạn có thể thử lại hoặc nhập Gmail thủ công bên dưới.',
+        status: formatGoogleAuthError(err, 'link'),
         isError: true,
       })
     }
@@ -1666,6 +1713,39 @@ export function init(context) {
 
   async function getInitialSession() {
     bindEvents()
+    let redirectRes = null
+    if (typeof storage.auth?.consumeGoogleRedirectResult === 'function') {
+      redirectRes = await withTimeout(storage.auth.consumeGoogleRedirectResult(), 4500, null)
+      if (
+        redirectRes?.pending?.returnHash &&
+        redirectRes.pending.returnHash.startsWith('#') &&
+        globalThis.location?.hash !== redirectRes.pending.returnHash
+      ) {
+        globalThis.history?.replaceState?.({}, '', redirectRes.pending.returnHash)
+      }
+      if (redirectRes?.user) {
+        try {
+          const { openedAdmin, session } = await finalizeGoogleUser(redirectRes.user, {
+            action: redirectRes.pending?.action || 'login',
+            termsAcceptedAt: redirectRes.pending?.termsAcceptedAt || new Date().toISOString(),
+            termsVersion: redirectRes.pending?.termsVersion || CURRENT_TERMS_VERSION,
+            username: redirectRes.pending?.username || '',
+            displayName: redirectRes.pending?.displayName || '',
+          })
+          if (openedAdmin) return null
+          currentSession = session
+          if (context?.state) context.state.currentUser = session
+          hideGate()
+          return session
+        } catch (err) {
+          renderGate({
+            status: formatGoogleAuthError(err, redirectRes.pending?.action || 'login'),
+            isError: true,
+          })
+        }
+      }
+    }
+
     let saved = null
     try {
       saved = await loadSavedSession()
@@ -1698,8 +1778,24 @@ export function init(context) {
       if (context?.state) context.state.currentUser = saved
       applyAccountNamespace(saved)
       saved.memberId = await ensureMemberForSession(saved)
-      hideGate()
+      if (redirectRes?.error) {
+        renderGate({
+          session: saved,
+          status: formatGoogleAuthError(redirectRes.error, redirectRes.pending?.action || 'link'),
+          isError: true,
+        })
+      } else {
+        hideGate()
+      }
       return saved
+    }
+    if (redirectRes?.error) {
+      openAuthModal('login')
+      renderGate({
+        status: formatGoogleAuthError(redirectRes.error, redirectRes.pending?.action || 'login'),
+        isError: true,
+      })
+      return null
     }
     hideGate()
     return null

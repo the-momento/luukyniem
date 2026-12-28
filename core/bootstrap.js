@@ -266,9 +266,43 @@ async function startApp() {
 
   // Chế độ khóa bảo trì toàn trang
   if (siteCfg?.siteLocked === true) {
+    let initialMaintNotice = ''
+    if (typeof defaultStorage.auth?.consumeGoogleRedirectResult === 'function') {
+      const redirectRes = await withTimeout(defaultStorage.auth.consumeGoogleRedirectResult(), 4500, {
+        user: null,
+        pending: null,
+        error: null,
+      })
+      if (redirectRes?.user) {
+        const isServerAdmin = await withTimeout(defaultStorage.admin.checkIsServerAdmin(), 4500, false)
+        if (isServerAdmin) {
+          defaultStorage.setCloudSession?.({ enabled: true, uid: redirectRes.user.uid, isAdmin: true })
+          await mountAdminWorkspace(context, redirectRes.user, { preVerified: true })
+          return
+        }
+        await defaultStorage.auth.signOut().catch(() => {})
+        initialMaintNotice =
+          'Hệ thống đang bảo trì & hoàn thiện. Hiện tại chỉ Quản trị viên mới có thể truy cập.'
+      } else if (redirectRes?.error) {
+        initialMaintNotice =
+          redirectRes.error?.code === 'auth/unauthorized-domain'
+            ? 'Tên miền hiện tại chưa được cấp phép trong Firebase Authentication.'
+            : 'Không thể xác thực Google lúc này. Vui lòng thử lại sau.'
+      }
+    }
     renderMaintenanceGate(siteCfg.maintenanceMessage, async (statusEl) => {
       try {
-        const user = await defaultStorage.auth.signInWithGoogle()
+        const result = await defaultStorage.auth.signInWithGoogle({
+          returnHash: globalThis.location?.hash || '',
+        })
+        if (result?.redirected) {
+          if (statusEl) {
+            statusEl.textContent = 'Đang chuyển tới trang đăng nhập Google…'
+            statusEl.classList.remove('is-error')
+          }
+          return
+        }
+        const user = result
         const isServerAdmin = await defaultStorage.admin.checkIsServerAdmin()
         if (isServerAdmin) {
           defaultStorage.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: true })
@@ -285,11 +319,20 @@ async function startApp() {
           statusEl.textContent =
             err?.code === 'auth/popup-closed-by-user'
               ? 'Bạn đã đóng cửa sổ đăng nhập Google.'
-              : 'Không thể xác thực lúc này. Vui lòng thử lại sau.'
+              : err?.code === 'auth/popup-blocked'
+                ? 'Trình duyệt đang chặn cửa sổ bật lên Google. Vui lòng cho phép popup hoặc mở ngoài khung xem trước.'
+                : 'Không thể xác thực lúc này. Vui lòng thử lại sau.'
           statusEl.classList.add('is-error')
         }
       }
     })
+    if (initialMaintNotice) {
+      const statusEl = document.querySelector('[data-maint-status]')
+      if (statusEl) {
+        statusEl.textContent = initialMaintNotice
+        statusEl.classList.add('is-error')
+      }
+    }
     return
   }
 

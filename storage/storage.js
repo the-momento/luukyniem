@@ -559,10 +559,14 @@ export function createStorageAdapter(deps = {}) {
     onAuthChange: (cb) => firebase.onAuthChange(cb),
     getCurrentAuthUser: () => firebase.getCurrentAuthUser(),
     getIdToken: (forceRefresh) => firebase.getIdToken(forceRefresh),
-    signInWithGoogle: () => firebase.signInWithGoogle(),
+    signInWithGoogle: (meta) => firebase.signInWithGoogle(meta),
+    consumeGoogleRedirectResult: () =>
+      typeof firebase.consumeGoogleRedirectResult === 'function'
+        ? firebase.consumeGoogleRedirectResult()
+        : Promise.resolve({ user: null, pending: null, error: null }),
     registerWithPassword: (args) => firebase.registerWithPassword(args),
     signInWithPassword: (args) => firebase.signInWithPassword(args),
-    linkGoogleAccount: () => firebase.linkGoogleAccount(),
+    linkGoogleAccount: (meta) => firebase.linkGoogleAccount(meta),
     sendPasswordResetEmail: (email) => firebase.sendPasswordResetEmail(email),
     changePassword: (cur, next) => firebase.changePassword(cur, next),
     signOut: () => firebase.signOut(),

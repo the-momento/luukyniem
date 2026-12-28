@@ -7,6 +7,124 @@ import { generateSecureId } from '../../core/crypto.js'
 import { getTodayKey } from '../../core/guard.js'
 
 const EMAIL_DOMAIN_INTERNAL = 'taikhoan.sokyniem.local'
+const PENDING_GOOGLE_AUTH_KEY = 'lkn_pending_google_auth_v1'
+const PENDING_GOOGLE_AUTH_TTL_MS = 10 * 60 * 1000
+const POPUP_REDIRECT_FALLBACK_CODES = new Set([
+  'auth/popup-blocked',
+  'auth/operation-not-supported-in-this-environment',
+])
+
+export function isTopLevelWindow(win = globalThis.window) {
+  if (!win) return false
+  try {
+    return win.self === win.top
+  } catch {
+    // Cross-origin iframe throws SecurityError when accessing window.top
+    return false
+  }
+}
+
+export function shouldFallbackToRedirect(err, win = globalThis.window) {
+  if (!isTopLevelWindow(win)) return false
+  const code = String(err?.code || '')
+  return POPUP_REDIRECT_FALLBACK_CODES.has(code)
+}
+
+export function savePendingGoogleAuth(meta = {}, sessionStore = globalThis.sessionStorage) {
+  if (!sessionStore || typeof sessionStore.setItem !== 'function') return false
+  try {
+    const returnHash = typeof meta.returnHash === 'string' && meta.returnHash.startsWith('#')
+      ? meta.returnHash.slice(0, 200)
+      : ''
+    sessionStore.setItem(
+      PENDING_GOOGLE_AUTH_KEY,
+      JSON.stringify({
+        action: meta.action === 'link' ? 'link' : 'login',
+        termsAcceptedAt: String(meta.termsAcceptedAt || '').slice(0, 40),
+        termsVersion: String(meta.termsVersion || '').slice(0, 32),
+        username: String(meta.username || '').slice(0, 40),
+        displayName: String(meta.displayName || '').slice(0, 60),
+        returnHash,
+        createdAt: Date.now(),
+      }),
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function consumePendingGoogleAuth(sessionStore = globalThis.sessionStorage, now = Date.now()) {
+  if (!sessionStore || typeof sessionStore.getItem !== 'function') return null
+  try {
+    const raw = sessionStore.getItem(PENDING_GOOGLE_AUTH_KEY)
+    sessionStore.removeItem?.(PENDING_GOOGLE_AUTH_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    const createdAt = Number(parsed.createdAt || 0)
+    if (!Number.isFinite(createdAt) || now - createdAt > PENDING_GOOGLE_AUTH_TTL_MS) return null
+    return {
+      action: parsed.action === 'link' ? 'link' : 'login',
+      termsAcceptedAt: typeof parsed.termsAcceptedAt === 'string' ? parsed.termsAcceptedAt : '',
+      termsVersion: typeof parsed.termsVersion === 'string' ? parsed.termsVersion : '',
+      username: typeof parsed.username === 'string' ? parsed.username : '',
+      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : '',
+      returnHash:
+        typeof parsed.returnHash === 'string' && parsed.returnHash.startsWith('#')
+          ? parsed.returnHash
+          : '',
+      createdAt,
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function executeGoogleSignInHybrid({
+  auth,
+  authMod,
+  googleProvider,
+  mode = 'login',
+  currentUser = null,
+  pendingMeta = {},
+  win = globalThis.window,
+  sessionStore = globalThis.sessionStorage,
+}) {
+  const isLink = mode === 'link'
+  if (isLink && !currentUser) {
+    throw new Error('Bạn cần đăng nhập trước khi liên kết Gmail.')
+  }
+  try {
+    const cred = isLink
+      ? await authMod.linkWithPopup(currentUser, googleProvider)
+      : await authMod.signInWithPopup(auth, googleProvider)
+    return { user: cred.user, redirected: false }
+  } catch (err) {
+    const redirectFn = isLink ? authMod.linkWithRedirect : authMod.signInWithRedirect
+    const canRedirect = shouldFallbackToRedirect(err, win) && typeof redirectFn === 'function'
+    if (!canRedirect) {
+      throw err
+    }
+    savePendingGoogleAuth(
+      {
+        action: isLink ? 'link' : 'login',
+        termsAcceptedAt: pendingMeta.termsAcceptedAt || '',
+        termsVersion: pendingMeta.termsVersion || '',
+        username: pendingMeta.username || '',
+        displayName: pendingMeta.displayName || '',
+        returnHash: pendingMeta.returnHash || win?.location?.hash || '',
+      },
+      sessionStore,
+    )
+    if (isLink) {
+      await authMod.linkWithRedirect(currentUser, googleProvider)
+    } else {
+      await authMod.signInWithRedirect(auth, googleProvider)
+    }
+    return { user: null, redirected: true }
+  }
+}
 
 export async function sha256ShortHex(text) {
   const normalized = String(text || '').trim().toLowerCase()
@@ -396,10 +514,38 @@ export function createFirebaseProvider() {
       return user.getIdToken(Boolean(forceRefresh))
     },
 
-    async signInWithGoogle() {
+    async signInWithGoogle(meta = {}) {
       const { auth, authMod, googleProvider } = await getFirebaseClient()
-      const cred = await authMod.signInWithPopup(auth, googleProvider)
-      return cred.user
+      const res = await executeGoogleSignInHybrid({
+        auth,
+        authMod,
+        googleProvider,
+        mode: 'login',
+        pendingMeta: meta,
+      })
+      return res.redirected ? { redirected: true } : res.user
+    },
+
+    async consumeGoogleRedirectResult() {
+      const { auth, authMod } = await getFirebaseClient()
+      const pending = consumePendingGoogleAuth()
+      if (typeof authMod.getRedirectResult !== 'function') {
+        return { user: null, pending, error: null }
+      }
+      try {
+        const cred = await authMod.getRedirectResult(auth)
+        return {
+          user: cred?.user || null,
+          pending,
+          error: null,
+        }
+      } catch (err) {
+        return {
+          user: null,
+          pending,
+          error: err,
+        }
+      }
     },
 
     async registerWithPassword({ username, password, email = '', displayName = '' }) {
@@ -430,12 +576,19 @@ export function createFirebaseProvider() {
       return cred.user
     },
 
-    async linkGoogleAccount() {
+    async linkGoogleAccount(meta = {}) {
       const { auth, authMod, googleProvider } = await getFirebaseClient()
       const user = auth.currentUser
       if (!user) throw new Error('Bạn cần đăng nhập trước khi liên kết Gmail.')
-      const cred = await authMod.linkWithPopup(user, googleProvider)
-      return cred.user
+      const res = await executeGoogleSignInHybrid({
+        auth,
+        authMod,
+        googleProvider,
+        mode: 'link',
+        currentUser: user,
+        pendingMeta: meta,
+      })
+      return res.redirected ? { redirected: true } : res.user
     },
 
     async signOut() {

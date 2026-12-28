@@ -65,19 +65,23 @@ export async function getFirebaseClient() {
 
       const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(cfg)
       const auth = authMod.getAuth(app)
+      const dbId =
+        typeof cfg.firestoreDatabaseId === 'string' &&
+        cfg.firestoreDatabaseId.trim() &&
+        cfg.firestoreDatabaseId.trim() !== '(default)'
+          ? cfg.firestoreDatabaseId.trim()
+          : undefined
       let db
       if (typeof fsMod.initializeFirestore === 'function') {
         try {
-          db = fsMod.initializeFirestore(
-            app,
-            { ignoreUndefinedProperties: true },
-            cfg.firestoreDatabaseId,
-          )
+          db = dbId
+            ? fsMod.initializeFirestore(app, { ignoreUndefinedProperties: true }, dbId)
+            : fsMod.initializeFirestore(app, { ignoreUndefinedProperties: true })
         } catch {
-          db = fsMod.getFirestore(app, cfg.firestoreDatabaseId)
+          db = dbId ? fsMod.getFirestore(app, dbId) : fsMod.getFirestore(app)
         }
       } else {
-        db = fsMod.getFirestore(app, cfg.firestoreDatabaseId)
+        db = dbId ? fsMod.getFirestore(app, dbId) : fsMod.getFirestore(app)
       }
       const googleProvider = new authMod.GoogleAuthProvider()
       googleProvider.setCustomParameters({ prompt: 'select_account' })
