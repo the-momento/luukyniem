@@ -184,8 +184,9 @@ article h1 .poster-word {
   gap: 1.4em;
 }
 .shelf-actions .action-btn {
-  padding: 0.45em 1em;
+  padding: 0.45em 1.2em;
   min-height: 40px;
+  border-radius: 999px;
   font-size: clamp(14px, 1.05vw, 18px);
   background: var(--color);
   color: var(--surface);
@@ -194,6 +195,69 @@ article h1 .poster-word {
 }
 .shelf-actions .action-btn:hover {
   opacity: 0.86;
+}
+#collection > .wide {
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  font-weight: 700;
+  font-size: calc(clamp(36px, 6.8vw, 112px) * var(--title-scale, 1));
+  letter-spacing: -0.025em;
+  line-height: 1.28;
+  padding-top: 0.22em;
+  padding-bottom: 0.12em;
+  margin-bottom: clamp(16px, 2vw, 28px);
+  overflow: visible;
+}
+#collection > .wide .poster-word {
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  height: auto;
+  line-height: 1.28;
+  padding-top: 0.28em;
+  padding-bottom: 0.16em;
+  row-gap: 0.16em;
+  overflow: visible;
+}
+#collection > .wide .l-word,
+#collection > .wide .l-ch {
+  line-height: 1.28;
+  overflow: visible;
+}
+#collection .prints .print {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+  transition: background 0.2s var(--ease), border-color 0.2s var(--ease), transform 0.28s var(--ease);
+}
+#collection .prints .print:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 242, 169, 0.52);
+}
+html[data-color-scheme='light'] #collection .prints .print {
+  background: rgba(255, 253, 244, 0.64);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(20, 18, 16, 0.24);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.08);
+}
+html[data-color-scheme='light'] #collection .prints .print:hover {
+  background: rgba(255, 253, 244, 0.78);
+  border-color: rgba(20, 18, 16, 0.44);
+}
+#collection .print-media {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+html[data-color-scheme='light'] #collection .print-media {
+  border-color: rgba(20, 18, 16, 0.16);
+}
+#collection a.print-slide,
+#collection .print-slide img {
+  border-radius: 10px;
 }
 .empty-filter {
   grid-column: 1 / -1;
