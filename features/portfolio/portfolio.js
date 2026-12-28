@@ -111,6 +111,7 @@ let allAlbums = []
 let userAlbums = []
 let userGuestbookNotes = []
 let sampleMode = false
+let prevHashBeforeSample = '#work'
 let members = []
 let memberLinks = []
 let hiddenMap = {}
@@ -196,10 +197,31 @@ function renderSyncWarningBanner() {
 
 function renderSampleBanner() {
   if (!sampleMode) return ''
-  return `<div class="sample-mode-banner" role="status">
-    <span>Đang xem <strong>trang mẫu</strong> (dữ liệu minh họa chỉ đọc)</span>
-    <button type="button" data-exit-sample>Quay về trang của tôi</button>
+  const isGuest = !context.state?.currentUser
+  return `<div class="sample-mode-banner is-sample-preview" role="status" data-sample-preview-bar>
+    <span class="sample-bar-label">Bạn đang xem <strong>Trang Mẫu</strong></span>
+    <div class="sample-bar-actions">
+      ${
+        isGuest
+          ? '<button type="button" class="sample-bar-btn is-cta" data-open-auth="register">Tạo trang của riêng bạn</button>'
+          : ''
+      }
+      <button type="button" class="sample-bar-btn is-exit" data-exit-sample>Thoát trang mẫu</button>
+    </div>
   </div>`
+}
+
+function enterSampleMode() {
+  if (!sampleMode) {
+    const h = globalThis.location?.hash || ''
+    prevHashBeforeSample =
+      h && h !== '#post' && h !== '#edit' && h !== '#circle' ? h : '#work'
+  }
+  sampleMode = true
+  current = 0
+  document.body?.classList.add('is-sample-preview')
+  syncActiveDataset()
+  refreshProjects()
 }
 const DEFAULT_HERO_BG = './pic/anh1.jpg'
 const HIDE_DEFAULT_BG_KEY = 'lkn_hide_default_bg_v1'
@@ -530,34 +552,28 @@ if (brandLinkEl) {
 function work() {
   const total = projects.length
   if (!total) {
-    if (allAlbums.length === 0) {
+    if (!sampleMode && userAlbums.length === 0) {
       const isGuestTrial = !context.state?.currentUser
-      const defaultBgToggleHtml = !activeBgDataUrl
-        ? `<button type="button" class="welcome-bg-toggle" data-toggle-default-bg>${isDefaultBgHidden() ? 'Hiện ảnh bìa mặc định' : 'Ẩn ảnh bìa (nền tối giản)'}</button>`
-        : ''
       if (isGuestTrial) {
         return `<section class="empty-book-welcome guest-welcome-screen" aria-label="Chào mừng đến với Lưu Kỷ Niệm">
           <div class="welcome-inner">
             <h1>LƯU GIỮ TRỌN VẸN TỪNG KHOẢNH KHẮC</h1>
-            <p class="copy">Lưu ảnh kỷ niệm riêng tư, chia sẻ qua link hoặc mã QR.<br/>Dùng thử ngay trước khi đăng ký.</p>
             <div class="welcome-actions">
-              <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+              <button type="button" class="empty-book-cta" data-open-auth="login">Đăng nhập / Tạo trang</button>
               <button type="button" class="welcome-sample-btn" data-enter-sample>Xem trang mẫu</button>
             </div>
-            ${defaultBgToggleHtml}
           </div>
         </section>`
       }
       const ownerName = getMemberById(activeMemberId)?.name || 'bạn'
       return `<section class="empty-book-welcome" aria-label="Bắt đầu Lưu Kỷ Niệm">
         <div class="welcome-inner">
-          <h1>Chào mừng ${escapeHtml(ownerName)} đến với Lưu Kỷ Niệm</h1>
-          <p class="copy">Trang của bạn hiện đang hoàn toàn riêng tư và chưa có trang kỷ niệm nào. Hãy tải những bức ảnh đầu tiên lên để lưu giữ hoặc tạo đường dẫn chia sẻ.</p>
+          <h1>Chào ${escapeHtml(ownerName)}</h1>
+          <p class="copy">Chưa có kỷ niệm nào. Hãy bắt đầu lưu giữ bức ảnh đầu tiên.</p>
           <div class="welcome-actions">
-            <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+            <a href="#post" class="empty-book-cta">+ Tạo kỷ niệm đầu tiên</a>
             <button type="button" class="welcome-sample-btn" data-enter-sample>Xem trang mẫu</button>
           </div>
-          ${defaultBgToggleHtml}
         </div>
       </section>`
     }
@@ -1633,6 +1649,7 @@ function render(initial = false, keepScroll = false) {
   }
 
   document.body.dataset.page = page
+  document.body.classList.toggle('is-sample-preview', sampleMode)
   setPageColors(activeAlbum)
 
   teardownFloatingSubmit()
@@ -2096,10 +2113,7 @@ document.addEventListener('click', async (e) => {
   }
 
   if (e.target.closest('[data-enter-sample]')) {
-    sampleMode = true
-    current = 0
-    syncActiveDataset()
-    refreshProjects()
+    enterSampleMode()
     if (isTopMenuOpen) closeTopMenu()
     if (page === 'post' || page === 'edit' || page === 'circle') {
       history.pushState({}, '', '#work')
@@ -2112,10 +2126,13 @@ document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-exit-sample]')) {
     sampleMode = false
     current = 0
+    document.body?.classList.remove('is-sample-preview')
     syncActiveDataset()
     refreshProjects()
+    const targetHash = prevHashBeforeSample || '#work'
+    prevHashBeforeSample = '#work'
     if (isTopMenuOpen) closeTopMenu()
-    history.pushState({}, '', '#work')
+    history.pushState({}, '', targetHash)
     changePage()
     return
   }
@@ -2688,12 +2705,9 @@ document.addEventListener('click', async (e) => {
     }
   }
   if ('restoreSeeds' in d) {
-    sampleMode = true
-    current = 0
-    syncActiveDataset()
-    refreshProjects()
+    enterSampleMode()
     const status = main.querySelector('[data-backup-status]')
-    if (status) status.textContent = 'Đang mở chế độ xem 7 album mẫu (chỉ đọc).'
+    if (status) status.textContent = 'Đang mở chế độ xem Trang Mẫu (chỉ đọc).'
     history.pushState({}, '', '#work')
     changePage()
   }
@@ -3663,6 +3677,8 @@ async function bootstrap() {
 
   function resetInMemoryAccountState() {
     sampleMode = false
+    prevHashBeforeSample = '#work'
+    document.body?.classList.remove('is-sample-preview')
     userAlbums = []
     userGuestbookNotes = []
     allAlbums = []
