@@ -1426,6 +1426,23 @@ export function createStorageAdapter(deps = {}) {
     }))
   }
 
+  function hasUnsyncedLocalMedia(album) {
+    const isLocalUrl = (val) => {
+      const s = String(val || '').trim()
+      if (!s) return false
+      return s.startsWith('blob:') || (s.startsWith('data:') && s.length > 2000)
+    }
+    if (isLocalUrl(album?.cover)) return true
+    if (album?.coverMedia?.provider === 'local') return true
+    const gallery = Array.isArray(album?.gallery) ? album.gallery : []
+    for (const ph of gallery) {
+      if (!ph || typeof ph !== 'object') continue
+      if (isLocalUrl(ph.src)) return true
+      if (ph.media?.provider === 'local') return true
+    }
+    return false
+  }
+
   async function getAllAlbums({ includeSeeds = false, syncCloud = false } = {}) {
     await ensureSchemaV3()
     const saved = await idbGetAll(STORES.albums)
@@ -1436,12 +1453,17 @@ export function createStorageAdapter(deps = {}) {
     const defaultOwner = seedData.members?.[0]?.id || 'member-a'
 
     if (syncCloud && useCloudAuth && activeUid && typeof firebase.listAlbumsForUser === 'function') {
+      const syncWarnings = []
+      const cloudIds = new Set()
+      let pullOk = false
       try {
         const cloudRaw = await firebase.listAlbumsForUser(activeUid)
         if (Array.isArray(cloudRaw)) {
+          pullOk = true
           for (const raw of cloudRaw) {
             const normalized = normalizeCloudAlbumRecord(raw)
             if (!normalized?.id || seedIds.has(normalized.id)) continue
+            cloudIds.add(normalized.id)
             const localRec = savedMap.get(normalized.id)
             const localUpdated = toTimestampMs(localRec?.updatedAt, 0)
             const cloudUpdated = toTimestampMs(normalized.updatedAt, 0)
@@ -1455,12 +1477,45 @@ export function createStorageAdapter(deps = {}) {
               await idbPut(STORES.albums, merged).catch(() => {})
             }
           }
-          lastSyncWarning = ''
         }
       } catch (err) {
         const detail = extractReadableSyncError(err, 'Lỗi kết nối Firestore.')
-        lastSyncWarning = `Chưa đồng bộ được album từ Cloud (${detail}). Đang hiển thị bản lưu trên máy.`
+        syncWarnings.push(`Chưa đồng bộ được album từ Cloud (${detail}). Đang hiển thị bản lưu trên máy.`)
       }
+
+      if (pullOk && typeof firebase.saveAlbumToCloud === 'function') {
+        let localOnlyMediaCount = 0
+        for (const rec of [...savedMap.values()]) {
+          if (!rec?.id || seedIds.has(rec.id) || rec.status === 'trash') continue
+          const ownerId = String(rec.ownerId || '')
+          const isOwnedByActive =
+            !ownerId || ownerId === activeUid || ownerId.startsWith('member-')
+          if (!isOwnedByActive) continue
+          const needsPush = rec.cloudSynced !== true || !cloudIds.has(rec.id)
+          if (!needsPush) continue
+          if (hasUnsyncedLocalMedia(rec)) {
+            localOnlyMediaCount += 1
+            continue
+          }
+          try {
+            await firebase.saveAlbumToCloud({ ...rec, ownerId: activeUid })
+            const synced = { ...rec, ownerId: activeUid, cloudSynced: true }
+            savedMap.set(synced.id, synced)
+            await idbPut(STORES.albums, synced).catch(() => {})
+          } catch (err) {
+            const detail = extractReadableSyncError(err, 'Không đẩy được album lên Cloud.')
+            syncWarnings.push(`Chưa đồng bộ được một số album cũ lên Cloud (${detail}).`)
+            break
+          }
+        }
+        if (localOnlyMediaCount > 0) {
+          syncWarnings.push(
+            `Có ${localOnlyMediaCount} album chứa ảnh lưu tạm trên thiết bị này. Hãy mở album và tải lại ảnh để xem được trên thiết bị khác.`,
+          )
+        }
+      }
+
+      lastSyncWarning = syncWarnings[0] || ''
     }
 
     const mergedSeeds = includeSeeds
@@ -1562,7 +1617,10 @@ export function createStorageAdapter(deps = {}) {
     let cloudError = ''
     if (useCloudAuth && activeUid) {
       try {
-        await firebase.saveAlbumToCloud(clean)
+        const res = await firebase.saveAlbumToCloud(clean)
+        if (!res) {
+          throw new Error('Máy chủ không xác nhận đã lưu album lên Cloud.')
+        }
         cloudSynced = true
         lastSyncWarning = ''
       } catch (err) {
@@ -1579,6 +1637,27 @@ export function createStorageAdapter(deps = {}) {
   async function deleteAlbum(id) {
     const existing = (await idbGetAll(STORES.albums)).find((a) => a.id === id) || null
     const isSeed = (seedData.albums || []).some((s) => s.id === id)
+    if (
+      existing &&
+      !isSeed &&
+      useCloudAuth &&
+      activeUid &&
+      typeof firebase.saveAlbumToCloud === 'function' &&
+      (existing.cloudSynced === true || existing.ownerId === activeUid) &&
+      (!existing.ownerId || existing.ownerId === activeUid || String(existing.ownerId).startsWith('member-'))
+    ) {
+      try {
+        await firebase.saveAlbumToCloud({
+          ...existing,
+          ownerId: activeUid,
+          status: 'trash',
+          deletedAt: Date.now(),
+        })
+      } catch (err) {
+        const detail = extractReadableSyncError(err, 'Không thể cập nhật trạng thái xóa trên Cloud.')
+        lastSyncWarning = `Đã xóa trên máy này nhưng chưa đồng bộ xóa lên Cloud (${detail}).`
+      }
+    }
     await idbDelete(STORES.albums, id)
     if (isSeed) {
       const deleted = await getDeletedSeedIds()
@@ -1620,6 +1699,7 @@ export function createStorageAdapter(deps = {}) {
     gallery.push(...newPhotos)
     const updated = { ...target, gallery }
     if (!updated.cover && newPhotos[0]?.src) updated.cover = newPhotos[0].src
+    if (!updated.coverMedia && newPhotos[0]?.media) updated.coverMedia = newPhotos[0].media
     return saveAlbum(updated)
   }
 
@@ -1662,11 +1742,15 @@ export function createStorageAdapter(deps = {}) {
       activeUid &&
       typeof firebase.listGuestbookForUser === 'function'
     ) {
+      const cloudIds = new Set()
+      let pullOk = false
       try {
         const cloudNotes = await firebase.listGuestbookForUser(activeUid)
         if (Array.isArray(cloudNotes)) {
+          pullOk = true
           for (const raw of cloudNotes) {
             if (!raw?.id || seedIds.has(raw.id) || hiddenLocalIds.has(raw.id)) continue
+            cloudIds.add(raw.id)
             const normalized = {
               id: raw.id,
               ownerId: raw.ownerId || activeUid,
@@ -1684,7 +1768,32 @@ export function createStorageAdapter(deps = {}) {
         }
       } catch (err) {
         const detail = extractReadableSyncError(err, 'Không tải được sổ lưu bút từ Cloud.')
-        lastSyncWarning = `Chưa đồng bộ được sổ lưu bút từ Cloud (${detail}).`
+        if (!lastSyncWarning) {
+          lastSyncWarning = `Chưa đồng bộ được sổ lưu bút từ Cloud (${detail}).`
+        }
+      }
+
+      if (pullOk && typeof firebase.saveGuestbookNoteToCloud === 'function') {
+        for (const localNote of [...byId.values()]) {
+          if (!localNote?.id || !String(localNote.message || '').trim()) continue
+          if (localNote.ownerId && localNote.ownerId !== activeUid) continue
+          const needsPush = localNote.cloudSynced !== true || !cloudIds.has(localNote.id)
+          if (!needsPush) continue
+          try {
+            const res = await firebase.saveGuestbookNoteToCloud({ ...localNote, ownerId: activeUid })
+            if (res) {
+              const synced = { ...localNote, ownerId: activeUid, cloudSynced: true }
+              byId.set(synced.id, synced)
+              await idbPut(STORES.guestbook, synced).catch(() => {})
+            }
+          } catch (err) {
+            const detail = extractReadableSyncError(err, 'Không đẩy được lời nhắn cũ lên Cloud.')
+            if (!lastSyncWarning) {
+              lastSyncWarning = `Chưa đồng bộ được một số lời nhắn lên Cloud (${detail}).`
+            }
+            break
+          }
+        }
       }
     }
 
@@ -1708,7 +1817,10 @@ export function createStorageAdapter(deps = {}) {
     let cloudError = ''
     if (useCloudAuth && activeUid && typeof firebase.saveGuestbookNoteToCloud === 'function') {
       try {
-        await firebase.saveGuestbookNoteToCloud(entry)
+        const res = await firebase.saveGuestbookNoteToCloud(entry)
+        if (!res) {
+          throw new Error('Máy chủ không xác nhận đã lưu lời nhắn lên Cloud.')
+        }
         cloudSynced = true
       } catch (err) {
         const detail = extractReadableSyncError(err, 'Không thể lưu lời nhắn lên Cloud.')

@@ -143,18 +143,35 @@ async function hydrateLoadedAlbums(list) {
   return MemoryStore.hydrateAlbumsMedia(list)
 }
 
+let quickUploadWarning = ''
+
 function renderSyncWarningBanner(activeAlbum = null) {
   if (sampleMode) return ''
+  const user = context.state?.currentUser || null
   const messages = []
-  const syncWarn =
-    typeof MemoryStore.getLastSyncWarning === 'function' ? MemoryStore.getLastSyncWarning() : ''
-  if (syncWarn) messages.push(syncWarn)
-  if (Array.isArray(activeAlbum?.mediaErrors) && activeAlbum.mediaErrors.length) {
-    messages.push(activeAlbum.mediaErrors[0])
+  let actionHtml = ''
+  if (user?.authExpired) {
+    messages.push('Phiên đăng nhập Cloud trên thiết bị này đã hết hạn. Vui lòng đăng nhập lại để xem và đồng bộ ảnh giữa các thiết bị.')
+    actionHtml = '<button type="button" data-open-auth="login">Đăng nhập lại</button>'
+  } else if (user && !user.isCloud) {
+    messages.push('Tài khoản cục bộ chỉ lưu trên thiết bị này, không tự đồng bộ sang máy khác. Hãy đăng nhập bằng Google để đồng bộ.')
+    actionHtml = '<button type="button" data-open-auth="login">Đăng nhập Google</button>'
+  } else {
+    if (quickUploadWarning) messages.push(quickUploadWarning)
+    const syncWarn =
+      typeof MemoryStore.getLastSyncWarning === 'function' ? MemoryStore.getLastSyncWarning() : ''
+    if (syncWarn) messages.push(syncWarn)
+    if (Array.isArray(activeAlbum?.mediaErrors) && activeAlbum.mediaErrors.length) {
+      messages.push(activeAlbum.mediaErrors[0])
+    }
+    if (messages.length && user?.isCloud) {
+      actionHtml = '<button type="button" data-sync-retry>Đồng bộ lại</button>'
+    }
   }
   if (!messages.length) return ''
   return `<div class="sample-mode-banner" role="alert">
     <span>${escapeHtml(messages[0])}</span>
+    ${actionHtml}
   </div>`
 }
 
@@ -2078,6 +2095,22 @@ document.addEventListener('click', async (e) => {
     changePage()
     return
   }
+  const syncRetryBtn = e.target.closest('[data-sync-retry]')
+  if (syncRetryBtn) {
+    if (syncRetryBtn.disabled) return
+    syncRetryBtn.disabled = true
+    syncRetryBtn.textContent = 'Đang đồng bộ…'
+    try {
+      quickUploadWarning = ''
+      MemoryStore.clearLastSyncWarning?.()
+      await context.getService('appState')?.reloadAlbums?.()
+    } catch (err) {
+      console.error(err)
+      syncRetryBtn.disabled = false
+      syncRetryBtn.textContent = 'Đồng bộ lại'
+    }
+    return
+  }
 
   // Top-corner Menu Drawer open/close
   if (e.target.closest('[data-toggle-top-menu]')) {
@@ -2782,23 +2815,53 @@ main.addEventListener('change', async (e) => {
   if (e.target.matches('[data-add-to-album]')) {
     if (sampleMode) return
     const albumId = e.target.dataset.addToAlbum
+    const target = userAlbums.find((a) => a.id === albumId)
+    if (!target || !isOwnedByCurrentMember(target)) {
+      e.target.value = ''
+      return
+    }
     const files = [...(e.target.files || [])].filter((f) => f.type.startsWith('image/'))
     if (!files.length) return
+    const isEncrypted =
+      target.category === 'solo' || target.mediaVisibility === 'encrypted'
+    const allowedUids = Array.isArray(target.allowedUids) ? target.allowedUids : []
     const newPhotos = []
+    let uploadFailed = ''
     for (const file of files) {
       try {
-        const { src } = await MemoryStore.compressImage(file, 1440, 0.84)
+        const mediaRecord = await MemoryStore.uploadMedia(file, {
+          visibility: isEncrypted ? 'encrypted' : 'public',
+          mimeType: file.type || 'image/webp',
+          maxDim: 1440,
+          quality: 0.84,
+          allowedUids: isEncrypted ? allowedUids : [],
+        })
+        const permanentUrl =
+          mediaRecord && !mediaRecord.isEncrypted && mediaRecord.provider === 'r2'
+            ? mediaRecord.url || ''
+            : ''
         const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
-        newPhotos.push({ src, caption: baseName || 'Khoảnh khắc mới', alt: baseName || 'Ảnh kỷ niệm' })
+        newPhotos.push({
+          src: permanentUrl,
+          remoteSrc: permanentUrl,
+          media: mediaRecord,
+          caption: baseName || 'Khoảnh khắc mới',
+          alt: baseName || 'Ảnh kỷ niệm',
+        })
       } catch (err) {
         console.error(err)
+        uploadFailed = err?.message || 'Không tải được ảnh lên kho lưu trữ Cloud.'
       }
     }
     if (newPhotos.length) {
+      quickUploadWarning = uploadFailed ? `Một số ảnh chưa tải lên được Cloud (${uploadFailed}).` : ''
       await MemoryStore.addPhotosToAlbum(albumId, newPhotos)
       userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
+      render(true, true)
+    } else if (uploadFailed) {
+      quickUploadWarning = `Chưa tải được ảnh lên Cloud (${uploadFailed}).`
       render(true, true)
     }
     e.target.value = ''
@@ -3382,10 +3445,53 @@ window.addEventListener('resize', () => {
   resizeParticleCanvas()
   syncAmbientParticles()
 })
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopAmbientParticlesLoop()
-  else if (particleState.enabled && !particleState.raf) {
+let lastCloudVisibilitySyncAt = 0
+let visibilitySyncRunning = false
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) {
+    stopAmbientParticlesLoop()
+    return
+  }
+  if (particleState.enabled && !particleState.raf) {
     particleState.raf = requestAnimationFrame(stepAmbientParticles)
+  }
+  const user = context.state?.currentUser
+  if (!user?.isCloud || user?.authExpired || sampleMode || visibilitySyncRunning) return
+  const now = Date.now()
+  if (now - lastCloudVisibilitySyncAt < 15000) return
+  lastCloudVisibilitySyncAt = now
+  visibilitySyncRunning = true
+  try {
+    const prevWarn =
+      typeof MemoryStore.getLastSyncWarning === 'function' ? MemoryStore.getLastSyncWarning() : ''
+    const [freshAlbums, freshNotes] = await Promise.all([
+      MemoryStore.getAllAlbums({ syncCloud: true }),
+      MemoryStore.getGuestbook({ syncCloud: true }),
+    ])
+    const hydrated = await hydrateLoadedAlbums(freshAlbums)
+    const nextWarn =
+      typeof MemoryStore.getLastSyncWarning === 'function' ? MemoryStore.getLastSyncWarning() : ''
+    const changed =
+      nextWarn !== prevWarn ||
+      hydrated.length !== userAlbums.length ||
+      freshNotes.length !== userGuestbookNotes.length ||
+      hydrated.some(
+        (a, i) =>
+          a.id !== userAlbums[i]?.id ||
+          a.updatedAt !== userAlbums[i]?.updatedAt ||
+          a.cover !== userAlbums[i]?.cover,
+      )
+    if (changed) {
+      userAlbums = hydrated
+      userGuestbookNotes = freshNotes
+      syncActiveDataset()
+      refreshProjects()
+      render(true, true)
+    }
+  } catch {
+    // Keep current view intact if background refresh fails
+  } finally {
+    visibilitySyncRunning = false
   }
 })
 

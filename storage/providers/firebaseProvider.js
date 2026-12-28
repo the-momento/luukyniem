@@ -46,6 +46,44 @@ export async function buildLookupId(identifier) {
   return `u_${hash}`
 }
 
+async function ensureAuthUser(client, timeoutMs = 4500) {
+  const { auth, authMod } = client || {}
+  if (!auth) return null
+  if (auth.currentUser) return auth.currentUser
+  if (typeof auth.authStateReady === 'function') {
+    let timer = null
+    try {
+      await Promise.race([
+        auth.authStateReady(),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, timeoutMs)
+        }),
+      ])
+    } catch {
+      // Ignore authStateReady errors and fall back to currentUser check
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+    return auth.currentUser || null
+  }
+  if (typeof authMod?.onAuthStateChanged === 'function') {
+    return new Promise((resolve) => {
+      let done = false
+      let unsub = null
+      const finish = (u) => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        if (typeof unsub === 'function') unsub()
+        resolve(u || null)
+      }
+      const timer = setTimeout(() => finish(auth.currentUser || null), timeoutMs)
+      unsub = authMod.onAuthStateChanged(auth, (u) => finish(u), () => finish(null))
+    })
+  }
+  return auth.currentUser || null
+}
+
 export function createFirebaseProvider() {
   return {
     name: 'firebase',
@@ -60,13 +98,13 @@ export function createFirebaseProvider() {
     },
 
     async getCurrentAuthUser() {
-      const { auth } = await getFirebaseClient()
-      return auth.currentUser || null
+      const client = await getFirebaseClient()
+      return ensureAuthUser(client)
     },
 
     async getIdToken(forceRefresh = false) {
-      const { auth } = await getFirebaseClient()
-      const user = auth.currentUser
+      const client = await getFirebaseClient()
+      const user = await ensureAuthUser(client)
       if (!user || typeof user.getIdToken !== 'function') {
         throw new Error('Bạn cần đăng nhập bằng tài khoản Firebase để tải lên hoặc xóa tệp trên Cloudflare R2.')
       }
@@ -257,9 +295,11 @@ export function createFirebaseProvider() {
     },
 
     async saveMediaKey({ id, provider, path, keyBase64, iv, mimeType, allowedUids = [] }) {
-      const { auth, db, fsMod } = await getFirebaseClient()
-      const uid = auth.currentUser?.uid
-      if (!uid) throw new Error('Cần đăng nhập để lưu khóa giải mã.')
+      const client = await getFirebaseClient()
+      const { auth, db, fsMod } = client
+      const user = await ensureAuthUser(client)
+      const uid = user?.uid
+      if (!uid) throw new Error('Phiên đăng nhập Firebase chưa sẵn sàng hoặc đã hết hạn. Vui lòng đăng nhập lại để lưu khóa giải mã.')
       const keyId = String(id || generateSecureId('mk', 24))
       const docPath = `mediaKeys/${keyId}`
       try {
@@ -283,8 +323,10 @@ export function createFirebaseProvider() {
     },
 
     async loadMediaKey(keyId) {
-      const { auth, db, fsMod } = await getFirebaseClient()
+      const client = await getFirebaseClient()
+      const { auth, db, fsMod } = client
       if (!keyId) return null
+      await ensureAuthUser(client)
       const docPath = `mediaKeys/${keyId}`
       try {
         const snap = await fsMod.getDoc(fsMod.doc(db, 'mediaKeys', keyId))
@@ -596,13 +638,17 @@ export function createFirebaseProvider() {
     },
 
     async saveAlbumToCloud(album) {
-      const { auth, db, fsMod } = await getFirebaseClient()
-      const uid = auth.currentUser?.uid
-      if (!uid) return null
+      const client = await getFirebaseClient()
+      const { auth, db, fsMod } = client
+      const user = await ensureAuthUser(client)
+      const uid = user?.uid
+      if (!uid) {
+        throw new Error('Phiên đăng nhập Firebase chưa sẵn sàng hoặc đã hết hạn. Vui lòng đăng nhập lại để đồng bộ album.')
+      }
       const id = String(album?.id || '')
         .replace(/[^a-zA-Z0-9_\-]/g, '-')
         .slice(0, 128)
-      if (!id) return null
+      if (!id) throw new Error('Thiếu mã album để đồng bộ lên Cloud.')
       const stripUndefinedDeep = (val) => {
         if (Array.isArray(val)) return val.filter((v) => v !== undefined).map(stripUndefinedDeep)
         if (!val || typeof val !== 'object') return val
@@ -705,9 +751,14 @@ export function createFirebaseProvider() {
     },
 
     async listAlbumsForUser(uid) {
-      const { auth, db, fsMod } = await getFirebaseClient()
-      const targetUid = String(uid || auth.currentUser?.uid || '').trim()
+      const client = await getFirebaseClient()
+      const { auth, db, fsMod } = client
+      const user = await ensureAuthUser(client)
+      const targetUid = String(uid || user?.uid || '').trim()
       if (!targetUid) return []
+      if (!user?.uid) {
+        throw new Error('Phiên đăng nhập Firebase đã hết hạn trên thiết bị này. Vui lòng đăng nhập lại để tải dữ liệu Cloud.')
+      }
       try {
         const col = fsMod.collection(db, 'albums')
         const ownedQ = fsMod.query(col, fsMod.where('ownerId', '==', targetUid), fsMod.limit(100))
@@ -720,7 +771,7 @@ export function createFirebaseProvider() {
           fsMod.getDocs(ownedQ),
           fsMod.getDocs(sharedQ),
         ])
-        if (ownedRes.status === 'rejected' && sharedRes.status === 'rejected') {
+        if (ownedRes.status === 'rejected') {
           throw ownedRes.reason
         }
         const byId = new Map()
@@ -737,9 +788,13 @@ export function createFirebaseProvider() {
     },
 
     async saveGuestbookNoteToCloud(note) {
-      const { auth, db, fsMod } = await getFirebaseClient()
-      const uid = auth.currentUser?.uid
-      if (!uid) return null
+      const client = await getFirebaseClient()
+      const { auth, db, fsMod } = client
+      const user = await ensureAuthUser(client)
+      const uid = user?.uid
+      if (!uid) {
+        throw new Error('Phiên đăng nhập Firebase chưa sẵn sàng hoặc đã hết hạn. Vui lòng đăng nhập lại để đồng bộ sổ lưu bút.')
+      }
       const id = String(note?.id || generateSecureId('note', 22))
         .replace(/[^a-zA-Z0-9_\-]/g, '_')
         .slice(0, 128)
@@ -763,9 +818,14 @@ export function createFirebaseProvider() {
     },
 
     async listGuestbookForUser(uid) {
-      const { auth, db, fsMod } = await getFirebaseClient()
-      const targetUid = String(uid || auth.currentUser?.uid || '').trim()
+      const client = await getFirebaseClient()
+      const { auth, db, fsMod } = client
+      const user = await ensureAuthUser(client)
+      const targetUid = String(uid || user?.uid || '').trim()
       if (!targetUid) return []
+      if (!user?.uid) {
+        throw new Error('Phiên đăng nhập Firebase đã hết hạn trên thiết bị này. Vui lòng đăng nhập lại để tải sổ lưu bút Cloud.')
+      }
       try {
         const q = fsMod.query(
           fsMod.collection(db, 'guestbook'),

@@ -929,7 +929,7 @@ export function init(context) {
             if (!isGmailSecuritySatisfied(localSession)) {
               renderGate({
                 session: localSession,
-                status: 'Đã tạo tài khoản trên trình duyệt này. Vui lòng liên kết Gmail để bảo mật & kết nối.',
+                status: 'Đã tạo tài khoản cục bộ trên trình duyệt này (không tự đồng bộ sang thiết bị khác). Hãy đăng nhập bằng Google / Gmail để dùng trên nhiều thiết bị.',
               })
             } else {
               finishGate(localSession)
@@ -991,7 +991,7 @@ export function init(context) {
           if (!isGmailSecuritySatisfied(localSession)) {
             renderGate({
               session: localSession,
-              status: 'Hãy liên kết Gmail để bảo mật tài khoản và mở khóa chia sẻ.',
+              status: 'Đang dùng tài khoản cục bộ trên trình duyệt này (không đồng bộ sang thiết bị khác). Hãy liên kết Google / Gmail để đồng bộ.',
             })
           } else {
             finishGate(localSession)
@@ -1661,11 +1661,29 @@ export function init(context) {
       saved = null
     }
     if (saved) {
+      if (saved.isCloud && saved.uid) {
+        let verifiedUser = '__timeout__'
+        if (typeof storage.auth?.getCurrentAuthUser === 'function') {
+          verifiedUser = await withTimeout(storage.auth.getCurrentAuthUser(), 5000, '__timeout__')
+        }
+        if (verifiedUser && verifiedUser !== '__timeout__' && verifiedUser.uid !== saved.uid) {
+          storage.setCloudSession?.({ enabled: false, uid: null })
+          currentSession = null
+          if (context?.state) context.state.currentUser = null
+          await saveSession(null).catch(() => {})
+          hideGate()
+          return null
+        }
+        if (verifiedUser === null) {
+          saved.authExpired = true
+          storage.setCloudSession?.({ enabled: false, uid: null })
+        } else {
+          saved.authExpired = false
+          storage.setCloudSession?.({ enabled: true, uid: saved.uid })
+        }
+      }
       currentSession = saved
       if (context?.state) context.state.currentUser = saved
-      if (saved.isCloud && saved.uid) {
-        storage.setCloudSession?.({ enabled: true, uid: saved.uid })
-      }
       applyAccountNamespace(saved)
       saved.memberId = await ensureMemberForSession(saved)
       hideGate()
