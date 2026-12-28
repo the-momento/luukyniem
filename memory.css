@@ -511,10 +511,16 @@ body[data-page='edit'] .brand img {
   gap: 0.5em;
 }
 .studio-tabs button {
-  padding: 0.55em 1.15em;
-  border: 1px solid rgba(20, 18, 16, 0.35);
-  font-size: clamp(14px, 1.05vw, 17px);
-  min-height: 42px;
+  padding: 0.55em 1.05em;
+  border-radius: 10px;
+  border: 1px solid rgba(20, 18, 16, 0.28);
+  background: transparent;
+  color: inherit;
+  font: 600 clamp(13px, 1vw, 15px) / 1.35 'Be Vietnam Pro', system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+  min-height: 40px;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 .studio-tabs button[aria-pressed='true'] {
   background: #141210;
@@ -567,19 +573,35 @@ body[data-page='edit'] .brand img {
 .cat-picker {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5em;
-  padding-top: 0.25em;
+  gap: 0.55em;
+  padding-top: 0.3em;
 }
 .cat-picker button {
-  padding: 0.5em 1.1em;
-  border: 1.5px solid rgba(20, 18, 16, 0.35);
-  font-size: clamp(14px, 1vw, 17px);
-  min-height: 44px;
+  padding: 0.52em 1em;
+  border-radius: 10px;
+  border: 1px solid rgba(20, 18, 16, 0.28);
+  background: rgba(20, 18, 16, 0.04);
+  color: #141210;
+  font: 600 clamp(13px, 0.96vw, 15px) / 1.35 'Be Vietnam Pro', system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: 0.005em;
+  min-height: 40px;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.cat-picker button:hover:not([aria-pressed='true']) {
+  background: rgba(20, 18, 16, 0.1);
+  border-color: rgba(20, 18, 16, 0.5);
+  color: #141210;
 }
 .cat-picker button[aria-pressed='true'] {
   background: #141210;
-  color: #f5efe2;
+  color: #fffdf4;
   border-color: #141210;
+}
+.cat-picker button:focus-visible {
+  outline: 2px solid #f7d046;
+  outline-offset: 2px;
 }
 .swatch-row {
   display: flex;
@@ -608,30 +630,81 @@ body[data-page='edit'] .brand img {
 
 /* Dropzone */
 .dropzone {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 0.5em;
-  padding: 2.4em 1.5em;
-  border: 2px dashed rgba(20, 18, 16, 0.45);
-  background: rgba(255, 253, 244, 0.65);
+  gap: 0.45em;
+  padding: 2em 1.35em;
+  border-radius: 14px;
+  border: 1.5px dashed rgba(20, 18, 16, 0.38);
+  background: rgba(255, 253, 244, 0.72);
+  color: #141210;
   cursor: pointer;
-  transition: background 0.2s, border-color 0.2s;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.dropzone-idle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.38em;
 }
 .dropzone.dragover,
 .dropzone:hover {
   border-color: #141210;
   background: #fffdf4;
 }
+.dropzone.is-uploading {
+  cursor: progress;
+  pointer-events: none;
+  border-style: solid;
+}
+.dropzone.is-uploading .dropzone-idle {
+  opacity: 0.28;
+}
+.dropzone-loader {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  border-radius: inherit;
+  background: rgba(255, 253, 244, 0.88);
+  color: #141210;
+  font: 600 14px / 1.4 'Be Vietnam Pro', system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.dropzone-loader[hidden] {
+  display: none;
+}
+.dropzone-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid rgba(20, 18, 16, 0.18);
+  border-top-color: #141210;
+  animation: dropzone-spin 0.8s linear infinite;
+}
+@keyframes dropzone-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .dropzone strong {
-  font: 400 clamp(22px, 1.9vw, 30px) / 1.24 Anton, Impact, sans-serif;
-  text-transform: uppercase;
+  font: 700 clamp(17px, 1.45vw, 22px) / 1.35 'Be Vietnam Pro', system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
 }
 .dropzone small {
-  font: 500 14px / 1.4 var(--grotesk);
+  font: 500 13.5px / 1.4 'Be Vietnam Pro', system-ui, sans-serif;
   text-transform: none;
+  letter-spacing: normal;
   opacity: 0.78;
 }
 .upload-grid {
@@ -712,6 +785,9 @@ body[data-page='edit'] .brand img {
   position: relative;
   aspect-ratio: 4 / 5;
   overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid rgba(20, 18, 16, 0.12);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.18);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -720,9 +796,10 @@ body[data-page='edit'] .brand img {
 }
 .live-preview .preview-img-wrap {
   position: absolute;
-  inset: 12% 14%;
+  inset: 10% 11% 12%;
   overflow: hidden;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+  border-radius: 10px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.22);
 }
 .live-preview .preview-img-wrap img {
   width: 100%;
@@ -879,8 +956,88 @@ body[data-page='about'] .bio h2 {
 }
 
 @media (max-width: 700px) {
+  .studio-head {
+    padding-top: 10px;
+  }
+  .studio-head h1 {
+    font-size: clamp(32px, 9.5vw, 48px);
+  }
+  .studio-mode-bar {
+    gap: 0.75em;
+    padding: 0.75em 0;
+    margin: 12px 0 18px;
+  }
+  .studio-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .studio-tabs button {
+    padding: 8px 10px;
+    min-height: 38px;
+    font-size: 12.5px;
+    line-height: 1.25;
+    text-align: center;
+  }
+  .studio-form {
+    gap: 1em;
+    padding: 14px !important;
+  }
+  .studio-field {
+    gap: 0.3em;
+  }
+  .studio-field > span {
+    font-size: 13px;
+  }
+  .studio-field input,
+  .studio-field textarea,
+  .studio-field select {
+    font-size: 14.5px;
+    padding: 0.5em 0.65em;
+  }
+  .cat-picker {
+    gap: 6px;
+  }
+  .cat-picker button {
+    padding: 6px 11px;
+    min-height: 34px;
+    font-size: 12.5px;
+    border-radius: 8px;
+  }
+  .dropzone {
+    padding: 1.35em 0.9em;
+  }
+  .dropzone strong {
+    font-size: 15.5px;
+  }
+  .dropzone small {
+    font-size: 12px;
+  }
+  .upload-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .studio-submit {
+    width: 100%;
+    min-height: 44px;
+    font-size: 14.5px;
+  }
+  .live-preview {
+    max-width: 100%;
+    border-radius: 14px;
+  }
+  .backup-box {
+    margin-top: 24px;
+    padding: 16px !important;
+    gap: 12px;
+  }
+  .backup-box p {
+    font-size: 13px;
+  }
   .field-row {
     grid-template-columns: 1fr;
+    gap: 0.95em;
   }
   .slide h1 {
     font-size: clamp(40px, 12.5vw, 96px);

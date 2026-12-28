@@ -2813,4 +2813,74 @@ html[data-color-scheme='dark'] .empty-book-welcome .welcome-inner {
 html[data-color-scheme='dark'] .studio-form .field-group-title {
   color: #f7d046;
 }
+html[data-color-scheme='dark'] .dropzone {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(245, 245, 245, 0.34);
+  color: #f5f5f5;
+}
+html[data-color-scheme='dark'] .dropzone:hover,
+html[data-color-scheme='dark'] .dropzone.dragover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 242, 169, 0.72);
+  color: #ffffff;
+}
+html[data-color-scheme='dark'] .dropzone-loader {
+  background: rgba(20, 20, 24, 0.9);
+  color: #f5f5f5;
+}
+html[data-color-scheme='dark'] .dropzone-spinner {
+  border-color: rgba(245, 245, 245, 0.24);
+  border-top-color: #f7d046;
+}
+html[data-color-scheme='dark'] .cat-picker button,
+html[data-color-scheme='dark'] .studio-tabs button {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(245, 245, 245, 0.28);
+  color: #f5f5f5;
+}
+html[data-color-scheme='dark'] .cat-picker button:hover:not([aria-pressed='true']),
+html[data-color-scheme='dark'] .studio-tabs button:hover:not([aria-pressed='true']) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 242, 169, 0.65);
+  color: #ffffff;
+}
+html[data-color-scheme='dark'] .cat-picker button[aria-pressed='true'],
+html[data-color-scheme='dark'] .studio-tabs button[aria-pressed='true'] {
+  background: #f7d046 !important;
+  border-color: #f7d046 !important;
+  color: #141210 !important;
+}
+html[data-color-scheme='light'] .dropzone {
+  background: rgba(255, 253, 244, 0.8);
+  border-color: rgba(20, 18, 16, 0.34);
+  color: #141210;
+}
+html[data-color-scheme='light'] .dropzone:hover,
+html[data-color-scheme='light'] .dropzone.dragover {
+  background: #fffdf4;
+  border-color: #141210;
+  color: #141210;
+}
+html[data-color-scheme='light'] .cat-picker button,
+html[data-color-scheme='light'] .studio-tabs button {
+  background: rgba(20, 18, 16, 0.05);
+  border-color: rgba(20, 18, 16, 0.28);
+  color: #141210;
+}
+html[data-color-scheme='light'] .cat-picker button:hover:not([aria-pressed='true']),
+html[data-color-scheme='light'] .studio-tabs button:hover:not([aria-pressed='true']) {
+  background: rgba(20, 18, 16, 0.12);
+  border-color: rgba(20, 18, 16, 0.52);
+  color: #141210;
+}
+html[data-color-scheme='light'] .cat-picker button[aria-pressed='true'],
+html[data-color-scheme='light'] .studio-tabs button[aria-pressed='true'] {
+  background: #141210 !important;
+  border-color: #141210 !important;
+  color: #fffdf4 !important;
+}
+html[data-color-scheme='dark'] .live-preview {
+  border-color: rgba(245, 245, 245, 0.16);
+}
+
 

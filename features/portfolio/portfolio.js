@@ -1825,11 +1825,14 @@ main.addEventListener('submit', async (e) => {
     const form = e.target
     const status = form.querySelector('[data-studio-status]')
     const data = new FormData(form)
-    const title = String(data.get('title') || '').trim()
-    if (!title) {
-      if (status) status.textContent = 'Vui lòng nhập tiêu đề cho album.'
-      return
-    }
+    const dateVal = String(data.get('date') || new Date().toISOString().slice(0, 10))
+    const rawTitle = String(data.get('title') || '').trim()
+    const formattedDate =
+      typeof MemoryStore.formatVietnameseDate === 'function'
+        ? MemoryStore.formatVietnameseDate(dateVal)
+        : dateVal
+    const title =
+      rawTitle || `${CATEGORY_MAP[studioState.category] || 'Kỷ niệm'} · ${formattedDate}`
     if (!studioState.photos.length) {
       if (status) status.textContent = 'Ảnh đang hiển thị chỉ là ảnh mẫu minh họa — vui lòng tải lên hoặc chọn ít nhất 1 bức ảnh thật trước khi lưu.'
       return
@@ -1843,7 +1846,6 @@ main.addEventListener('submit', async (e) => {
       }
     }
     const palette = PALETTES[studioState.paletteIndex] || PALETTES[0]
-    const dateVal = String(data.get('date') || new Date().toISOString().slice(0, 10))
     const year = Number(dateVal.slice(0, 4)) || new Date().getFullYear()
     const existing = isEdit ? allAlbums.find((p) => p.id === studioState.editingId) : null
     const id = isEdit

@@ -58,7 +58,7 @@ function resetStudioCreate(defaultCat = 'couple') {
     photos: [],
     coverIndex: 0,
     category: defaultCat,
-    paletteIndex: defaultCat === 'friends' ? 6 : 1,
+    paletteIndex: 3,
     shareMode: isSolo ? 'private' : defaultShare,
     allowedMembers: [],
     allowPhotoReuse: !isSolo,
@@ -185,7 +185,7 @@ function studioPreviewHtml() {
         ? `Chọn vài người (${catLabel})`
         : `Mọi người trong ${catLabel}`
   const active = getMemberById(st.activeMemberId)
-  return `<div class="preview-label"><span>Xem trước bìa album của ${escapeHtml(active.name)}</span><span>${escapeHtml(shareLabel)}</span></div>
+  return `<div class="preview-label"><span>Xem trước bìa album</span><span>${escapeHtml(shareLabel)}</span></div>
     <div class="live-preview" style="background:${palette.surface};color:${palette.color};">
       <div class="preview-img-wrap">
         <img src="${escapeHtml(coverSrc)}" alt="${hasRealPhoto ? 'Xem trước ảnh bìa' : 'Ảnh mẫu minh họa xem trước'}" />
@@ -242,8 +242,14 @@ function renderStudioPage() {
             </select>
           </label>
           <label class="dropzone" data-dropzone>
-            <strong>Chọn hoặc kéo thả ảnh vào đây</strong>
-            <small>Hỗ trợ chọn nhiều ảnh JPG, PNG, WebP cùng lúc.</small>
+            <div class="dropzone-idle">
+              <strong>Chọn ảnh từ máy hoặc kéo thả</strong>
+              <small>Chọn được nhiều ảnh JPG, PNG, WebP.</small>
+            </div>
+            <div class="dropzone-loader" data-dropzone-loader aria-live="polite" hidden>
+              <span class="dropzone-spinner" aria-hidden="true"></span>
+              <span data-dropzone-loader-text>Đang xử lý &amp; tải ảnh…</span>
+            </div>
             <input type="file" accept="image/*" multiple data-studio-files hidden />
           </label>
           <div>
@@ -263,20 +269,26 @@ function renderStudioPage() {
         </div>
 
         <label class="dropzone" data-dropzone>
-          <strong>Chọn ảnh từ máy hoặc kéo thả vào đây</strong>
-          <small>Tự động nén sắc nét để lưu bền vững trên trình duyệt</small>
+          <div class="dropzone-idle">
+            <strong>Chọn ảnh từ máy hoặc kéo thả</strong>
+            <small>Tự động nén ảnh trước khi lưu.</small>
+          </div>
+          <div class="dropzone-loader" data-dropzone-loader aria-live="polite" hidden>
+            <span class="dropzone-spinner" aria-hidden="true"></span>
+            <span data-dropzone-loader-text>Đang xử lý &amp; tải ảnh…</span>
+          </div>
           <input type="file" accept="image/*" multiple data-studio-files hidden />
         </label>
         <div>
-          <button type="button" class="action-outline" data-toggle-shared-picker>+ Dùng lại ảnh từ kỷ niệm được chia sẻ</button>
+          <button type="button" class="action-outline" data-toggle-shared-picker>+ Dùng ảnh được chia sẻ</button>
         </div>
         <div data-shared-picker-box>${renderSharedPicker()}</div>
         <div data-upload-list>${renderUploadPhotosGrid()}</div>
 
         <div class="field-row">
           <label class="studio-field">
-            <span>Tiêu đề album *</span>
-            <input name="title" required maxlength="60" value="${escapeHtml(studioState.title)}" placeholder="Ví dụ: Phú Quốc 2026" />
+            <span>Tiêu đề album (không bắt buộc)</span>
+            <input name="title" maxlength="60" value="${escapeHtml(studioState.title)}" placeholder="Ví dụ: Phú Quốc 2026 (để trống sẽ tự đặt)" />
           </label>
           <label class="studio-field">
             <span>Ngày kỷ niệm</span>
@@ -301,8 +313,8 @@ function renderStudioPage() {
             isSolo
               ? `<p class="solo-lock-note">Ngăn <strong>Bản thân</strong> luôn giữ kín — chỉ một mình ${escapeHtml(active.name)} xem được.</p>`
               : `<div class="cat-picker" role="group" aria-label="Chọn quyền xem album">
-                  <button type="button" data-studio-share="private" aria-pressed="${studioState.shareMode === 'private'}">Chỉ mình tôi xem</button>
-                  <button type="button" data-studio-share="linked" aria-pressed="${studioState.shareMode === 'linked'}">Mọi người trong ngăn ${escapeHtml(catLabel)}</button>
+                  <button type="button" data-studio-share="private" aria-pressed="${studioState.shareMode === 'private'}">Chỉ mình tôi</button>
+                  <button type="button" data-studio-share="linked" aria-pressed="${studioState.shareMode === 'linked'}">Nhóm ${escapeHtml(catLabel)}</button>
                   <button type="button" data-studio-share="selected" aria-pressed="${studioState.shareMode === 'selected'}">Chọn vài người</button>
                 </div>
                 ${
@@ -336,8 +348,8 @@ function renderStudioPage() {
             <div class="studio-field">
               <span>Chế độ bảo vệ tệp ảnh</span>
               <div class="cat-picker" role="group" aria-label="Chọn chế độ bảo vệ ảnh">
-                <button type="button" data-studio-visibility="public" aria-pressed="${studioState.mediaVisibility !== 'encrypted'}">Hiển thị bình thường (dùng được QR công khai)</button>
-                <button type="button" data-studio-visibility="encrypted" aria-pressed="${studioState.mediaVisibility === 'encrypted'}">Bảo vệ nâng cao (mã hóa riêng tư)</button>
+                <button type="button" data-studio-visibility="public" aria-pressed="${studioState.mediaVisibility !== 'encrypted'}">Bình thường (dùng được QR)</button>
+                <button type="button" data-studio-visibility="encrypted" aria-pressed="${studioState.mediaVisibility === 'encrypted'}">Mã hóa riêng tư</button>
               </div>
               <small class="circle-sub">Bật bảo vệ nâng cao nếu muốn khóa ảnh riêng tư tuyệt đối; lưu ý khách chưa đăng nhập sẽ không xem được ảnh đã mã hóa.</small>
             </div>
@@ -399,7 +411,7 @@ function renderStudioPage() {
     <div class="studio-mode-bar">
       <div class="studio-tabs" role="group" aria-label="Chế độ đăng ảnh">
         <button type="button" data-studio-mode="create" aria-pressed="${studioState.mode === 'create'}">Tạo album mới</button>
-        <button type="button" data-studio-mode="append" aria-pressed="${studioState.mode === 'append'}">Thêm ảnh vào album của ${escapeHtml(active.code)}</button>
+        <button type="button" data-studio-mode="append" aria-pressed="${studioState.mode === 'append'}">Thêm ảnh vào album có sẵn</button>
       </div>
       <a href="#work" class="action">Xem trang chủ ${jump}</a>
     </div>
@@ -450,43 +462,66 @@ async function handleStudioFiles(fileList) {
     if (statusEl) statusEl.textContent = guard.message
     return
   }
-  if (statusEl) statusEl.textContent = `Đang khử EXIF/GPS, nén và tải lên ${files.length} ảnh…`
+
+  const dropzone = st.main.querySelector('[data-dropzone]')
+  const loaderEl = dropzone?.querySelector('[data-dropzone-loader]')
+  const loaderTextEl = dropzone?.querySelector('[data-dropzone-loader-text]')
+  const fileInput = dropzone?.querySelector('[data-studio-files]')
+  const setUploadingUi = (active, text = '') => {
+    if (dropzone) {
+      dropzone.classList.toggle('is-uploading', active)
+      dropzone.setAttribute('aria-busy', active ? 'true' : 'false')
+    }
+    if (loaderEl) loaderEl.hidden = !active
+    if (loaderTextEl && text) loaderTextEl.textContent = text
+    if (fileInput) fileInput.disabled = active
+    if (statusEl && text) statusEl.textContent = text
+  }
+
+  setUploadingUi(true, `Đang xử lý & tải ảnh 1/${files.length}…`)
 
   const isEncrypted = studioState.mediaVisibility === 'encrypted' || studioState.category === 'solo'
   let added = 0
-  for (const file of files) {
-    try {
-      // Khử sạch 100% tọa độ GPS & EXIF qua <canvas> -> .webp trước khi gửi lên Cloudflare R2
-      let cleanFile = file
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
+      setUploadingUi(true, `Đang xử lý & tải ảnh ${i + 1}/${files.length}…`)
       try {
-        const sanitized = await sanitizeImage(file, { maxDim: 1440, quality: 0.84 })
-        cleanFile = sanitized.file || file
-      } catch {
-        cleanFile = file
+        // Khử sạch 100% tọa độ GPS & EXIF qua <canvas> -> .webp trước khi gửi lên Cloudflare R2
+        let cleanFile = file
+        try {
+          const sanitized = await sanitizeImage(file, { maxDim: 1440, quality: 0.84 })
+          cleanFile = sanitized.file || file
+        } catch {
+          cleanFile = file
+        }
+        const mediaRecord = await MemoryStore.uploadMedia(cleanFile, {
+          visibility: isEncrypted ? 'encrypted' : 'public',
+          mimeType: cleanFile.type || 'image/webp',
+          skipSanitize: true,
+        })
+        const resolvedUrl = mediaRecord.url || (await MemoryStore.getMediaUrl(mediaRecord))
+        const previewSrc = isEncrypted ? await MemoryStore.getMediaUrl(mediaRecord) : resolvedUrl
+        const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
+        studioState.photos.push({
+          src: resolvedUrl,
+          previewSrc,
+          caption: baseName || `Ảnh ${studioState.photos.length + 1}`,
+          alt: baseName || 'Ảnh kỷ niệm',
+          credit: '',
+          media: mediaRecord,
+        })
+        added++
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message || 'Không thể tải ảnh lên Cloudflare R2.'
       }
-      const mediaRecord = await MemoryStore.uploadMedia(cleanFile, {
-        visibility: isEncrypted ? 'encrypted' : 'public',
-        mimeType: cleanFile.type || 'image/webp',
-        skipSanitize: true,
-      })
-      const resolvedUrl = mediaRecord.url || (await MemoryStore.getMediaUrl(mediaRecord))
-      const previewSrc = isEncrypted ? await MemoryStore.getMediaUrl(mediaRecord) : resolvedUrl
-      const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
-      studioState.photos.push({
-        src: resolvedUrl,
-        previewSrc,
-        caption: baseName || `Ảnh ${studioState.photos.length + 1}`,
-        alt: baseName || 'Ảnh kỷ niệm',
-        credit: '',
-        media: mediaRecord,
-      })
-      added++
-    } catch (err) {
-      if (statusEl) statusEl.textContent = err.message || 'Không thể tải ảnh lên Cloudflare R2.'
     }
+  } finally {
+    setUploadingUi(false)
   }
+
   studioState.status = added
-    ? `Đã khử EXIF/GPS và tải ${added} ảnh lên Cloudflare R2 sẵn sàng đăng.`
+    ? `Đã tải xong ${added} ảnh, sẵn sàng lưu album.`
     : 'Không tải lên được ảnh nào.'
   syncStudioUploadList()
   if (statusEl) statusEl.textContent = studioState.status
