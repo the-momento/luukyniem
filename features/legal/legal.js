@@ -124,6 +124,11 @@ export function renderLegalLinksRow(className = 'skn-legal-links') {
   </div>`
 }
 
+function termLink(label, query = `${label} là gì`) {
+  const url = `https://www.google.com/search?q=${encodeURIComponent(query)}`
+  return `<a class="skn-term-link" href="${url}" target="_blank" rel="noopener noreferrer" title="Bấm để xem giải thích về ${escapeHtml(label)} trên Google">${escapeHtml(label)}</a>`
+}
+
 function renderLegalTabContent(tabId, cfg) {
   const emailDisplay = cfg.supportEmail
     ? `<a href="mailto:${escapeHtml(cfg.supportEmail)}">${escapeHtml(cfg.supportEmail)}</a>`
@@ -131,41 +136,42 @@ function renderLegalTabContent(tabId, cfg) {
 
   if (tabId === 'privacy') {
     return `<div class="skn-legal-doc">
-      <h3>Chính sách bảo mật &amp; Bảo vệ dữ liệu cá nhân</h3>
-      <p class="skn-legal-meta">Áp dụng theo Nghị định 13/2023/NĐ-CP · Phiên bản ${escapeHtml(CURRENT_TERMS_VERSION)}</p>
-      <h4>1. Cam kết không bán hoặc chia sẻ dữ liệu trái phép</h4>
-      <p>LuuKyNiem.com chỉ sử dụng dữ liệu cá nhân (tên hiển thị, Gmail liên kết, nhật ký đồng ý điều khoản và nội dung kỷ niệm bạn tải lên) để vận hành dịch vụ cho chính bạn. Chúng tôi cam kết <strong>không mua bán, trao đổi hoặc cho thuê</strong> dữ liệu cá nhân cho bất kỳ bên thứ ba nào vì mục đích quảng cáo.</p>
-      <h4>2. Tự động xóa dữ liệu định vị EXIF/GPS &amp; Mã hóa riêng tư</h4>
-      <p>Mọi hình ảnh tải lên đều được nén và <strong>xóa siêu dữ liệu EXIF/GPS nhạy cảm ngay trên trình duyệt</strong> trước khi đẩy lên kho lưu trữ Cloudflare R2. Đối với các ngăn/album riêng tư, nội dung được mã hóa AES-GCM chuẩn Zero-Knowledge.</p>
-      <h4>3. Cookie &amp; Bộ nhớ cục bộ (LocalStorage / IndexedDB)</h4>
-      <p>Trang web sử dụng Cookie/LocalStorage thiết yếu để duy trì phiên đăng nhập Firebase, lưu lựa chọn giao diện cá nhân và nhớ trạng thái đồng ý thông báo Cookie. Chúng tôi không cài đặt Cookie theo dõi quảng cáo.</p>
-      <h4>4. Quyền của chủ thể dữ liệu</h4>
-      <p>Theo Nghị định 13/2023/NĐ-CP, bạn có quyền truy cập, chỉnh sửa, xuất bản sao lưu và <strong>yêu cầu xóa tài khoản cùng toàn bộ dữ liệu trên Cloudflare R2 và Firestore</strong> bất kỳ lúc nào qua thông tin liên hệ tại mục <em>Liên hệ &amp; Pháp lý</em>.</p>
+      <h3>Chính sách bảo mật &amp; Bảo vệ thông tin cá nhân</h3>
+      <p class="skn-legal-meta">Áp dụng theo ${termLink('Nghị định 13/2023/NĐ-CP', 'Nghị định 13/2023/NĐ-CP bảo vệ dữ liệu cá nhân là gì')} · Phiên bản ${escapeHtml(CURRENT_TERMS_VERSION)}</p>
+      <p class="skn-legal-note">Mẹo nhỏ: Những từ gạch chân nét đứt có thể <strong>bấm vào</strong> để mở Google xem giải thích dễ hiểu hơn.</p>
+      <h4>1. Chúng tôi không bán hay lộ thông tin của bạn</h4>
+      <p>LuuKyNiem.com chỉ dùng thông tin cơ bản (tên hiển thị, Gmail liên kết và ảnh bạn tải lên) để trang hoạt động bình thường cho chính bạn. Chúng tôi <strong>không bán, không trao đổi và không cho thuê</strong> thông tin của bạn cho quảng cáo.</p>
+      <h4>2. Tự xóa vị trí chụp ảnh &amp; Khóa kín ảnh riêng tư</h4>
+      <p>Trước khi gửi lên kho lưu trữ ${termLink('Cloudflare R2', 'Cloudflare R2 là gì')}, ảnh được tự thu nhỏ ngay trên máy bạn và xóa bỏ thông tin vị trí/máy ảnh (${termLink('EXIF/GPS', 'dữ liệu EXIF GPS trong ảnh là gì')}) để người lạ không dò ra nơi bạn chụp. Với ngăn riêng tư, ảnh còn được khóa bằng công nghệ mã hóa ${termLink('AES-GCM', 'mã hóa AES-GCM là gì')} kiểu ${termLink('Zero-Knowledge', 'bảo mật Zero-Knowledge là gì')} (chỉ mình bạn có chìa mở).</p>
+      <h4>3. Bộ nhớ tạm trên trình duyệt</h4>
+      <p>Trang dùng ${termLink('Cookie', 'Cookie trên trình duyệt web là gì')}, ${termLink('LocalStorage', 'LocalStorage là gì')} và ${termLink('IndexedDB', 'IndexedDB là gì')} chỉ để nhớ trạng thái đăng nhập (${termLink('Firebase', 'Firebase là gì')}), màu giao diện bạn chọn và lựa chọn tắt/bật thông báo cookie. Chúng tôi không gắn công cụ theo dõi quảng cáo.</p>
+      <h4>4. Bạn hoàn toàn làm chủ dữ liệu của mình</h4>
+      <p>Theo ${termLink('Nghị định 13/2023/NĐ-CP', 'Nghị định 13/2023/NĐ-CP bảo vệ dữ liệu cá nhân là gì')}, bạn có quyền xem lại, sửa, tải bản sao lưu hoặc <strong>yêu cầu xóa tài khoản cùng toàn bộ ảnh</strong> lưu trên ${termLink('Cloudflare R2', 'Cloudflare R2 là gì')} và ${termLink('Firestore', 'Firebase Firestore là gì')} bất kỳ lúc nào qua mục <em>Liên hệ &amp; Pháp lý</em>.</p>
     </div>`
   }
 
   if (tabId === 'copyright') {
     return `<div class="skn-legal-doc">
-      <h3>Quy định Bản quyền &amp; Nội dung bị nghiêm cấm</h3>
-      <p class="skn-legal-meta">Tuân thủ pháp luật nước Cộng hòa Xã hội Chủ nghĩa Việt Nam</p>
-      <h4>1. Trách nhiệm bản quyền nội dung</h4>
-      <p>Người dùng sở hữu hoặc phải có sự đồng ý hợp pháp của chủ sở hữu/nhân vật xuất hiện trong mọi hình ảnh, video, âm thanh và văn bản tải lên LuuKyNiem.com. Bạn hoàn toàn chịu trách nhiệm trước pháp luật về tính hợp pháp và bản quyền của nội dung mình đăng tải.</p>
-      <h4>2. Nghiêm cấm các hành vi và nội dung sau</h4>
+      <h3>Quy định Bản quyền &amp; Nội dung bị cấm</h3>
+      <p class="skn-legal-meta">Tuân thủ pháp luật Việt Nam</p>
+      <h4>1. Bạn chịu trách nhiệm với ảnh mình đăng</h4>
+      <p>Ảnh, video, nhạc và chữ bạn tải lên cần thuộc sở hữu của bạn hoặc được người liên quan đồng ý. Bạn tự chịu trách nhiệm nếu nội dung đăng tải vi phạm quyền lợi của người khác.</p>
+      <h4>2. Không được đăng các nội dung sau</h4>
       <ul>
-        <li>Nội dung vi phạm pháp luật Việt Nam, chống phá Nhà nước, phản động, kích động bạo lực hoặc gây chia rẽ.</li>
-        <li>Nội dung khiêu dâm, đồi trụy, trái thuần phong mỹ tục, xâm hại trẻ em hoặc quyền riêng tư cá nhân.</li>
-        <li>Nội dung vu khống, bôi nhọ danh dự, nhân phẩm, giả mạo tổ chức/cá nhân hoặc phát tán mã độc, lừa đảo.</li>
-        <li>Nội dung xâm phạm bản quyền, thương hiệu, quyền sở hữu trí tuệ của bên thứ ba.</li>
+        <li>Nội dung trái pháp luật Việt Nam, kích động bạo lực hoặc gây chia rẽ.</li>
+        <li>Nội dung đồi trụy, trái thuần phong mỹ tục, xâm hại trẻ em hoặc đời tư người khác.</li>
+        <li>Nội dung vu khống, bôi nhọ, giả mạo người khác hoặc chứa mã độc, lừa đảo.</li>
+        <li>Nội dung lấy cắp bản quyền, logo hoặc tác phẩm của bên thứ ba.</li>
       </ul>
-      <h4>3. Biện pháp xử lý</h4>
-      <p>Khi nhận được báo cáo vi phạm có cơ sở, LuuKyNiem.com có quyền tạm khóa trang/tài khoản, ngừng chia sẻ công khai và phối hợp cung cấp thông tin cho cơ quan chức năng theo đúng quy định pháp luật.</p>
+      <h4>3. Cách xử lý khi có vi phạm</h4>
+      <p>Nếu nhận được báo cáo hợp lệ, LuuKyNiem.com có thể tạm khóa trang hoặc tài khoản vi phạm, tắt chia sẻ công khai và phối hợp với cơ quan chức năng khi được yêu cầu.</p>
     </div>`
   }
 
   if (tabId === 'contact') {
     return `<div class="skn-legal-doc">
       <h3>Thông tin Chủ sở hữu &amp; Liên hệ</h3>
-      <p class="skn-legal-meta">Mọi yêu cầu hỗ trợ, bản quyền hoặc xóa dữ liệu cá nhân vui lòng liên hệ trực tiếp:</p>
+      <p class="skn-legal-meta">Cần hỗ trợ, báo bản quyền hoặc yêu cầu xóa dữ liệu cá nhân, vui lòng liên hệ:</p>
       <dl class="skn-contact-grid">
         <div>
           <dt>Đơn vị / Chủ sở hữu</dt>
@@ -188,21 +194,22 @@ function renderLegalTabContent(tabId, cfg) {
           <dd>${escapeHtml(cfg.address || 'Đang cập nhật')}</dd>
         </div>
       </dl>
-      <p class="skn-legal-note">Thời gian phản hồi yêu cầu về bảo mật &amp; xóa dữ liệu cá nhân (theo Nghị định 13/2023/NĐ-CP): trong vòng 72 giờ làm việc kể từ khi xác minh chính chủ tài khoản.</p>
+      <p class="skn-legal-note">Yêu cầu về bảo mật và xóa dữ liệu cá nhân (theo ${termLink('Nghị định 13/2023/NĐ-CP', 'Nghị định 13/2023/NĐ-CP bảo vệ dữ liệu cá nhân là gì')}) sẽ được phản hồi trong 72 giờ làm việc sau khi xác nhận đúng chủ tài khoản.</p>
     </div>`
   }
 
   return `<div class="skn-legal-doc">
-    <h3>Điều khoản sử dụng dịch vụ</h3>
-    <p class="skn-legal-meta">Website: ${escapeHtml(PUBLIC_BASE_URL)} · Phiên bản ${escapeHtml(CURRENT_TERMS_VERSION)}</p>
-    <h4>1. Phạm vi dịch vụ</h4>
-    <p>LuuKyNiem.com cung cấp không gian tạo và lưu giữ không gian kỷ niệm trực tuyến (bản thân, cặp đôi, gia đình, bạn bè, thú cưng) cùng tính năng chia sẻ trang công khai bằng đường dẫn và mã QR sau khi kích hoạt gói.</p>
-    <h4>2. Tài khoản &amp; Bảo mật</h4>
-    <p>Bạn có trách nhiệm bảo mật thông tin đăng nhập, mật khẩu phòng riêng tư và khóa khôi phục. Mỗi tài khoản mới được cấp hạn mức dùng thử an toàn và có thể mở khóa chia sẻ công khai khi hoàn tất kích hoạt gói.</p>
-    <h4>3. Lưu trữ &amp; Chia sẻ công khai</h4>
-    <p>Tài khoản dùng thử có thể tạo và xem trước trang kỷ niệm. Khi trang đã được mở khóa (kích hoạt), chủ sở hữu có thể chia sẻ công khai qua đường dẫn <code>${escapeHtml(PUBLIC_BASE_URL)}/?id=...</code> và mã QR. Chỉ chủ sở hữu mới có quyền chỉnh sửa hoặc xóa nội dung trang.</p>
-    <h4>4. Thay đổi điều khoản</h4>
-    <p>Chúng tôi có thể cập nhật điều khoản để phù hợp với quy định pháp luật và tính năng mới. Việc tiếp tục sử dụng dịch vụ sau khi thông báo đồng nghĩa bạn chấp thuận phiên bản cập nhật.</p>
+    <h3>Điều khoản sử dụng</h3>
+    <p class="skn-legal-meta">Trang web: ${escapeHtml(PUBLIC_BASE_URL)} · Phiên bản ${escapeHtml(CURRENT_TERMS_VERSION)}</p>
+    <p class="skn-legal-note">Mẹo nhỏ: Nếu gặp thuật ngữ gạch chân nét đứt, bạn hãy <strong>bấm vào chữ đó</strong> để mở Google xem giải thích.</p>
+    <h4>1. Dịch vụ dùng để làm gì?</h4>
+    <p>LuuKyNiem.com là nơi giúp bạn tạo và lưu giữ trang ảnh kỷ niệm (cá nhân, cặp đôi, gia đình, bạn bè, thú cưng). Bạn có thể giữ riêng tư hoặc chia sẻ cho người khác qua đường link và ${termLink('mã QR', 'mã QR là gì')}.</p>
+    <h4>2. Giữ an toàn tài khoản</h4>
+    <p>Bạn tự bảo quản mật khẩu đăng nhập, mật khẩu ngăn riêng tư và mã khôi phục. Tài khoản mới có sẵn dung lượng dùng thử miễn phí và có thể mở rộng khi cần.</p>
+    <h4>3. Lưu ảnh &amp; Chia sẻ trang</h4>
+    <p>Bạn có thể thử tạo và xem trước ngay. Khi trang được bật chia sẻ, người có đường dẫn <code>${escapeHtml(PUBLIC_BASE_URL)}/?id=...</code> hoặc ${termLink('mã QR', 'mã QR là gì')} sẽ xem được mà không cần đăng nhập. Chỉ riêng bạn mới sửa hoặc xóa được trang của mình.</p>
+    <h4>4. Cập nhật quy định</h4>
+    <p>Khi có thay đổi để phù hợp pháp luật hoặc thêm tính năng mới, chúng tôi sẽ cập nhật tại đây. Việc bạn tiếp tục dùng trang đồng nghĩa với việc đồng ý với bản mới.</p>
   </div>`
 }
 
@@ -339,12 +346,12 @@ export function init(context) {
         <div class="skn-legal-doc">
           <h4>Dùng thử có cần đăng ký trước không?</h4>
           <p>Không. Bạn có thể tự thêm ảnh thử, chọn nhạc nền và đổi giao diện xem trước ngay lập tức. Khi muốn lưu trữ đám mây lâu dài và tạo mã QR chia sẻ, hãy nhấn <strong>Đăng ký</strong> miễn phí.</p>
-          <h4>Ảnh cá nhân của tôi có bị lộ định vị hay bán cho bên thứ ba?</h4>
-          <p>Tuyệt đối không. Ảnh được nén và xóa sạch dữ liệu EXIF/GPS ngay trên máy của bạn trước khi tải lên. Với ngăn riêng tư, dữ liệu được mã hóa AES-GCM chuẩn Zero-Knowledge.</p>
+          <h4>Ảnh cá nhân của tôi có bị lộ vị trí hay bán cho bên thứ ba?</h4>
+          <p>Không. Ảnh được thu nhỏ và xóa sạch thông tin vị trí (${termLink('EXIF/GPS', 'dữ liệu EXIF GPS trong ảnh là gì')}) ngay trên máy bạn trước khi tải lên. Ngăn riêng tư còn được khóa bằng ${termLink('AES-GCM', 'mã hóa AES-GCM là gì')} chuẩn ${termLink('Zero-Knowledge', 'bảo mật Zero-Knowledge là gì')}.</p>
           <h4>Người nhận mã QR có cần tạo tài khoản để xem không?</h4>
-          <p>Không cần. Bất kỳ ai quét mã QR hoặc mở đường dẫn công khai bạn gửi đều có thể xem trang kỷ niệm đẹp mắt ngay trên điện thoại hoặc máy tính.</p>
+          <p>Không cần. Ai quét ${termLink('mã QR', 'mã QR là gì')} hoặc mở đường link bạn gửi đều xem được ngay trên điện thoại hoặc máy tính.</p>
           <h4>Tôi có thể tự xóa tài khoản và dữ liệu của mình không?</h4>
-          <p>Có. Bạn có thể vào mục <strong>Cài đặt tài khoản</strong> trong Menu để gửi yêu cầu xóa tài khoản cùng dữ liệu theo Nghị định 13/2023/NĐ-CP.</p>
+          <p>Có. Bạn vào <strong>Cài đặt tài khoản</strong> trong Menu để gửi yêu cầu xóa tài khoản cùng dữ liệu theo ${termLink('Nghị định 13/2023/NĐ-CP', 'Nghị định 13/2023/NĐ-CP bảo vệ dữ liệu cá nhân là gì')}.</p>
         </div>
       </div>
     </div>`
@@ -638,7 +645,7 @@ export function init(context) {
           ${renderBrandLogoSvg({ size: 28, color: '#fff2a9' })}
           <span>Lưu Kỷ Niệm</span>
         </a>
-        <p class="skn-footer-tagline">Lưu giữ trọn vẹn từng khoảnh khắc đáng nhớ và chia sẻ trang kỷ niệm tinh tế qua đường dẫn &amp; mã QR.</p>
+        <p class="skn-footer-tagline">Lưu ảnh kỷ niệm riêng tư, chia sẻ qua link &amp; mã QR.</p>
         <ul class="skn-footer-contact">
           <li><span>Điện thoại / Zalo:</span> <strong>${escapeHtml(cfg.supportPhone || 'Đang cập nhật')}</strong></li>
           <li><span>Email:</span> ${emailDisplay}</li>
@@ -705,7 +712,7 @@ export function init(context) {
     cookieBannerEl.setAttribute('aria-label', 'Thông báo Cookie và lưu trữ cục bộ')
     cookieBannerEl.innerHTML = `<div class="skn-cookie-inner">
       <p>
-        <strong>Cookie &amp; quyền riêng tư:</strong> Lưu Kỷ Niệm sử dụng Cookie / LocalStorage thiết yếu để duy trì phiên đăng nhập và lưu tùy chọn giao diện của bạn — không theo dõi quảng cáo.
+        <strong>Cookie &amp; quyền riêng tư:</strong> Trang dùng bộ nhớ tạm để giữ đăng nhập và lưu giao diện, không theo dõi quảng cáo.
         <button type="button" class="skn-inline-link" data-open-legal="privacy">Chính sách bảo mật</button>
       </p>
       <div class="skn-cookie-actions">

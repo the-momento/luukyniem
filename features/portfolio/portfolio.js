@@ -448,7 +448,7 @@ function work() {
         return `<section class="empty-book-welcome guest-welcome-screen" aria-label="Chào mừng đến với Lưu Kỷ Niệm">
           <div class="welcome-inner">
             <h1>LƯU GIỮ TRỌN VẸN TỪNG KHOẢNH KHẮC</h1>
-            <p class="copy">Không gian lưu giữ ảnh kỷ niệm riêng tư và chia sẻ qua đường dẫn, mã QR tinh tế.<br/>Dùng thử trực tiếp ngay trên trình duyệt trước khi đăng ký lưu vĩnh viễn.</p>
+            <p class="copy">Lưu ảnh kỷ niệm riêng tư, chia sẻ qua link hoặc mã QR.<br/>Dùng thử ngay trước khi đăng ký.</p>
             <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
             ${defaultBgToggleHtml}
           </div>

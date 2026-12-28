@@ -1879,21 +1879,24 @@ body[data-page='circle'] .brand img {
 }
 
 .header-nav-link.is-cta {
-  opacity: 1;
-  border-color: rgba(255, 255, 255, 0.28);
-  background: #141210;
-  color: #ffffff;
+  opacity: 0.86;
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
 }
 
 .header-nav-link.is-cta:hover {
-  background: #2b2722;
-  border-color: rgba(255, 218, 54, 0.55);
-  color: #ffffff;
   opacity: 1;
+  border-color: color-mix(in srgb, currentColor 32%, transparent);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
 }
 
 .header-nav-link.is-cta[aria-current='page'] {
-  box-shadow: 0 0 0 2px color-mix(in srgb, #141210 26%, transparent);
+  opacity: 1;
+  border-color: color-mix(in srgb, currentColor 52%, transparent);
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  box-shadow: none;
 }
 
 .empty-book-welcome {
@@ -2383,13 +2386,18 @@ html.is-admin-workspace .mobile-bottom-nav {
   }
 
   .mobile-nav-item.is-cta {
-    color: #141210;
-    background: #ffda36;
+    color: rgba(246, 243, 235, 0.72);
+    background: transparent;
+  }
+
+  .mobile-nav-item.is-cta:hover {
+    color: #fffdf4;
+    background: rgba(255, 255, 255, 0.08);
   }
 
   .mobile-nav-item.is-cta[aria-current='page'] {
-    background: #ffe76e;
-    color: #141210;
+    color: #ffda36;
+    background: rgba(255, 218, 54, 0.12);
   }
 
   body:not([data-guest-view='1']) {

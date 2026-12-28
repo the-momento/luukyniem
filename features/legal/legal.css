@@ -356,6 +356,23 @@ html.has-skn-modal {
   text-underline-offset: 2px;
 }
 
+.skn-legal-doc a.skn-term-link {
+  color: #b45309;
+  font-weight: 600;
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
+  cursor: help;
+}
+
+.skn-legal-doc a.skn-term-link:hover,
+.skn-legal-doc a.skn-term-link:focus-visible {
+  color: #9a3412;
+  background: rgba(251, 191, 36, 0.2);
+  border-radius: 3px;
+  text-decoration-style: solid;
+}
+
 .skn-legal-doc code {
   background: #f3f4f6;
   color: #111827;
@@ -618,6 +635,14 @@ html.has-skn-modal {
   font-family: 'Be Vietnam Pro', system-ui, sans-serif;
   font-size: 0.82rem;
   line-height: 1.52;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.skn-cookie-banner :where(p, span, strong, em, a, button) {
+  font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
 }
 
 html.is-maintenance-mode .skn-cookie-banner,
@@ -646,6 +671,35 @@ html.is-admin-workspace .skn-cookie-banner {
   gap: 10px;
   flex-shrink: 0;
   flex-wrap: wrap;
+}
+
+.skn-cookie-actions .skn-btn {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 600;
+}
+
+.skn-cookie-banner .skn-btn-primary {
+  background: #f6f3eb;
+  border-color: #f6f3eb;
+  color: #141210;
+}
+
+.skn-cookie-banner .skn-btn-primary:hover {
+  background: #ffffff;
+  border-color: #ffffff;
+}
+
+.skn-cookie-banner .skn-btn-ghost {
+  background: transparent;
+  border-color: rgba(246, 243, 235, 0.36);
+  color: #f6f3eb;
+}
+
+.skn-cookie-banner .skn-btn-ghost:hover {
+  border-color: #f6f3eb;
+  background: rgba(246, 243, 235, 0.1);
+  color: #ffffff;
 }
 
 /* Guest public banner & share button */
