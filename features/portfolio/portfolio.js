@@ -1317,6 +1317,7 @@ let topMenuCloseTimer = 0
 
 function openTopMenu(scrollTargetSelector) {
   isTopMenuOpen = true
+  document.body.classList.add('is-top-menu-open')
   if (scrollTargetSelector && scrollTargetSelector.includes('Đồng hồ')) {
     openMenuSections.add('timers')
   }
@@ -1348,6 +1349,7 @@ function openTopMenu(scrollTargetSelector) {
 
 function closeTopMenu() {
   isTopMenuOpen = false
+  document.body.classList.remove('is-top-menu-open')
   editingTimerId = null
   timerNotice = ''
   topMenuDrawer?.classList.remove('is-open')
@@ -1962,6 +1964,8 @@ document.addEventListener('click', async (e) => {
   }
   const visBtn = e.target.closest('[data-studio-visibility]')
   if (visBtn) {
+    const advEl = main.querySelector('[data-studio-advanced]')
+    if (advEl) studioState.advancedOpen = advEl.open
     studioState.mediaVisibility = visBtn.dataset.studioVisibility === 'encrypted' ? 'encrypted' : 'public'
     render(true, true)
     return
@@ -2458,6 +2462,8 @@ document.addEventListener('click', async (e) => {
     render(true, true)
   }
   if (d.studioCat) {
+    const advEl = main.querySelector('[data-studio-advanced]')
+    if (advEl) studioState.advancedOpen = advEl.open
     studioState.category = d.studioCat
     if (studioState.category === 'solo') {
       studioState.shareMode = 'private'
@@ -2471,6 +2477,8 @@ document.addEventListener('click', async (e) => {
     return
   }
   if (d.studioShare) {
+    const advEl = main.querySelector('[data-studio-advanced]')
+    if (advEl) studioState.advancedOpen = advEl.open
     studioState.shareMode = d.studioShare
     render(true, true)
   }
@@ -2493,13 +2501,6 @@ document.addEventListener('click', async (e) => {
       const statusEl = main.querySelector('[data-studio-status]')
       if (statusEl) statusEl.textContent = studioState.status
     }
-  }
-  if (d.palette !== undefined) {
-    studioState.paletteIndex = Number(d.palette)
-    main.querySelectorAll('[data-palette]').forEach((btn) =>
-      btn.setAttribute('aria-pressed', btn === b),
-    )
-    syncStudioPreview()
   }
   if (d.setCover !== undefined) {
     studioState.coverIndex = Number(d.setCover)

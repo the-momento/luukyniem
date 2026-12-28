@@ -45,6 +45,7 @@ let studioState = {
   quote: '',
   targetAlbumId: '',
   status: '',
+  advancedOpen: false,
 }
 
 function resetStudioCreate(defaultCat = 'couple') {
@@ -73,6 +74,7 @@ function resetStudioCreate(defaultCat = 'couple') {
     quote: '',
     targetAlbumId: myOwned[0]?.id || '',
     status: '',
+    advancedOpen: false,
   }
 }
 
@@ -113,6 +115,7 @@ function loadAlbumIntoStudio(album) {
     quote: album.quote || '',
     targetAlbumId: album.id,
     status: '',
+    advancedOpen: true,
   }
 }
 
@@ -166,7 +169,6 @@ function renderSharedPicker() {
 }
 
 function studioPreviewHtml() {
-  const palette = PALETTES[studioState.paletteIndex] || PALETTES[0]
   const hasRealPhoto = Boolean(
     studioState.photos[studioState.coverIndex]?.previewSrc || studioState.photos[studioState.coverIndex]?.src,
   )
@@ -184,7 +186,6 @@ function studioPreviewHtml() {
       : studioState.shareMode === 'selected'
         ? `Chọn vài người (${catLabel})`
         : `Mọi người trong ${catLabel}`
-  const active = getMemberById(st.activeMemberId)
   return `<div class="preview-label"><span>Xem trước bìa album</span><span>${escapeHtml(shareLabel)}</span></div>
     <div class="live-preview">
       <div class="preview-img-wrap">
@@ -193,7 +194,7 @@ function studioPreviewHtml() {
       </div>
       <div class="preview-title">${escapeHtml(titleText)}</div>
       <div class="preview-meta">
-        <span>${escapeHtml(catLabel)} · ${escapeHtml(active.code)}</span>
+        <span>${escapeHtml(catLabel)}</span>
         <span>Xem album ↗</span>
       </div>
     </div>`
@@ -265,7 +266,7 @@ function renderStudioPage() {
       : `<p class="copy">${escapeHtml(active.name)} chưa sở hữu album nào. Hãy chuyển sang mục "Tạo album mới" nhé.</p>`
     : `<form class="studio-form" data-studio-form>
         <div class="studio-owner-note">
-          Chủ sở hữu album: <strong>${escapeHtml(active.name)} (${escapeHtml(active.code)})</strong> · <a href="#circle">Đổi người đăng</a>
+          Chủ sở hữu album: <strong>${escapeHtml(active.name)}</strong> · <a href="#circle">Đổi người đăng</a>
         </div>
 
         <label class="dropzone" data-dropzone>
@@ -287,8 +288,8 @@ function renderStudioPage() {
 
         <div class="field-row">
           <label class="studio-field">
-            <span>Tiêu đề album (không bắt buộc)</span>
-            <input name="title" maxlength="60" value="${escapeHtml(studioState.title)}" placeholder="Ví dụ: Phú Quốc 2026 (để trống sẽ tự đặt)" />
+            <span>Tiêu đề album</span>
+            <input name="title" maxlength="60" value="${escapeHtml(studioState.title)}" placeholder="Ví dụ: Phú Quốc 2026" />
           </label>
           <label class="studio-field">
             <span>Ngày kỷ niệm</span>
@@ -342,8 +343,8 @@ function renderStudioPage() {
           <textarea name="story" rows="4" maxlength="1800" placeholder="Kể lại đôi điều bạn muốn nhớ mãi về ngày hôm ấy…">${escapeHtml(studioState.story)}</textarea>
         </label>
 
-        <details class="studio-advanced" ${isEdit ? 'open' : ''}>
-          <summary>Tùy chọn nâng cao (mã hóa riêng tư, địa điểm, màu trang, trích dẫn…)</summary>
+        <details class="studio-advanced" data-studio-advanced ${studioState.advancedOpen ? 'open' : ''}>
+          <summary>Tùy chọn nâng cao (mã hóa riêng tư, địa điểm, trích dẫn…)</summary>
           <div class="studio-advanced-body">
             <div class="studio-field">
               <span>Chế độ bảo vệ tệp ảnh</span>
@@ -372,17 +373,6 @@ function renderStudioPage() {
                 <span>Những người trong ảnh</span>
                 <input name="people" maxlength="80" value="${escapeHtml(studioState.people)}" placeholder="Ví dụ: An (A) &amp; Bình (B)" />
               </label>
-            </div>
-
-            <div class="studio-field">
-              <span>Chọn màu nền tạp chí cho trang album</span>
-              <div class="swatch-row" role="group" aria-label="Màu nền album">
-                ${PALETTES.map(
-                  (pl, idx) => `<button type="button" class="swatch-btn" data-palette="${idx}" aria-label="${pl.name}" title="${pl.name}" aria-pressed="${studioState.paletteIndex === idx}" style="background:${pl.surface};">
-                    <span class="swatch-dot" style="background:${pl.color};"></span>
-                  </button>`,
-                ).join('')}
-              </div>
             </div>
 
             <label class="studio-field">
@@ -481,6 +471,13 @@ function teardownFloatingSubmit() {
 function bindFloatingSubmit() {
   teardownFloatingSubmit()
   attachPreviewFallback()
+  const advDetails = st.main?.querySelector('[data-studio-advanced]')
+  if (advDetails) {
+    advDetails.addEventListener('toggle', () => {
+      if (!advDetails.isConnected) return
+      studioState.advancedOpen = advDetails.open
+    })
+  }
   const btn = st.main?.querySelector('[data-studio-floating-submit]')
   const inlineBar = st.main?.querySelector('.studio-submit-bar')
   if (!btn || !inlineBar) return

@@ -849,7 +849,7 @@ body[data-page='edit'] .brand img {
   position: fixed;
   left: 50%;
   bottom: 24px;
-  z-index: 96;
+  z-index: 75;
   transform: translate(-50%, 24px) scale(0.94);
   opacity: 0;
   pointer-events: none;
@@ -871,6 +871,12 @@ body[data-page='edit'] .brand img {
   opacity: 1;
   pointer-events: auto;
   transform: translate(-50%, 0) scale(1);
+}
+body.is-top-menu-open .studio-floating-submit,
+body.is-top-menu-open .studio-floating-submit.is-visible {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 16px) scale(0.94);
 }
 .studio-floating-submit:hover {
   background: #27231e;
@@ -1862,20 +1868,31 @@ body[data-page='circle'] .brand img {
 }
 .shared-picker {
   background: #fffdf4;
-  border: 1.5px solid #141210;
-  padding: 1em;
+  color: #141210;
+  border: 1.5px solid rgba(20, 18, 16, 0.22);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.shared-picker .studio-status {
+  margin: 0;
+  font: 500 14px / 1.5 'Be Vietnam Pro', system-ui, sans-serif;
+  text-transform: none;
+  color: inherit;
 }
 .shared-picker-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
   margin-bottom: 0.9em;
-  font: 600 14px / 1.3 var(--grotesk);
+  font: 600 14px / 1.35 'Be Vietnam Pro', system-ui, sans-serif;
   text-transform: none;
 }
 .shared-picker-head button {
-  font: 600 13px / 1 var(--grotesk);
+  font: 600 13px / 1 'Be Vietnam Pro', system-ui, sans-serif;
   min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
 }
 .shared-picker-grid {
   display: grid;
@@ -1885,11 +1902,13 @@ body[data-page='circle'] .brand img {
 .shared-pick-card {
   display: flex;
   flex-direction: column;
-  gap: 0.4em;
+  gap: 0.45em;
   border: 1px solid rgba(20, 18, 16, 0.2);
-  padding: 0.4em;
+  border-radius: 10px;
+  padding: 6px;
   text-align: left;
   background: #fff;
+  color: #141210;
 }
 .shared-pick-card:hover {
   border-color: #141210;
@@ -1898,9 +1917,10 @@ body[data-page='circle'] .brand img {
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: cover;
+  border-radius: 6px;
 }
 .shared-pick-card span {
-  font: 500 12px / 1.25 var(--grotesk);
+  font: 500 12px / 1.3 'Be Vietnam Pro', system-ui, sans-serif;
   text-transform: none;
 }
 
