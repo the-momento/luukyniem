@@ -34,21 +34,26 @@ export function createMediaRecord(input) {
   const rawUrl = String(input?.url || '').trim()
   const safeUrl = provider === 'r2' && /^https?:\/\//i.test(rawUrl) ? rawUrl : ''
 
-  return {
+  const width = Number(input?.width || 0)
+  const height = Number(input?.height || 0)
+  const sizeBytes = Number(input?.sizeBytes || 0)
+
+  const record = {
     id: generateSecureId('med', 24),
     provider,
     path: safePath,
-    url: safeUrl || undefined,
     isEncrypted,
     iv: isEncrypted ? String(input?.iv || '') : '',
     mimeType: String(input?.mimeType || 'application/octet-stream'),
     keyId: isEncrypted ? String(input?.keyId || '') : '',
     resourceType: input?.resourceType || 'image',
-    width: Number(input?.width || 0) || undefined,
-    height: Number(input?.height || 0) || undefined,
-    sizeBytes: Number(input?.sizeBytes || 0) || undefined,
     sanitized: Boolean(input?.sanitized),
   }
+  if (safeUrl) record.url = safeUrl
+  if (width > 0) record.width = width
+  if (height > 0) record.height = height
+  if (sizeBytes > 0) record.sizeBytes = sizeBytes
+  return record
 }
 
 export function isMediaRecord(value) {

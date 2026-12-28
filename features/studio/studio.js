@@ -86,13 +86,47 @@ function loadAlbumIntoStudio(album) {
   const gallery =
     Array.isArray(album.gallery) && album.gallery.length
       ? album.gallery.map((g) => ({
-          src: g.src,
+          src:
+            g.remoteSrc ||
+            (typeof g.src === 'string' && !g.src.startsWith('blob:') ? g.src : '') ||
+            g.media?.url ||
+            '',
+          remoteSrc:
+            g.remoteSrc ||
+            (typeof g.src === 'string' && !g.src.startsWith('blob:') ? g.src : '') ||
+            g.media?.url ||
+            '',
+          previewSrc: g.previewSrc || g.src || g.media?.url || '',
           caption: g.caption || '',
           alt: g.alt || g.caption || '',
           credit: g.credit || '',
+          media: g.media || null,
         }))
-      : [{ src: album.cover, caption: album.title, alt: album.alt || album.title, credit: '' }]
-  const coverIdx = Math.max(0, gallery.findIndex((g) => g.src === album.cover))
+      : [
+          {
+            src:
+              (typeof album.cover === 'string' && !album.cover.startsWith('blob:')
+                ? album.cover
+                : '') ||
+              album.coverMedia?.url ||
+              '',
+            remoteSrc:
+              (typeof album.cover === 'string' && !album.cover.startsWith('blob:')
+                ? album.cover
+                : '') ||
+              album.coverMedia?.url ||
+              '',
+            previewSrc: album.cover || album.coverMedia?.url || '',
+            caption: album.title,
+            alt: album.alt || album.title,
+            credit: '',
+            media: album.coverMedia || null,
+          },
+        ]
+  const coverIdx = Math.max(
+    0,
+    gallery.findIndex((g) => g.previewSrc === album.cover || g.src === album.cover),
+  )
 
   studioState = {
     mode: 'edit',
@@ -574,11 +608,18 @@ async function handleStudioFiles(fileList) {
           mimeType: cleanFile.type || 'image/webp',
           skipSanitize: true,
         })
-        const resolvedUrl = mediaRecord.url || (await MemoryStore.getMediaUrl(mediaRecord))
-        const previewSrc = isEncrypted ? await MemoryStore.getMediaUrl(mediaRecord) : resolvedUrl
+        const permanentUrl =
+          mediaRecord.url && !String(mediaRecord.url).startsWith('blob:')
+            ? String(mediaRecord.url)
+            : ''
+        const previewSrc =
+          isEncrypted || !permanentUrl
+            ? await MemoryStore.getMediaUrl(mediaRecord)
+            : permanentUrl
         const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
         studioState.photos.push({
-          src: resolvedUrl,
+          src: permanentUrl,
+          remoteSrc: permanentUrl,
           previewSrc,
           caption: baseName || `Ảnh ${studioState.photos.length + 1}`,
           alt: baseName || 'Ảnh kỷ niệm',

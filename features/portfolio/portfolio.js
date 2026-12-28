@@ -129,6 +129,35 @@ function syncActiveDataset() {
   }
 }
 
+function isOwnedByCurrentMember(album) {
+  if (!album) return false
+  const ownerId = album.ownerId
+  if (!ownerId) return false
+  if (ownerId === activeMemberId) return true
+  const currentUid = context.state?.currentUser?.uid
+  return Boolean(currentUid && ownerId === currentUid)
+}
+
+async function hydrateLoadedAlbums(list) {
+  if (typeof MemoryStore.hydrateAlbumsMedia !== 'function') return Array.isArray(list) ? list : []
+  return MemoryStore.hydrateAlbumsMedia(list)
+}
+
+function renderSyncWarningBanner(activeAlbum = null) {
+  if (sampleMode) return ''
+  const messages = []
+  const syncWarn =
+    typeof MemoryStore.getLastSyncWarning === 'function' ? MemoryStore.getLastSyncWarning() : ''
+  if (syncWarn) messages.push(syncWarn)
+  if (Array.isArray(activeAlbum?.mediaErrors) && activeAlbum.mediaErrors.length) {
+    messages.push(activeAlbum.mediaErrors[0])
+  }
+  if (!messages.length) return ''
+  return `<div class="sample-mode-banner" role="alert">
+    <span>${escapeHtml(messages[0])}</span>
+  </div>`
+}
+
 function renderSampleBanner() {
   if (!sampleMode) return ''
   return `<div class="sample-mode-banner" role="status">
@@ -502,7 +531,7 @@ function work() {
       <a href="#post" class="action">+ Đăng kỷ niệm ngay <span class="up"></span></a>
     </section>${homeSpreads()}`
   }
-  return `${renderSampleBanner()}<section class="gallery" aria-label="Album kỷ niệm nổi bật" aria-roledescription="carousel">
+  return `${renderSampleBanner()}${renderSyncWarningBanner()}<section class="gallery" aria-label="Album kỷ niệm nổi bật" aria-roledescription="carousel">
     <a class="slide"></a>
     <div class="controls">
       <div class="left-controls">
@@ -538,8 +567,8 @@ function select(pos, dir = 1) {
   slide.classList.toggle('reverse', dir < 0)
   const catText = p.categoryLabel || CATEGORY_MAP[p.category] || 'Kỷ niệm'
   const ownerNote =
-    p.ownerId === activeMemberId
-      ? `Của ${getMemberDisplay(p.ownerId)}`
+    isOwnedByCurrentMember(p)
+      ? `Của ${getMemberDisplay(activeMemberId)}`
       : `Từ ${getMemberDisplay(p.ownerId)}`
   slide.innerHTML = `<div class="frame"><img class="cover" src="${escapeHtml(p.cover)}" alt="${escapeHtml(p.alt || p.title)}" fetchpriority="high"></div>
     <h1>${lettering(p.title)}</h1>
@@ -590,7 +619,7 @@ function renderIndexRows() {
   }
   return list
     .map((p, i) => {
-      const isMine = p.ownerId === activeMemberId
+      const isMine = isOwnedByCurrentMember(p)
       return `<div class="row-wrap" style="--i:${i}">
         <a href="#case/${escapeHtml(p.id)}" class="row">
           <span>${num(i + 1)}</span>
@@ -1540,7 +1569,7 @@ function render(initial = false, keepScroll = false) {
     page = 'case'
     const idx = projects.findIndex((p) => p.id === caseId)
     if (idx >= 0) current = idx
-  } else if (editAlbum && editAlbum.ownerId === activeMemberId && !sampleMode) {
+  } else if (editAlbum && isOwnedByCurrentMember(editAlbum) && !sampleMode) {
     page = 'edit'
     if (studioState.mode !== 'edit' || studioState.editingId !== editAlbum.id) {
       loadAlbumIntoStudio(editAlbum)
@@ -1579,7 +1608,7 @@ function render(initial = false, keepScroll = false) {
       name = context.state?.currentUser ? getMemberDisplay(activeMemberId) : ''
       break
     case 'index':
-      main.innerHTML = `${renderSampleBanner()}${indexPage()}`
+      main.innerHTML = `${renderSampleBanner()}${renderSyncWarningBanner()}${indexPage()}`
       name = 'Mục lục kỷ niệm'
       break
     case 'circle':
@@ -1588,7 +1617,7 @@ function render(initial = false, keepScroll = false) {
       break
     case 'case':
       if (activeAlbum) {
-        main.innerHTML = `${renderSampleBanner()}${study(activeAlbum)}`
+        main.innerHTML = `${renderSampleBanner()}${renderSyncWarningBanner(activeAlbum)}${study(activeAlbum)}`
         name = activeAlbum.title
       } else {
         main.innerHTML = `<div class="lost">
@@ -1618,7 +1647,7 @@ function render(initial = false, keepScroll = false) {
       name = page === 'edit' ? 'Sửa album' : 'Đăng ảnh'
       break
     case 'contact':
-      main.innerHTML = `${renderSampleBanner()}${contact(guestbookNotes)}`
+      main.innerHTML = `${renderSampleBanner()}${renderSyncWarningBanner()}${contact(guestbookNotes)}`
       name = 'Lưu bút'
       break
     default:
@@ -1834,7 +1863,11 @@ main.addEventListener('submit', async (e) => {
       const headEl = main.querySelector('.saved-notes-head h2')
       if (headEl) headEl.textContent = `Những dòng đã lưu (${num(guestbookNotes.length)})`
       form.reset()
-      if (status) status.textContent = `Đã ghim lời nhắn của ${entry.sender} lên sổ lưu bút!`
+      if (status) {
+        status.textContent = entry.cloudError
+          ? `Đã lưu tạm trên máy. ${entry.cloudError}`
+          : `Đã ghim lời nhắn của ${entry.sender} lên sổ lưu bút!`
+      }
     } catch (err) {
       if (status) status.textContent = err.message || 'Không thể lưu lời nhắn.'
     }
@@ -1853,12 +1886,12 @@ main.addEventListener('submit', async (e) => {
         if (status) status.textContent = 'Trang mẫu chỉ đọc — hãy quay về trang của tôi để thêm ảnh.'
         return
       }
-      await MemoryStore.addPhotosToAlbum(targetId, studioState.photos)
-      userAlbums = await MemoryStore.getAllAlbums()
+      const appendRes = await MemoryStore.addPhotosToAlbum(targetId, studioState.photos)
+      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
       studioState.photos = []
-      studioState.status = ''
+      studioState.status = appendRes?.cloudError || ''
       history.pushState({}, '', '#case/' + targetId)
       changePage()
     } catch (err) {
@@ -1902,12 +1935,21 @@ main.addEventListener('submit', async (e) => {
       allAlbums.reduce((max, a) => Math.max(max, Number(a.storyNo || 0)), 0) + 1
 
     const isSolo = studioState.category === 'solo'
+    const pickPermanentSrc = (ph) =>
+      (typeof ph?.remoteSrc === 'string' && !ph.remoteSrc.startsWith('blob:') ? ph.remoteSrc : '') ||
+      (typeof ph?.src === 'string' && !ph.src.startsWith('blob:') ? ph.src : '') ||
+      (ph?.media?.url && !String(ph.media.url).startsWith('blob:') ? String(ph.media.url) : '') ||
+      ''
     const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0]
     const album = {
       ...(existing || {}),
       id,
       storyNo: nextStoryNo,
-      ownerId: existing?.ownerId || activeMemberId,
+      ownerId:
+        existing?.ownerId ||
+        (context.state?.currentUser?.isCloud && context.state?.currentUser?.uid
+          ? context.state.currentUser.uid
+          : activeMemberId),
       shareMode: isSolo ? 'private' : studioState.shareMode,
       allowedMembers:
         !isSolo && studioState.shareMode === 'selected' ? [...studioState.allowedMembers] : [],
@@ -1921,7 +1963,7 @@ main.addEventListener('submit', async (e) => {
       people: String(data.get('people') || getMemberDisplay(activeMemberId)).trim(),
       surface: palette.surface,
       color: palette.color,
-      cover: coverPhoto.src,
+      cover: pickPermanentSrc(coverPhoto),
       coverMedia: coverPhoto.media || null,
       mediaVisibility: isSolo ? 'encrypted' : studioState.mediaVisibility || 'public',
       alt: coverPhoto.caption || title,
@@ -1929,7 +1971,7 @@ main.addEventListener('submit', async (e) => {
       story: String(data.get('story') || '').trim(),
       quote: String(data.get('quote') || '').trim(),
       gallery: studioState.photos.map((ph) => ({
-        src: ph.src,
+        src: pickPermanentSrc(ph),
         caption: ph.credit ? `${ph.caption || title} (từ ${ph.credit})` : ph.caption || title,
         alt: ph.caption || title,
         credit: ph.credit || '',
@@ -1940,7 +1982,7 @@ main.addEventListener('submit', async (e) => {
     try {
       await MemoryStore.saveAlbum(album)
       sampleMode = false
-      userAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
       resetStudioCreate(studioState.category)
@@ -2500,7 +2542,7 @@ document.addEventListener('click', async (e) => {
   if (d.confirmDelete) {
     if (sampleMode) return
     await MemoryStore.deleteAlbum(d.confirmDelete)
-    userAlbums = await MemoryStore.getAllAlbums()
+    userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
     syncActiveDataset()
     refreshProjects()
     current = 0
@@ -2513,7 +2555,7 @@ document.addEventListener('click', async (e) => {
     if (sampleMode) return
     try {
       await MemoryStore.removePhotoFromAlbum(d.albumId, Number(d.removePhoto))
-      userAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
       render(true, true)
@@ -2528,7 +2570,7 @@ document.addEventListener('click', async (e) => {
   // Studio controls
   if (d.studioMode) {
     studioState.mode = d.studioMode
-    const myOwned = allAlbums.filter((a) => a.ownerId === activeMemberId)
+    const myOwned = allAlbums.filter((a) => isOwnedByCurrentMember(a))
     studioState.targetAlbumId = myOwned[0]?.id || ''
     studioState.status = ''
     render(true, true)
@@ -2691,7 +2733,7 @@ main.addEventListener('change', async (e) => {
     if (sampleMode) return
     const albumId = e.target.dataset.quickShare
     const target = userAlbums.find((a) => a.id === albumId)
-    if (target && target.ownerId === activeMemberId && target.category !== 'solo') {
+    if (target && isOwnedByCurrentMember(target) && target.category !== 'solo') {
       const nextMode = e.target.value
       const linkedInScope = getScopeMembersLinked(target.category, activeMemberId)
       const allowed =
@@ -2699,7 +2741,7 @@ main.addEventListener('change', async (e) => {
           ? linkedInScope.slice(0, 1).map((m) => m.id)
           : target.allowedMembers || []
       await MemoryStore.saveAlbum({ ...target, shareMode: nextMode, allowedMembers: allowed })
-      userAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
       render(true, true)
@@ -2711,9 +2753,9 @@ main.addEventListener('change', async (e) => {
     if (sampleMode) return
     const albumId = e.target.dataset.quickReuse
     const target = userAlbums.find((a) => a.id === albumId)
-    if (target && target.ownerId === activeMemberId) {
+    if (target && isOwnedByCurrentMember(target)) {
       await MemoryStore.saveAlbum({ ...target, allowPhotoReuse: e.target.checked })
-      userAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
     }
@@ -2725,12 +2767,12 @@ main.addEventListener('change', async (e) => {
     const albumId = e.target.dataset.quickAllow
     const memberId = e.target.value
     const target = userAlbums.find((a) => a.id === albumId)
-    if (target && target.ownerId === activeMemberId) {
+    if (target && isOwnedByCurrentMember(target)) {
       const set = new Set(Array.isArray(target.allowedMembers) ? target.allowedMembers : [])
       if (e.target.checked) set.add(memberId)
       else set.delete(memberId)
       await MemoryStore.saveAlbum({ ...target, allowedMembers: [...set] })
-      userAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
     }
@@ -2754,7 +2796,7 @@ main.addEventListener('change', async (e) => {
     }
     if (newPhotos.length) {
       await MemoryStore.addPhotosToAlbum(albumId, newPhotos)
-      userAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       syncActiveDataset()
       refreshProjects()
       render(true, true)
@@ -2770,7 +2812,7 @@ main.addEventListener('change', async (e) => {
     try {
       const text = await file.text()
       await MemoryStore.importBackup(text)
-      userAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
       members = await MemoryStore.getMembers()
       memberLinks = await MemoryStore.getLinks()
       hiddenMap = await MemoryStore.getHiddenMap()
@@ -3361,32 +3403,35 @@ async function bootstrap() {
       loadedActiveId,
       loadedNotes,
     ] = await Promise.all([
-      MemoryStore.getAllAlbums(),
+      MemoryStore.getAllAlbums({ syncCloud: true }),
       MemoryStore.getMembers(),
       MemoryStore.getLinks(),
       MemoryStore.getHiddenMap(),
       MemoryStore.getThemesMap(),
       MemoryStore.getMemberPrefsMap(),
       MemoryStore.getActiveMemberId(),
-      MemoryStore.getGuestbook(),
+      MemoryStore.getGuestbook({ syncCloud: true }),
     ])
+    const hydratedAlbums = await hydrateLoadedAlbums(loadedAlbums)
 
     const changed =
-      loadedAlbums.length !== userAlbums.length ||
+      hydratedAlbums.length !== userAlbums.length ||
+      loadedNotes.length !== userGuestbookNotes.length ||
       loadedMembers.length !== members.length ||
       JSON.stringify(loadedLinks) !== JSON.stringify(memberLinks) ||
       JSON.stringify(loadedThemes) !== JSON.stringify(themesMap) ||
       JSON.stringify(loadedPrefs) !== JSON.stringify(memberPrefsMap) ||
       loadedActiveId !== activeMemberId ||
       Object.keys(loadedHidden).length > 0 ||
-      loadedAlbums.some(
+      hydratedAlbums.some(
         (a, i) =>
           a.id !== userAlbums[i]?.id ||
           a.updatedAt !== userAlbums[i]?.updatedAt ||
-          a.shareMode !== userAlbums[i]?.shareMode,
+          a.shareMode !== userAlbums[i]?.shareMode ||
+          a.cover !== userAlbums[i]?.cover,
       )
 
-    userAlbums = loadedAlbums
+    userAlbums = hydratedAlbums
     userGuestbookNotes = loadedNotes
     syncActiveDataset()
     members = loadedMembers
@@ -3470,7 +3515,8 @@ async function bootstrap() {
       exitOwnerGuestPreview()
     },
     async reloadAlbums() {
-      userAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums({ syncCloud: true }))
+      userGuestbookNotes = await MemoryStore.getGuestbook({ syncCloud: true })
       syncActiveDataset()
       refreshProjects()
       render(true, true)

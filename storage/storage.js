@@ -57,6 +57,7 @@ import {
 import { createR2Provider } from './providers/r2Provider.js'
 
 const objectUrlCache = new Map()
+const inFlightMediaUrls = new Map()
 const GLOBAL_META_KEYS = new Set(['skn_active_session_v1', 'skn_local_accounts_v1'])
 
 function clearObjectUrlCache() {
@@ -68,6 +69,30 @@ function clearObjectUrlCache() {
     }
   }
   objectUrlCache.clear()
+  inFlightMediaUrls.clear()
+}
+
+function toTimestampMs(value, fallback = 0) {
+  if (value == null) return fallback
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value?.toMillis === 'function') return value.toMillis()
+  if (typeof value?.seconds === 'number') return value.seconds * 1000
+  const parsed = Date.parse(String(value))
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function extractReadableSyncError(err, fallback = 'Không thể đồng bộ dữ liệu Cloud.') {
+  if (!err) return fallback
+  const raw = err instanceof Error ? err.message : String(err)
+  if (raw.startsWith('{') && raw.includes('"operationType"')) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (parsed?.error) return String(parsed.error)
+    } catch {
+      // keep raw
+    }
+  }
+  return raw || fallback
 }
 
 export function createStorageAdapter(deps = {}) {
@@ -86,6 +111,15 @@ export function createStorageAdapter(deps = {}) {
 
   let useCloudAuth = false
   let activeUid = null
+  let lastSyncWarning = ''
+
+  function getLastSyncWarning() {
+    return lastSyncWarning
+  }
+
+  function clearLastSyncWarning() {
+    lastSyncWarning = ''
+  }
 
   function getMeta(key, fallback) {
     if (GLOBAL_META_KEYS.has(key)) return getGlobalMeta(key, fallback)
@@ -234,7 +268,14 @@ export function createStorageAdapter(deps = {}) {
       if (useCloudAuth && activeUid) {
         try {
           keyId = await firebase.saveMediaKey(keyDoc)
-        } catch {
+          await local.saveMediaKey({ ...keyDoc, id: keyId }).catch(() => {})
+        } catch (err) {
+          if (uploaded.provider === 'r2') {
+            const detail = extractReadableSyncError(err, 'Lỗi quyền hoặc kết nối Firestore.')
+            throw new Error(
+              `Không thể lưu khóa giải mã lên Cloud nên chưa thể dùng ảnh này trên thiết bị khác (${detail}). Vui lòng thử lại.`,
+            )
+          }
           await local.saveMediaKey(keyDoc)
         }
       } else {
@@ -297,54 +338,182 @@ export function createStorageAdapter(deps = {}) {
 
     const cacheKey = `${mediaRecord.provider}:${mediaRecord.path}:${mediaRecord.keyId || ''}`
     if (objectUrlCache.has(cacheKey)) return objectUrlCache.get(cacheKey)
+    if (inFlightMediaUrls.has(cacheKey)) return inFlightMediaUrls.get(cacheKey)
 
-    // Trường hợp tệp CÔNG KHAI (Public)
-    if (!mediaRecord.isEncrypted) {
-      if (mediaRecord.provider === 'r2') {
-        return r2.buildUrl(mediaRecord)
+    const resolvePromise = (async () => {
+      // Trường hợp tệp CÔNG KHAI (Public)
+      if (!mediaRecord.isEncrypted) {
+        if (mediaRecord.provider === 'r2') {
+          return r2.buildUrl(mediaRecord)
+        }
+        const blob = await local.loadMediaBinary(mediaRecord.path)
+        if (!blob) return ''
+        const url = URL.createObjectURL(blob)
+        objectUrlCache.set(cacheKey, url)
+        return url
       }
-      const blob = await local.loadMediaBinary(mediaRecord.path)
-      if (!blob) return ''
-      const url = URL.createObjectURL(blob)
-      objectUrlCache.set(cacheKey, url)
-      return url
-    }
 
-    // Trường hợp tệp RIÊNG TƯ / MÃ HÓA (Private Encrypted - AES-GCM)
-    let keyRec = null
-    if (useCloudAuth && activeUid && mediaRecord.keyId) {
+      // Trường hợp tệp RIÊNG TƯ / MÃ HÓA (Private Encrypted - AES-GCM)
+      let keyRec = null
+      let cloudKeyErr = null
+      if (useCloudAuth && activeUid && mediaRecord.keyId) {
+        try {
+          keyRec = await firebase.loadMediaKey(mediaRecord.keyId)
+          if (keyRec?.keyBase64) {
+            await local.saveMediaKey({ ...keyRec, id: keyRec.id || mediaRecord.keyId }).catch(() => {})
+          }
+        } catch (err) {
+          cloudKeyErr = err
+          keyRec = null
+        }
+      }
+      if (!keyRec && mediaRecord.keyId) {
+        keyRec = await local.loadMediaKey(mediaRecord.keyId)
+      }
+      if (!keyRec?.keyBase64) {
+        if (cloudKeyErr) {
+          const detail = extractReadableSyncError(cloudKeyErr, 'Không tải được khóa giải mã từ Cloud.')
+          throw new Error(`Không tải được khóa giải mã cho ảnh riêng tư (${detail}).`)
+        }
+        throw new Error('Không có quyền hoặc không tìm thấy khóa giải mã cho tệp riêng tư này.')
+      }
+
+      const providerImpl = getProviderByName(mediaRecord.provider)
+      let cipherData
       try {
-        keyRec = await firebase.loadMediaKey(mediaRecord.keyId)
-      } catch {
-        keyRec = null
+        cipherData =
+          mediaRecord.provider === 'local'
+            ? await local.loadMediaBinary(mediaRecord.path)
+            : await providerImpl.fetchBinary(mediaRecord)
+      } catch (err) {
+        const detail = extractReadableSyncError(err, 'Không thể tải tệp ảnh mã hóa từ kho lưu trữ.')
+        throw new Error(`Không tải được dữ liệu ảnh riêng tư (${detail}).`)
       }
-    }
-    if (!keyRec && mediaRecord.keyId) {
-      keyRec = await local.loadMediaKey(mediaRecord.keyId)
-    }
-    if (!keyRec?.keyBase64) {
-      throw new Error('Không có quyền hoặc không tìm thấy khóa giải mã cho tệp riêng tư này.')
-    }
 
-    const providerImpl = getProviderByName(mediaRecord.provider)
-    const cipherData =
-      mediaRecord.provider === 'local'
-        ? await local.loadMediaBinary(mediaRecord.path)
-        : await providerImpl.fetchBinary(mediaRecord)
+      if (!cipherData) {
+        throw new Error('Không tìm thấy dữ liệu tệp đã mã hóa.')
+      }
 
-    if (!cipherData) {
-      throw new Error('Không tìm thấy dữ liệu tệp đã mã hóa.')
+      const decrypted = await decryptMediaPayload(cipherData, {
+        keyBase64: keyRec.keyBase64,
+        iv: mediaRecord.iv || keyRec.iv,
+        mimeType: mediaRecord.mimeType || keyRec.mimeType,
+      })
+
+      const blobUrl = URL.createObjectURL(decrypted.blob)
+      objectUrlCache.set(cacheKey, blobUrl)
+      return blobUrl
+    })()
+
+    inFlightMediaUrls.set(cacheKey, resolvePromise)
+    try {
+      return await resolvePromise
+    } finally {
+      inFlightMediaUrls.delete(cacheKey)
     }
+  }
 
-    const decrypted = await decryptMediaPayload(cipherData, {
-      keyBase64: keyRec.keyBase64,
-      iv: mediaRecord.iv || keyRec.iv,
-      mimeType: mediaRecord.mimeType || keyRec.mimeType,
+  function normalizeCloudAlbumRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null
+    const isSolo = raw.category === 'solo'
+    const coverMedia =
+      raw.coverMedia && typeof raw.coverMedia === 'object' && isMediaRecord(raw.coverMedia)
+        ? raw.coverMedia
+        : null
+    const rawGallery = Array.isArray(raw.gallery) ? raw.gallery : []
+    const gallery = rawGallery.map((ph) => {
+      if (!ph || typeof ph !== 'object') return ph
+      const mediaObj = ph.media && typeof ph.media === 'object' && isMediaRecord(ph.media) ? ph.media : null
+      const rawSrc = typeof ph.src === 'string' && !ph.src.startsWith('blob:') ? ph.src.trim() : ''
+      const mediaUrl = mediaObj && !mediaObj.isEncrypted ? r2.buildUrl(mediaObj) : ''
+      return {
+        ...ph,
+        src: rawSrc || mediaUrl || '',
+        media: mediaObj,
+      }
     })
+    const coverUrlFromMedia =
+      raw.coverMedia?.url && !String(raw.coverMedia.url).startsWith('blob:')
+        ? String(raw.coverMedia.url).trim()
+        : coverMedia && !coverMedia.isEncrypted
+          ? r2.buildUrl(coverMedia)
+          : ''
+    const firstValidSrc = gallery.find((ph) => ph?.src)?.src || ''
+    const cover =
+      (typeof raw.cover === 'string' && !raw.cover.startsWith('blob:') && raw.cover.trim()) ||
+      coverUrlFromMedia ||
+      firstValidSrc ||
+      ''
+    const allowedUids = isSolo
+      ? []
+      : Array.isArray(raw.allowedUids)
+        ? raw.allowedUids
+        : Array.isArray(raw.allowedMembers)
+          ? raw.allowedMembers
+          : []
+    return {
+      ...raw,
+      cover,
+      coverMedia,
+      gallery,
+      shareMode: isSolo ? 'private' : raw.shareMode || 'linked',
+      allowedMembers: isSolo ? [] : allowedUids,
+      allowedUids,
+      allowPhotoReuse: isSolo ? false : raw.allowPhotoReuse !== false,
+      mediaVisibility: isSolo
+        ? 'encrypted'
+        : raw.mediaVisibility || (coverMedia?.isEncrypted ? 'encrypted' : 'public'),
+      createdAt: toTimestampMs(raw.createdAt, Date.now()),
+      updatedAt: toTimestampMs(raw.updatedAt, toTimestampMs(raw.createdAt, Date.now())),
+      cloudSynced: true,
+    }
+  }
 
-    const blobUrl = URL.createObjectURL(decrypted.blob)
-    objectUrlCache.set(cacheKey, blobUrl)
-    return blobUrl
+  async function hydrateAlbumMedia(album) {
+    if (!album || typeof album !== 'object') return album
+    const mediaErrors = []
+    const resolveSlot = async (rawSrc, mediaObj, label) => {
+      const cleanRaw = typeof rawSrc === 'string' ? rawSrc.trim() : ''
+      if (mediaObj && isMediaRecord(mediaObj)) {
+        if (mediaObj.isEncrypted || mediaObj.provider === 'local') {
+          try {
+            const resolved = await getMediaUrl(mediaObj)
+            if (resolved) return resolved
+          } catch (err) {
+            mediaErrors.push(err?.message || `Không thể giải mã ${label}.`)
+            return ''
+          }
+        }
+        const direct = r2.buildUrl(mediaObj)
+        if (direct) return direct
+      }
+      if (cleanRaw && !cleanRaw.startsWith('blob:')) return cleanRaw
+      return cleanRaw
+    }
+
+    const rawGallery = Array.isArray(album.gallery) ? album.gallery : []
+    const gallery = await Promise.all(
+      rawGallery.map(async (ph, idx) => {
+        if (!ph || typeof ph !== 'object') return ph
+        const resolvedSrc = await resolveSlot(ph.src, ph.media, `ảnh ${idx + 1}`)
+        return {
+          ...ph,
+          remoteSrc: typeof ph.src === 'string' && !ph.src.startsWith('blob:') ? ph.src : ph.remoteSrc || '',
+          src: resolvedSrc,
+        }
+      }),
+    )
+
+    let cover = await resolveSlot(album.cover, album.coverMedia, 'ảnh bìa')
+    if (!cover && gallery[0]?.src) cover = gallery[0].src
+    const result = { ...album, cover, gallery }
+    if (mediaErrors.length) result.mediaErrors = [...new Set(mediaErrors)]
+    return result
+  }
+
+  async function hydrateAlbumsMedia(albums) {
+    if (!Array.isArray(albums)) return []
+    return Promise.all(albums.map((a) => hydrateAlbumMedia(a)))
   }
 
   async function saveRecord(data, options = {}) {
@@ -1209,19 +1378,24 @@ export function createStorageAdapter(deps = {}) {
     return map
   }
 
-  function canMemberAccessAlbum(album, viewerId, links) {
+  function canMemberAccessAlbum(album, viewerId, links, extraViewerUid = null) {
     if (!album) return false
     const ownerId = album.ownerId || seedData.members?.[0]?.id || 'member-a'
+    const viewerUid = extraViewerUid || (useCloudAuth ? activeUid : null)
     if (ownerId === viewerId) return true
+    if (viewerUid && ownerId === viewerUid) return true
     if (album.category === 'solo') return false
     const mode = album.shareMode || 'linked'
     if (mode === 'private') return false
     if (!getSharedScopes().includes(album.category)) return false
+    if (viewerUid && Array.isArray(album.allowedUids) && album.allowedUids.includes(viewerUid)) {
+      return true
+    }
     if (!areLinked(links, album.category, ownerId, viewerId)) return false
     if (mode === 'linked') return true
     if (mode === 'selected') {
       const allowed = Array.isArray(album.allowedMembers) ? album.allowedMembers : []
-      return allowed.includes(viewerId)
+      return allowed.includes(viewerId) || Boolean(viewerUid && allowed.includes(viewerUid))
     }
     return false
   }
@@ -1252,7 +1426,7 @@ export function createStorageAdapter(deps = {}) {
     }))
   }
 
-  async function getAllAlbums({ includeSeeds = false } = {}) {
+  async function getAllAlbums({ includeSeeds = false, syncCloud = false } = {}) {
     await ensureSchemaV3()
     const saved = await idbGetAll(STORES.albums)
     const deleted = new Set(await getDeletedSeedIds())
@@ -1260,6 +1434,34 @@ export function createStorageAdapter(deps = {}) {
     const seeds = seedData.albums || []
     const seedIds = new Set(seeds.map((s) => s.id))
     const defaultOwner = seedData.members?.[0]?.id || 'member-a'
+
+    if (syncCloud && useCloudAuth && activeUid && typeof firebase.listAlbumsForUser === 'function') {
+      try {
+        const cloudRaw = await firebase.listAlbumsForUser(activeUid)
+        if (Array.isArray(cloudRaw)) {
+          for (const raw of cloudRaw) {
+            const normalized = normalizeCloudAlbumRecord(raw)
+            if (!normalized?.id || seedIds.has(normalized.id)) continue
+            const localRec = savedMap.get(normalized.id)
+            const localUpdated = toTimestampMs(localRec?.updatedAt, 0)
+            const cloudUpdated = toTimestampMs(normalized.updatedAt, 0)
+            if (!localRec || cloudUpdated >= localUpdated) {
+              const merged = {
+                ...(localRec || {}),
+                ...normalized,
+                status: normalized.status || localRec?.status || 'active',
+              }
+              savedMap.set(merged.id, merged)
+              await idbPut(STORES.albums, merged).catch(() => {})
+            }
+          }
+          lastSyncWarning = ''
+        }
+      } catch (err) {
+        const detail = extractReadableSyncError(err, 'Lỗi kết nối Firestore.')
+        lastSyncWarning = `Chưa đồng bộ được album từ Cloud (${detail}). Đang hiển thị bản lưu trên máy.`
+      }
+    }
 
     const mergedSeeds = includeSeeds
       ? seeds
@@ -1298,6 +1500,7 @@ export function createStorageAdapter(deps = {}) {
     }
 
     const customAlbums = [...savedMap.values()]
+      .filter((a) => a && a.status !== 'trash')
       .map((a) => {
         const isSolo = a.category === 'solo'
         return {
@@ -1308,7 +1511,7 @@ export function createStorageAdapter(deps = {}) {
           allowPhotoReuse: isSolo ? false : a.allowPhotoReuse !== false,
         }
       })
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .sort((a, b) => toTimestampMs(b.createdAt, 0) - toTimestampMs(a.createdAt, 0))
 
     return [...customAlbums, ...mergedSeeds]
   }
@@ -1316,9 +1519,34 @@ export function createStorageAdapter(deps = {}) {
   async function saveAlbum(album) {
     const isSolo = album.category === 'solo'
     const defaultOwner = seedData.members?.[0]?.id || 'member-a'
+    const sanitizePersistedSrc = (raw) => {
+      const s = String(raw || '').trim()
+      return s.startsWith('blob:') ? '' : s
+    }
+    const cleanGallery = (Array.isArray(album.gallery) ? album.gallery : []).map((ph) => {
+      if (!ph || typeof ph !== 'object') return ph
+      const permanentSrc = sanitizePersistedSrc(ph.remoteSrc) || sanitizePersistedSrc(ph.src)
+      const mediaUrl =
+        ph.media?.url && !String(ph.media.url).startsWith('blob:') ? String(ph.media.url).trim() : ''
+      const next = {
+        src: permanentSrc || mediaUrl || '',
+        caption: ph.caption || '',
+        alt: ph.alt || ph.caption || '',
+        credit: ph.credit || '',
+        media: ph.media && typeof ph.media === 'object' ? ph.media : null,
+      }
+      return next
+    })
+    const permanentCover =
+      sanitizePersistedSrc(album.coverMedia?.url) ||
+      sanitizePersistedSrc(album.cover) ||
+      cleanGallery[0]?.src ||
+      ''
     const clean = {
       ...album,
-      ownerId: album.ownerId || defaultOwner,
+      cover: permanentCover,
+      gallery: cleanGallery,
+      ownerId: album.ownerId || (useCloudAuth && activeUid ? activeUid : defaultOwner),
       shareMode: isSolo ? 'private' : album.shareMode || 'linked',
       allowedMembers: isSolo ? [] : Array.isArray(album.allowedMembers) ? album.allowedMembers : [],
       allowPhotoReuse: isSolo ? false : album.allowPhotoReuse !== false,
@@ -1327,17 +1555,25 @@ export function createStorageAdapter(deps = {}) {
       priceVnd: Math.max(0, Number(album.priceVnd || 0)),
       paidAt: album.paidAt ?? null,
       updatedAt: Date.now(),
-      createdAt: album.createdAt || Date.now(),
+      createdAt: toTimestampMs(album.createdAt, Date.now()),
     }
-    await idbPut(STORES.albums, clean)
-    if (useCloudAuth && activeUid && !isSolo) {
+    delete clean.mediaErrors
+    let cloudSynced = false
+    let cloudError = ''
+    if (useCloudAuth && activeUid) {
       try {
         await firebase.saveAlbumToCloud(clean)
-      } catch {
-        // Giữ lưu cục bộ ổn định nếu mạng/quyền Firestore tạm thời gián đoạn
+        cloudSynced = true
+        lastSyncWarning = ''
+      } catch (err) {
+        const detail = extractReadableSyncError(err, 'Không thể ghi album lên Firestore.')
+        cloudError = `Đã lưu tạm trên máy này, nhưng chưa đồng bộ được lên Cloud (${detail}).`
+        lastSyncWarning = cloudError
       }
     }
-    return clean
+    const persisted = { ...clean, cloudSynced }
+    await idbPut(STORES.albums, persisted)
+    return cloudError ? { ...persisted, cloudError } : persisted
   }
 
   async function deleteAlbum(id) {
@@ -1405,16 +1641,62 @@ export function createStorageAdapter(deps = {}) {
     return saved
   }
 
-  async function getGuestbook() {
+  async function getDeletedGuestbookIds() {
+    const rec = await getMeta('deletedGuestbookIds', [])
+    return Array.isArray(rec) ? rec : []
+  }
+
+  async function getGuestbook({ syncCloud = false } = {}) {
     const saved = await idbGetAll(STORES.guestbook)
     const seedIds = new Set((seedData.guestbook || []).map((item) => item.id))
-    const realNotes = saved.filter((item) => !seedIds.has(item.id) && !item.isSample)
-    return realNotes.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    const hiddenLocalIds = new Set(await getDeletedGuestbookIds())
+    const byId = new Map()
+    for (const item of saved) {
+      if (!item?.id || seedIds.has(item.id) || item.isSample || hiddenLocalIds.has(item.id)) continue
+      byId.set(item.id, item)
+    }
+
+    if (
+      syncCloud &&
+      useCloudAuth &&
+      activeUid &&
+      typeof firebase.listGuestbookForUser === 'function'
+    ) {
+      try {
+        const cloudNotes = await firebase.listGuestbookForUser(activeUid)
+        if (Array.isArray(cloudNotes)) {
+          for (const raw of cloudNotes) {
+            if (!raw?.id || seedIds.has(raw.id) || hiddenLocalIds.has(raw.id)) continue
+            const normalized = {
+              id: raw.id,
+              ownerId: raw.ownerId || activeUid,
+              sender: String(raw.sender || 'Ẩn danh'),
+              relation: String(raw.relation || 'Gia đình'),
+              message: String(raw.message || ''),
+              stamp: Number(raw.stamp || 0),
+              dateLabel: String(raw.dateLabel || ''),
+              createdAt: toTimestampMs(raw.createdAt, Date.now()),
+              cloudSynced: true,
+            }
+            byId.set(normalized.id, normalized)
+            await idbPut(STORES.guestbook, normalized).catch(() => {})
+          }
+        }
+      } catch (err) {
+        const detail = extractReadableSyncError(err, 'Không tải được sổ lưu bút từ Cloud.')
+        lastSyncWarning = `Chưa đồng bộ được sổ lưu bút từ Cloud (${detail}).`
+      }
+    }
+
+    return [...byId.values()].sort(
+      (a, b) => toTimestampMs(b.createdAt, 0) - toTimestampMs(a.createdAt, 0),
+    )
   }
 
   async function addNote(note) {
     const entry = {
       id: generateSecureId('note', 22),
+      ownerId: useCloudAuth && activeUid ? activeUid : undefined,
       sender: String(note.sender || 'Ẩn danh').trim().slice(0, 70),
       relation: String(note.relation || 'Gia đình').trim().slice(0, 50),
       message: String(note.message || '').trim().slice(0, 850),
@@ -1422,11 +1704,31 @@ export function createStorageAdapter(deps = {}) {
       dateLabel: formatVietnameseDate(new Date()),
       createdAt: Date.now(),
     }
-    await idbPut(STORES.guestbook, entry)
-    return entry
+    let cloudSynced = false
+    let cloudError = ''
+    if (useCloudAuth && activeUid && typeof firebase.saveGuestbookNoteToCloud === 'function') {
+      try {
+        await firebase.saveGuestbookNoteToCloud(entry)
+        cloudSynced = true
+      } catch (err) {
+        const detail = extractReadableSyncError(err, 'Không thể lưu lời nhắn lên Cloud.')
+        cloudError = `Đã lưu tạm trên máy này, chưa đồng bộ được lên Cloud (${detail}).`
+        lastSyncWarning = cloudError
+      }
+    }
+    const persisted = { ...entry, cloudSynced }
+    await idbPut(STORES.guestbook, persisted)
+    return cloudError ? { ...persisted, cloudError } : persisted
   }
 
   async function deleteNote(id) {
+    if (id) {
+      const hidden = await getDeletedGuestbookIds()
+      if (!hidden.includes(id)) {
+        hidden.push(id)
+        await setMeta('deletedGuestbookIds', hidden)
+      }
+    }
     return idbDelete(STORES.guestbook, id)
   }
 
@@ -1732,6 +2034,10 @@ export function createStorageAdapter(deps = {}) {
     uploadMedia,
     deleteMedia,
     getMediaUrl,
+    hydrateAlbumMedia,
+    hydrateAlbumsMedia,
+    getLastSyncWarning,
+    clearLastSyncWarning,
     saveRecord,
     loadRecord,
     setCloudSession,

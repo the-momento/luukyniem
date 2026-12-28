@@ -603,6 +603,23 @@ export function createFirebaseProvider() {
         .replace(/[^a-zA-Z0-9_\-]/g, '-')
         .slice(0, 128)
       if (!id) return null
+      const stripUndefinedDeep = (val) => {
+        if (Array.isArray(val)) return val.filter((v) => v !== undefined).map(stripUndefinedDeep)
+        if (!val || typeof val !== 'object') return val
+        const out = {}
+        for (const [k, v] of Object.entries(val)) {
+          if (v === undefined) continue
+          if (k === 'url' && typeof v === 'string' && v.startsWith('blob:')) continue
+          out[k] = stripUndefinedDeep(v)
+        }
+        return out
+      }
+      const sanitizeRemoteSrc = (raw) => {
+        const s = String(raw || '').trim()
+        if (!s || s.startsWith('blob:')) return ''
+        if (s.startsWith('data:') && s.length > 2000) return ''
+        return s.slice(0, 1200)
+      }
       const category = ['solo', 'couple', 'family', 'friends', 'pets'].includes(album?.category)
         ? album.category
         : 'couple'
@@ -611,16 +628,23 @@ export function createFirebaseProvider() {
       const cleanGallery = (Array.isArray(album?.gallery) ? album.gallery : [])
         .slice(0, 60)
         .map((ph) => {
-          const rawSrc = String(ph?.src || '')
-          const safeSrc = rawSrc.startsWith('data:') && rawSrc.length > 2000 ? '' : rawSrc.slice(0, 1200)
+          const mediaObj =
+            ph?.media && typeof ph.media === 'object' ? stripUndefinedDeep(ph.media) : null
+          const safeSrc = sanitizeRemoteSrc(ph?.src) || sanitizeRemoteSrc(mediaObj?.url)
           return {
             src: safeSrc,
             caption: String(ph?.caption || '').slice(0, 160),
             alt: String(ph?.alt || '').slice(0, 160),
             credit: String(ph?.credit || '').slice(0, 80),
-            ...(ph?.media && typeof ph.media === 'object' ? { media: ph.media } : {}),
+            ...(mediaObj ? { media: mediaObj } : {}),
           }
         })
+      const rawCoverMedia =
+        album?.coverMedia && typeof album.coverMedia === 'object'
+          ? stripUndefinedDeep(album.coverMedia)
+          : null
+      const safeCoverUrl = sanitizeRemoteSrc(album?.cover) || sanitizeRemoteSrc(rawCoverMedia?.url)
+      const coverMedia = rawCoverMedia || (safeCoverUrl ? { url: safeCoverUrl } : {})
       const baseFields = {
         ownerDisplay: String(album?.ownerDisplay || '').slice(0, 80),
         title: String(album?.title || 'Kỷ niệm').trim().slice(0, 80) || 'Kỷ niệm',
@@ -651,12 +675,7 @@ export function createFirebaseProvider() {
         lead: String(album?.lead || '').slice(0, 240),
         story: String(album?.story || '').slice(0, 4000),
         quote: String(album?.quote || '').slice(0, 300),
-        coverMedia:
-          album?.coverMedia && typeof album.coverMedia === 'object'
-            ? album.coverMedia
-            : album?.cover && !String(album.cover).startsWith('data:')
-              ? { url: String(album.cover).slice(0, 1200) }
-              : {},
+        coverMedia,
         gallery: cleanGallery,
         status: album?.status === 'trash' ? 'trash' : 'active',
         deletedAt: album?.deletedAt ?? null,
@@ -682,6 +701,81 @@ export function createFirebaseProvider() {
         return { ...snap.data(), ...baseFields }
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.WRITE, docPath)
+      }
+    },
+
+    async listAlbumsForUser(uid) {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      const targetUid = String(uid || auth.currentUser?.uid || '').trim()
+      if (!targetUid) return []
+      try {
+        const col = fsMod.collection(db, 'albums')
+        const ownedQ = fsMod.query(col, fsMod.where('ownerId', '==', targetUid), fsMod.limit(100))
+        const sharedQ = fsMod.query(
+          col,
+          fsMod.where('allowedUids', 'array-contains', targetUid),
+          fsMod.limit(100),
+        )
+        const [ownedRes, sharedRes] = await Promise.allSettled([
+          fsMod.getDocs(ownedQ),
+          fsMod.getDocs(sharedQ),
+        ])
+        if (ownedRes.status === 'rejected' && sharedRes.status === 'rejected') {
+          throw ownedRes.reason
+        }
+        const byId = new Map()
+        for (const res of [ownedRes, sharedRes]) {
+          if (res.status !== 'fulfilled') continue
+          for (const d of res.value.docs) {
+            byId.set(d.id, { id: d.id, ...d.data() })
+          }
+        }
+        return [...byId.values()]
+      } catch (err) {
+        handleFirestoreError(auth, err, OperationType.LIST, 'albums')
+      }
+    },
+
+    async saveGuestbookNoteToCloud(note) {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      const uid = auth.currentUser?.uid
+      if (!uid) return null
+      const id = String(note?.id || generateSecureId('note', 22))
+        .replace(/[^a-zA-Z0-9_\-]/g, '_')
+        .slice(0, 128)
+      const docPath = `guestbook/${id}`
+      const payload = {
+        ownerId: uid,
+        sender: String(note?.sender || 'Ẩn danh').trim().slice(0, 70) || 'Ẩn danh',
+        relation: String(note?.relation || 'Gia đình').trim().slice(0, 50),
+        message: String(note?.message || '').trim().slice(0, 850),
+        stamp: Number(note?.stamp || 0),
+        dateLabel: String(note?.dateLabel || '').slice(0, 32),
+        createdAt: fsMod.serverTimestamp(),
+      }
+      if (!payload.message) return null
+      try {
+        await fsMod.setDoc(fsMod.doc(db, 'guestbook', id), payload)
+        return { id, ...payload, createdAt: Number(note?.createdAt || Date.now()) }
+      } catch (err) {
+        handleFirestoreError(auth, err, OperationType.CREATE, docPath)
+      }
+    },
+
+    async listGuestbookForUser(uid) {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      const targetUid = String(uid || auth.currentUser?.uid || '').trim()
+      if (!targetUid) return []
+      try {
+        const q = fsMod.query(
+          fsMod.collection(db, 'guestbook'),
+          fsMod.where('ownerId', '==', targetUid),
+          fsMod.limit(100),
+        )
+        const snap = await fsMod.getDocs(q)
+        return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      } catch (err) {
+        handleFirestoreError(auth, err, OperationType.LIST, 'guestbook')
       }
     },
 
