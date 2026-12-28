@@ -374,22 +374,13 @@ function renderTopMenuDrawerContent() {
       <button type="button" class="top-menu-close" data-close-top-menu aria-label="Đóng menu" title="Đóng"><span class="menu-close-x" aria-hidden="true"><i></i><i></i></span></button>
     </div>
     <div class="top-menu-body">
-      <section class="menu-section menu-section-nav" aria-label="Điều hướng chính">
+      <section class="menu-section menu-section-nav" aria-label="Lối tắt khác">
         <div class="menu-section-head">
-          <h3>Điều hướng</h3>
+          <h3>Lối tắt</h3>
           <span>${escapeHtml(active.name)}</span>
         </div>
-        <div class="menu-nav-grid" role="navigation" aria-label="Trang chính">
-          ${[
-            ['#work', 'Kỷ niệm', !['circle', 'post', 'edit', 'contact'].includes(st.page)],
-            ['#circle', 'Liên kết', st.page === 'circle'],
-            ['#post', 'Đăng ảnh', st.page === 'post' || st.page === 'edit'],
-            ['#contact', 'Lưu bút', st.page === 'contact'],
-          ]
-            .map(
-              ([href, label, isCur]) => `<a href="${href}" class="menu-nav-link"${isCur ? ' aria-current="page"' : ''}>${label}</a>`,
-            )
-            .join('')}
+        <div class="menu-nav-grid" role="navigation" aria-label="Lối tắt khác">
+          <a href="#contact" class="menu-nav-link"${st.page === 'contact' ? ' aria-current="page"' : ''}>Lưu bút</a>
         </div>
       </section>
 

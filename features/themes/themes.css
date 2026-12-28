@@ -501,9 +501,9 @@ header nav a {
   background: currentColor;
   transform-origin: center;
   transition:
-    transform 0.36s cubic-bezier(0.22, 1.35, 0.36, 1),
-    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.2s ease;
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease;
 }
 .menu-bars i:last-child {
   width: 68%;
@@ -614,10 +614,12 @@ html.has-custom-bg .top-menu-drawer {
 }
 .top-menu-head {
   flex: 0 0 auto;
+  height: var(--head);
+  box-sizing: border-box;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 20px;
+  padding: 0 max(clamp(20px, 3vw, 40px), env(safe-area-inset-right)) 0 20px;
   border-bottom: 1.5px solid color-mix(in srgb, var(--color) 20%, transparent);
   background: color-mix(in srgb, var(--surface) 92%, var(--color) 8%);
 }
@@ -628,66 +630,88 @@ html.has-custom-bg .top-menu-drawer {
   color: var(--color);
   margin: 0;
 }
-/* Frameless icon-only animated close button */
+/* Synchronized frameless icon-only close button aligned pixel-for-pixel with .top-menu-btn */
 .top-menu-head button.top-menu-close {
   position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  min-height: 40px;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  padding: 6px;
   border: 0;
-  border-radius: 50%;
+  border-radius: 10px;
   background: transparent;
   color: var(--color);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transition:
     background 0.22s ease,
-    transform 0.28s cubic-bezier(0.22, 1.3, 0.36, 1);
+    opacity 0.2s ease,
+    transform 0.24s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+@media (max-width: 700px) {
+  .top-menu-head button.top-menu-close {
+    min-width: 34px;
+    min-height: 34px;
+    width: 34px;
+    height: 34px;
+    padding: 5px;
+  }
 }
 .top-menu-head button.top-menu-close:after {
   display: none !important;
 }
 .top-menu-head button.top-menu-close:hover {
-  background: color-mix(in srgb, var(--color) 14%, transparent);
+  background: color-mix(in srgb, var(--color) 12%, transparent);
 }
 .top-menu-head button.top-menu-close:active {
-  transform: scale(0.88);
+  transform: scale(0.86);
 }
 .top-menu-head button.top-menu-close:focus-visible {
-  outline: 2px solid var(--color);
-  outline-offset: 2px;
+  outline: 1.5px solid var(--color);
+  outline-offset: 4px;
 }
 .menu-close-x {
-  position: relative;
-  display: block;
-  width: 18px;
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  width: 22px;
   height: 18px;
-  transition: transform 0.36s cubic-bezier(0.22, 1.3, 0.36, 1);
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .menu-close-x i {
-  position: absolute;
-  left: 0;
-  top: 50%;
+  display: block;
   width: 100%;
   height: 2px;
   border-radius: 2px;
   background: currentColor;
   transform-origin: center;
-  transition: width 0.26s ease, opacity 0.2s ease, transform 0.32s cubic-bezier(0.22, 1.3, 0.36, 1);
-}
-.menu-close-x i:first-child {
-  transform: translateY(-50%) rotate(45deg);
+  transition:
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease;
 }
 .menu-close-x i:last-child {
-  transform: translateY(-50%) rotate(-45deg);
+  width: 68%;
+  margin-left: auto;
+}
+.top-menu-drawer.is-open .menu-close-x i:first-child {
+  transform: translateY(3.5px) rotate(45deg);
+}
+.top-menu-drawer.is-open .menu-close-x i:last-child {
+  width: 100%;
+  transform: translateY(-3.5px) rotate(-45deg);
 }
 .top-menu-head button.top-menu-close:hover .menu-close-x {
-  transform: rotate(90deg) scale(1.06);
+  transform: scale(1.06);
 }
 .top-menu-head button.top-menu-close:active .menu-close-x {
-  transform: rotate(90deg) scale(0.86);
+  transform: scale(0.88);
 }
 
 .top-menu-body {
@@ -3011,4 +3035,201 @@ html[data-color-scheme='light'] .shared-pick-card {
 }
 html[data-color-scheme='light'] .shared-pick-card:hover {
   border-color: #141210;
+}
+
+/* Frosted glass unselected pill/action buttons & synced Gmail invite form */
+html[data-color-scheme='dark'] .cat-picker button:not([aria-pressed='true']),
+html[data-color-scheme='dark'] .studio-tabs button:not([aria-pressed='true']),
+html[data-color-scheme='dark'] .filter-tabs button:not([aria-pressed='true']),
+html[data-color-scheme='dark'] .circle-scope-tabs button:not([aria-pressed='true']),
+html[data-color-scheme='dark'] .circle-main-tab:not([aria-selected='true']),
+html[data-color-scheme='dark'] .sort-select,
+html[data-color-scheme='dark'] .action-outline,
+html[data-color-scheme='dark'] .member-switch-btn:not([aria-pressed='true']),
+html[data-color-scheme='dark'] .backup-actions button,
+html[data-color-scheme='dark'] .backup-actions label {
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #f5f5f5;
+}
+html[data-color-scheme='dark'] .action-outline:hover,
+html[data-color-scheme='dark'] .member-switch-btn:hover:not([aria-pressed='true']),
+html[data-color-scheme='dark'] .backup-actions button:hover,
+html[data-color-scheme='dark'] .backup-actions label:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 242, 169, 0.65);
+  color: #ffffff;
+}
+html[data-color-scheme='light'] .cat-picker button:not([aria-pressed='true']),
+html[data-color-scheme='light'] .studio-tabs button:not([aria-pressed='true']),
+html[data-color-scheme='light'] .filter-tabs button:not([aria-pressed='true']),
+html[data-color-scheme='light'] .circle-scope-tabs button:not([aria-pressed='true']),
+html[data-color-scheme='light'] .circle-main-tab:not([aria-selected='true']),
+html[data-color-scheme='light'] .sort-select,
+html[data-color-scheme='light'] .action-outline,
+html[data-color-scheme='light'] .member-switch-btn:not([aria-pressed='true']),
+html[data-color-scheme='light'] .backup-actions button,
+html[data-color-scheme='light'] .backup-actions label {
+  background: rgba(255, 253, 244, 0.64);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-color: rgba(20, 18, 16, 0.24);
+  color: #141210;
+}
+html[data-color-scheme='light'] .action-outline:hover,
+html[data-color-scheme='light'] .member-switch-btn:hover:not([aria-pressed='true']),
+html[data-color-scheme='light'] .backup-actions button:hover,
+html[data-color-scheme='light'] .backup-actions label:hover {
+  background: rgba(255, 253, 244, 0.9);
+  border-color: rgba(20, 18, 16, 0.5);
+  color: #141210;
+}
+html[data-color-scheme='dark'] .link-identifier-form {
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+html[data-color-scheme='dark'] .link-identifier-form input,
+html[data-color-scheme='dark'] .link-identifier-form select {
+  background: rgba(16, 15, 14, 0.58);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #f5f5f5;
+}
+html[data-color-scheme='dark'] .link-identifier-form input::placeholder {
+  color: rgba(245, 245, 245, 0.64);
+}
+html[data-color-scheme='dark'] .link-identifier-hint,
+html[data-color-scheme='dark'] .link-identifier-status {
+  color: rgba(245, 245, 245, 0.86);
+}
+html[data-color-scheme='light'] .link-identifier-form {
+  background: rgba(255, 253, 244, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-color: rgba(20, 18, 16, 0.22);
+}
+html[data-color-scheme='light'] .link-identifier-form input,
+html[data-color-scheme='light'] .link-identifier-form select {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(20, 18, 16, 0.26);
+  color: #141210;
+}
+html[data-color-scheme='light'] .link-identifier-form input::placeholder {
+  color: rgba(20, 18, 16, 0.56);
+}
+html[data-color-scheme='light'] .link-identifier-hint,
+html[data-color-scheme='light'] .link-identifier-status {
+  color: rgba(20, 18, 16, 0.82);
+}
+
+/* Unified pill (999px), centered, frosted glass & accent buttons inside .top-menu-drawer */
+.top-menu-drawer .menu-nav-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.top-menu-drawer .menu-nav-link,
+.top-menu-drawer .menu-btn-solid,
+.top-menu-drawer .menu-btn-outline,
+.top-menu-drawer .menu-file-label,
+.top-menu-drawer .menu-scheme-btn,
+.top-menu-drawer .menu-style-btn,
+.top-menu-drawer .menu-particle-btn,
+.top-menu-drawer .menu-sort-btns button,
+.top-menu-drawer .menu-member-btn,
+.top-menu-drawer .menu-timer-presets button,
+.top-menu-drawer .menu-timer-mini,
+.top-menu-drawer .menu-upgrade-btn,
+.top-menu-drawer .menu-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  border-radius: 999px;
+}
+.top-menu-drawer .menu-scheme-btn {
+  flex-direction: column;
+  padding: 9px 10px;
+}
+.top-menu-drawer .menu-nav-link {
+  min-height: 40px;
+  padding: 0 18px;
+  text-decoration: none;
+  font: 600 13.5px / 1.2 'Be Vietnam Pro', system-ui, sans-serif;
+  text-transform: none;
+  border: 1px solid transparent;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+html[data-color-scheme='dark'] .top-menu-drawer .menu-nav-link:not([aria-current='page']),
+html[data-color-scheme='dark'] .top-menu-drawer .menu-btn-outline,
+html[data-color-scheme='dark'] .top-menu-drawer .menu-file-label,
+html[data-color-scheme='dark'] .top-menu-drawer .menu-scheme-btn:not([aria-pressed='true']),
+html[data-color-scheme='dark'] .top-menu-drawer .menu-style-btn:not([aria-pressed='true']):not(.is-active),
+html[data-color-scheme='dark'] .top-menu-drawer .menu-particle-btn:not(.is-active):not([aria-pressed='true']),
+html[data-color-scheme='dark'] .top-menu-drawer .menu-sort-btns button:not([aria-pressed='true']):not(.is-active),
+html[data-color-scheme='dark'] .top-menu-drawer .menu-member-btn:not([aria-pressed='true']):not(.is-active),
+html[data-color-scheme='dark'] .top-menu-drawer .menu-timer-presets button:not([aria-pressed='true']):not(.is-active),
+html[data-color-scheme='dark'] .top-menu-drawer .menu-timer-mini,
+html[data-color-scheme='dark'] .top-menu-drawer .menu-link-btn {
+  background: rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: #f5f5f5;
+}
+html[data-color-scheme='dark'] .top-menu-drawer .menu-nav-link[aria-current='page'],
+html[data-color-scheme='dark'] .top-menu-drawer .menu-btn-solid,
+html[data-color-scheme='dark'] .top-menu-drawer .menu-scheme-btn[aria-pressed='true'],
+html[data-color-scheme='dark'] .top-menu-drawer .menu-style-btn[aria-pressed='true'],
+html[data-color-scheme='dark'] .top-menu-drawer .menu-style-btn.is-active,
+html[data-color-scheme='dark'] .top-menu-drawer .menu-particle-btn.is-active,
+html[data-color-scheme='dark'] .top-menu-drawer .menu-particle-btn[aria-pressed='true'],
+html[data-color-scheme='dark'] .top-menu-drawer .menu-sort-btns button[aria-pressed='true'],
+html[data-color-scheme='dark'] .top-menu-drawer .menu-sort-btns button.is-active,
+html[data-color-scheme='dark'] .top-menu-drawer .menu-member-btn[aria-pressed='true'],
+html[data-color-scheme='dark'] .top-menu-drawer .menu-member-btn.is-active,
+html[data-color-scheme='dark'] .top-menu-drawer .menu-timer-presets button[aria-pressed='true'],
+html[data-color-scheme='dark'] .top-menu-drawer .menu-timer-presets button.is-active,
+html[data-color-scheme='dark'] .top-menu-drawer .menu-upgrade-btn {
+  background: #f7d046 !important;
+  border-color: #f7d046 !important;
+  color: #141210 !important;
+}
+html[data-color-scheme='light'] .top-menu-drawer .menu-nav-link:not([aria-current='page']),
+html[data-color-scheme='light'] .top-menu-drawer .menu-btn-outline,
+html[data-color-scheme='light'] .top-menu-drawer .menu-file-label,
+html[data-color-scheme='light'] .top-menu-drawer .menu-scheme-btn:not([aria-pressed='true']),
+html[data-color-scheme='light'] .top-menu-drawer .menu-style-btn:not([aria-pressed='true']):not(.is-active),
+html[data-color-scheme='light'] .top-menu-drawer .menu-particle-btn:not(.is-active):not([aria-pressed='true']),
+html[data-color-scheme='light'] .top-menu-drawer .menu-sort-btns button:not([aria-pressed='true']):not(.is-active),
+html[data-color-scheme='light'] .top-menu-drawer .menu-member-btn:not([aria-pressed='true']):not(.is-active),
+html[data-color-scheme='light'] .top-menu-drawer .menu-timer-presets button:not([aria-pressed='true']):not(.is-active),
+html[data-color-scheme='light'] .top-menu-drawer .menu-timer-mini,
+html[data-color-scheme='light'] .top-menu-drawer .menu-link-btn {
+  background: rgba(255, 253, 244, 0.68);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(20, 18, 16, 0.24);
+  color: #141210;
+}
+html[data-color-scheme='light'] .top-menu-drawer .menu-nav-link[aria-current='page'],
+html[data-color-scheme='light'] .top-menu-drawer .menu-btn-solid,
+html[data-color-scheme='light'] .top-menu-drawer .menu-scheme-btn[aria-pressed='true'],
+html[data-color-scheme='light'] .top-menu-drawer .menu-style-btn[aria-pressed='true'],
+html[data-color-scheme='light'] .top-menu-drawer .menu-style-btn.is-active,
+html[data-color-scheme='light'] .top-menu-drawer .menu-particle-btn.is-active,
+html[data-color-scheme='light'] .top-menu-drawer .menu-particle-btn[aria-pressed='true'],
+html[data-color-scheme='light'] .top-menu-drawer .menu-sort-btns button[aria-pressed='true'],
+html[data-color-scheme='light'] .top-menu-drawer .menu-sort-btns button.is-active,
+html[data-color-scheme='light'] .top-menu-drawer .menu-member-btn[aria-pressed='true'],
+html[data-color-scheme='light'] .top-menu-drawer .menu-member-btn.is-active,
+html[data-color-scheme='light'] .top-menu-drawer .menu-timer-presets button[aria-pressed='true'],
+html[data-color-scheme='light'] .top-menu-drawer .menu-timer-presets button.is-active,
+html[data-color-scheme='light'] .top-menu-drawer .menu-upgrade-btn {
+  background: #141210 !important;
+  border-color: #141210 !important;
+  color: #fffdf4 !important;
 }
