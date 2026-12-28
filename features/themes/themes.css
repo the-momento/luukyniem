@@ -2739,6 +2739,7 @@ html.has-custom-bg .add-member-form input:focus {
   border-color: var(--scheme-accent);
   border-bottom-width: 1.5px;
 }
+html.has-custom-bg .skn-legal-bar,
 html.has-custom-bg .skn-footer {
   background: var(--glass-bg-strong);
   backdrop-filter: blur(14px);
@@ -2754,22 +2755,55 @@ html.has-custom-bg .mobile-bottom-nav {
 }
 
 /* Crisp light-mode text inside footer & controls */
+html[data-color-scheme='light'] .skn-legal-bar,
 html[data-color-scheme='light'] .skn-footer {
+  background: var(--scheme-bg, #f8f6f0);
+  border-top-color: rgba(20, 20, 20, 0.14);
   color: #141414;
 }
+html.has-custom-bg[data-color-scheme='light'] .skn-legal-bar,
+html.has-custom-bg[data-color-scheme='light'] .skn-footer {
+  background: var(--glass-bg-strong);
+  border-top-color: var(--glass-border);
+  color: #141414;
+}
+html[data-color-scheme='light'] .skn-legal-bar a,
+html[data-color-scheme='light'] .skn-legal-bar button,
 html[data-color-scheme='light'] .skn-footer a,
 html[data-color-scheme='light'] .skn-footer button {
+  color: rgba(20, 20, 20, 0.84);
+}
+html[data-color-scheme='light'] .skn-footer-col li button:hover,
+html[data-color-scheme='light'] .skn-footer-col li a:hover {
   color: #141414;
+}
+html[data-color-scheme='light'] .skn-legal-bar .skn-footer-logo {
+  color: #141414;
+}
+html[data-color-scheme='light'] .skn-footer-logo .moon-crescent {
+  fill: #e3b324;
+  stroke: #e3b324;
+}
+html[data-color-scheme='light'] .skn-footer-logo .moon-full-disc {
+  fill: #e3b324;
+}
+html[data-color-scheme='light'] .skn-footer-tagline,
+html[data-color-scheme='light'] .skn-footer-col li {
+  color: rgba(20, 20, 20, 0.78);
 }
 html[data-color-scheme='light'] .skn-footer-meta,
 html[data-color-scheme='light'] .skn-footer-bottom {
   color: rgba(20, 20, 20, 0.78);
+  border-top-color: rgba(20, 20, 20, 0.12);
 }
 html[data-color-scheme='light'] .skn-footer-brand strong {
   color: #141414;
 }
 html[data-color-scheme='light'] .skn-footer-col h3 {
   color: #141414;
+}
+html[data-color-scheme='light'] .skn-bct-badge {
+  background: rgba(20, 20, 20, 0.05);
 }
 html[data-color-scheme='light'] .header-auth-btn.is-outline {
   color: #141414;

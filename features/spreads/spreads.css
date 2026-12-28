@@ -53,7 +53,7 @@ blockquote {
   text-wrap: balance;
 }
 .wide {
-  height: 11vw;
+  height: auto;
   margin-bottom: 1.4vw;
 }
 .wide + .edge {
@@ -167,17 +167,24 @@ blockquote {
 .stack {
   position: relative;
   aspect-ratio: 1;
+  isolation: isolate;
 }
 .stack button {
   position: absolute;
   inset: 0;
   width: 100%;
-  rotate: calc(-6deg + var(--card) * 8deg);
-  z-index: calc(3 - var(--card));
+  rotate: calc(-6deg + min(var(--card), 3) * 8deg);
+  z-index: calc(100 - var(--card));
   transition:
     rotate 0.52s var(--ease),
-    translate 0.52s var(--ease);
+    translate 0.52s var(--ease),
+    opacity 0.35s var(--ease);
   box-shadow: 1px 4px 15px #1112;
+}
+.stack button[data-stack-hidden='1'] {
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: none;
 }
 .stack button:not([inert]):hover {
   translate: -2% -4%;
@@ -695,7 +702,7 @@ dialog [data-photo] {
     font-size: 11.4vw;
   }
   .wide {
-    height: 14vw;
+    height: auto;
     margin-bottom: 5vw;
   }
   .start,

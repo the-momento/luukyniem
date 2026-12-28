@@ -197,30 +197,35 @@ article h1 .poster-word {
   opacity: 0.86;
 }
 #collection > .wide {
-  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
-  font-weight: 700;
-  font-size: calc(clamp(36px, 6.8vw, 112px) * var(--title-scale, 1));
-  letter-spacing: -0.025em;
-  line-height: 1.28;
-  padding-top: 0.22em;
-  padding-bottom: 0.12em;
-  margin-bottom: clamp(16px, 2vw, 28px);
+  font-family: Anton, Impact, sans-serif;
+  font-weight: 400;
+  font-size: calc(clamp(46px, 9.6vw, 170px) * var(--title-scale, 1));
+  letter-spacing: -0.012em;
+  text-transform: uppercase;
+  height: auto;
+  min-height: 0;
+  line-height: 1.2;
+  padding-top: 0;
+  padding-bottom: 0;
+  margin-top: 0;
+  margin-bottom: clamp(6px, 0.7vw, 10px);
   overflow: visible;
 }
 #collection > .wide .poster-word {
-  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  font-family: Anton, Impact, sans-serif;
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  text-transform: uppercase;
   height: auto;
-  line-height: 1.28;
-  padding-top: 0.28em;
-  padding-bottom: 0.16em;
-  row-gap: 0.16em;
+  line-height: 1.2;
+  padding-top: 0.18em;
+  padding-bottom: 0.04em;
+  row-gap: 0.12em;
   overflow: visible;
 }
 #collection > .wide .l-word,
 #collection > .wide .l-ch {
-  line-height: 1.28;
+  line-height: 1.2;
   overflow: visible;
 }
 #collection .prints .print {

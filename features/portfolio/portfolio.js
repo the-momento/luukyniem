@@ -1843,15 +1843,23 @@ function changePage() {
 window.addEventListener('hashchange', changePage)
 
 function turnSign() {
-  sign = (sign + 1) % quickCards.length
   const buttons = [...main.querySelectorAll('.stack button')]
+  if (buttons.length <= 1) return
+  sign = (sign + 1) % buttons.length
   buttons.forEach((b, i) => {
     const card = (i - sign + buttons.length) % buttons.length
     b.style.setProperty('--card', card)
+    b.style.zIndex = String(buttons.length - card)
+    if (card > 3) {
+      b.dataset.stackHidden = '1'
+    } else {
+      delete b.dataset.stackHidden
+    }
     b.inert = i !== sign
   })
   const label = main.querySelector('.flip span')
-  if (label) label.textContent = `${num(sign + 1)} / ${quickCards[sign][1]}`
+  const cardTitle = buttons[sign]?.dataset.cardTitle || quickCards[sign]?.[1] || 'Kỷ niệm'
+  if (label) label.textContent = `${num(sign + 1)} / ${cardTitle}`
 }
 
 // Form submissions

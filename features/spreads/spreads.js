@@ -338,6 +338,36 @@ function homeSpreads() {
   const mineCount = stateProxy.projects.filter((p) => p.ownerId === active.id).length
   const sharedCount = stateProxy.projects.filter((p) => p.ownerId !== active.id).length
 
+  const folderCards = (() => {
+    if (stateProxy.sampleMode) return quickCards
+    const out = []
+    for (const album of stateProxy.projects) {
+      const cover = String(album?.cover || '').trim()
+      if (!cover) continue
+      const label = String(album?.title || '').trim() || 'Kỷ niệm'
+      out.push([cover, label, String(album?.alt || '').trim() || label])
+    }
+    return out
+  })()
+
+  const folderSection = folderCards.length
+    ? `<section class="folder spread">
+    <div class="stack">
+      ${folderCards.map(([src, label, alt], i) => `<button type="button" aria-label="Xem tấm ảnh tiếp theo" data-turn data-card-title="${escapeHtml(label)}" ${i ? 'inert' : ''} style="--card:${i};z-index:${folderCards.length - i}"${i > 3 ? ' data-stack-hidden="1"' : ''}>${img(src, alt)}</button>`).join('')}
+    </div>
+    <div>
+      <span>Lấy từ cuộn phim điện thoại</span>
+      <h2 class="big">Khoảnh khắc nhỏ</h2>
+      <p class="copy">Những tấm ảnh chụp vội nhưng luôn khiến lòng mình ấm lại mỗi khi tình cờ lướt qua. Chạm vào để lật từng tấm nhé.</p>
+      <div class="flip">
+        <button type="button" data-turn aria-label="Xem ảnh tiếp theo" ${folderCards.length <= 1 ? 'disabled' : ''}>${arr}</button>
+        <span role="status">01 / ${escapeHtml(folderCards[0][1])}</span>
+      </div>
+      <a class="action" href="#about" data-jump="signs">Xem thêm góc nhỏ ${jump}</a>
+    </div>
+  </section>`
+    : ''
+
   return `<section class="start spread">
     <div data-enter>
       <span>Đang xem trang của ${escapeHtml(active.name)} (${escapeHtml(active.code)})</span>
@@ -388,21 +418,7 @@ function homeSpreads() {
     ${renderHiddenDrawer()}
     <div class="prints" data-prints>${renderPrintsGrid(activeFilter)}</div>
   </section>
-  <section class="folder spread">
-    <div class="stack">
-      ${quickCards.map(([src, , alt], i) => `<button type="button" aria-label="Xem tấm ảnh tiếp theo" data-turn ${i ? 'inert' : ''} style="--card:${i}">${img(src, alt)}</button>`).join('')}
-    </div>
-    <div>
-      <span>Lấy từ cuộn phim điện thoại</span>
-      <h2 class="big">Khoảnh khắc nhỏ</h2>
-      <p class="copy">Những tấm ảnh chụp vội nhưng luôn khiến lòng mình ấm lại mỗi khi tình cờ lướt qua. Chạm vào để lật từng tấm nhé.</p>
-      <div class="flip">
-        <button type="button" data-turn aria-label="Xem ảnh tiếp theo">${arr}</button>
-        <span role="status">01 / ${escapeHtml(quickCards[0][1])}</span>
-      </div>
-      <a class="action" href="#about" data-jump="signs">Xem thêm góc nhỏ ${jump}</a>
-    </div>
-  </section>${invitation()}`
+  ${folderSection}${invitation()}`
 }
 
 function photo(src, alt, caption, cls = '', top = false) {
