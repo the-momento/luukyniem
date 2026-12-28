@@ -586,41 +586,67 @@ export function createFirebaseProvider() {
       }
     },
 
-    async savePrivateAlbum(albumId, encryptedEnvelope = {}) {
-      const { auth, db, fsMod } = await getFirebaseClient()
-      const uid = auth.currentUser?.uid
+    async savePrivateAlbum(albumId, encryptedEnvelope = {}, options = {}) {
+      const client = await getFirebaseClient()
+      const { auth, db, fsMod } = client
+      const user = await ensureAuthUser(client)
+      const uid = user?.uid
       if (!uid) throw new Error('Cần đăng nhập để lưu album riêng tư mã hóa.')
       const id = String(albumId || generateSecureId('prv', 24)).replace(/[^a-zA-Z0-9_\-]/g, '_')
       const docPath = `private_albums/${id}`
+      const ref = fsMod.doc(db, 'private_albums', id)
+      const now = fsMod.serverTimestamp()
+      const deletedAtNum = Number(encryptedEnvelope.deletedAt)
+      const payload = {
+        ciphertext: String(encryptedEnvelope.ciphertext || ''),
+        iv: String(encryptedEnvelope.iv || ''),
+        salt: String(encryptedEnvelope.salt || ''),
+        recoveryWrappedKey: encryptedEnvelope.recoveryWrappedKey || {},
+        mediaRefs: Array.isArray(encryptedEnvelope.mediaRefs)
+          ? encryptedEnvelope.mediaRefs.slice(0, 100)
+          : [],
+        status: encryptedEnvelope.status === 'trash' ? 'trash' : 'active',
+        deletedAt:
+          encryptedEnvelope.deletedAt !== null &&
+          encryptedEnvelope.deletedAt !== undefined &&
+          encryptedEnvelope.deletedAt !== '' &&
+          Number.isFinite(deletedAtNum)
+            ? deletedAtNum
+            : null,
+        updatedAt: now,
+      }
+      const createPayload = { id, ownerId: uid, ...payload, createdAt: now }
+      const doCreate = () => fsMod.setDoc(ref, createPayload)
+      const doUpdate = () => fsMod.updateDoc(ref, payload)
       try {
-        const ref = fsMod.doc(db, 'private_albums', id)
-        const snap = await fsMod.getDoc(ref)
-        const now = fsMod.serverTimestamp()
-        const payload = {
-          ciphertext: String(encryptedEnvelope.ciphertext || ''),
-          iv: String(encryptedEnvelope.iv || ''),
-          salt: String(encryptedEnvelope.salt || ''),
-          recoveryWrappedKey: encryptedEnvelope.recoveryWrappedKey || {},
-          mediaRefs: Array.isArray(encryptedEnvelope.mediaRefs)
-            ? encryptedEnvelope.mediaRefs.slice(0, 100)
-            : [],
-          status: encryptedEnvelope.status === 'trash' ? 'trash' : 'active',
-          deletedAt: encryptedEnvelope.deletedAt ?? null,
-          updatedAt: now,
-        }
-        if (!snap.exists()) {
-          await fsMod.setDoc(ref, {
-            id,
-            ownerId: uid,
-            ...payload,
-            createdAt: now,
-          })
+        if (options.knownExists === true) {
+          try {
+            await doUpdate()
+          } catch (updErr) {
+            if (updErr?.code === 'not-found') await doCreate()
+            else throw updErr
+          }
+        } else if (options.knownExists === false) {
+          await doCreate()
         } else {
-          await fsMod.updateDoc(ref, payload)
+          try {
+            await doCreate()
+          } catch (createErr) {
+            if (createErr?.code === 'permission-denied' || createErr?.code === 'already-exists') {
+              await doUpdate()
+            } else {
+              throw createErr
+            }
+          }
         }
         return { id, ownerId: uid, ...payload }
       } catch (err) {
-        handleFirestoreError(auth, err, OperationType.WRITE, docPath)
+        handleFirestoreError(
+          auth,
+          err,
+          options.knownExists === true ? OperationType.UPDATE : OperationType.CREATE,
+          docPath,
+        )
       }
     },
 
@@ -637,7 +663,7 @@ export function createFirebaseProvider() {
       }
     },
 
-    async saveAlbumToCloud(album) {
+    async saveAlbumToCloud(album, options = {}) {
       const client = await getFirebaseClient()
       const { auth, db, fsMod } = client
       const user = await ensureAuthUser(client)
@@ -666,6 +692,16 @@ export function createFirebaseProvider() {
         if (s.startsWith('data:') && s.length > 2000) return ''
         return s.slice(0, 1200)
       }
+      const toNullableNumber = (val) => {
+        if (val === null || val === undefined || val === '') return null
+        if (typeof val?.toMillis === 'function') return val.toMillis()
+        const n = Number(val)
+        return Number.isFinite(n) ? n : null
+      }
+      const parsedYear = Number(album?.year)
+      const safeYear = Number.isFinite(parsedYear) && parsedYear > 0 ? parsedYear : new Date().getFullYear()
+      const parsedPrice = Number(album?.priceVnd)
+      const safePrice = Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0
       const category = ['solo', 'couple', 'family', 'friends', 'pets'].includes(album?.category)
         ? album.category
         : 'couple'
@@ -673,6 +709,7 @@ export function createFirebaseProvider() {
       const docPath = `albums/${id}`
       const cleanGallery = (Array.isArray(album?.gallery) ? album.gallery : [])
         .slice(0, 60)
+        .filter((ph) => ph && typeof ph === 'object')
         .map((ph) => {
           const mediaObj =
             ph?.media && typeof ph.media === 'object' ? stripUndefinedDeep(ph.media) : null
@@ -713,7 +750,7 @@ export function createFirebaseProvider() {
               .slice(0, 50),
         allowPhotoReuse: isSolo ? false : Boolean(album?.allowPhotoReuse),
         date: String(album?.date || '').slice(0, 32),
-        year: Number(album?.year || new Date().getFullYear()),
+        year: safeYear,
         location: String(album?.location || 'Việt Nam').slice(0, 120),
         people: String(album?.people || '').slice(0, 120),
         surface: String(album?.surface || '#ff5b36').slice(0, 16),
@@ -724,29 +761,54 @@ export function createFirebaseProvider() {
         coverMedia,
         gallery: cleanGallery,
         status: album?.status === 'trash' ? 'trash' : 'active',
-        deletedAt: album?.deletedAt ?? null,
+        deletedAt: toNullableNumber(album?.deletedAt),
         updatedAt: fsMod.serverTimestamp(),
       }
+      const createPayload = {
+        id,
+        ownerId: uid,
+        ...baseFields,
+        isPaid: false,
+        planName: String(album?.planName || '').slice(0, 80),
+        priceVnd: safePrice,
+        paidAt: null,
+        createdAt: fsMod.serverTimestamp(),
+      }
+      const ref = fsMod.doc(db, 'albums', id)
+      const doCreate = () => fsMod.setDoc(ref, createPayload)
+      const doUpdate = () => fsMod.updateDoc(ref, baseFields)
+      let attemptedOp = options.knownExists === true ? OperationType.UPDATE : OperationType.CREATE
       try {
-        const ref = fsMod.doc(db, 'albums', id)
-        const snap = await fsMod.getDoc(ref)
-        if (!snap.exists()) {
-          await fsMod.setDoc(ref, {
-            id,
-            ownerId: uid,
-            ...baseFields,
-            isPaid: false,
-            planName: String(album?.planName || '').slice(0, 80),
-            priceVnd: Math.max(0, Number(album?.priceVnd || 0)),
-            paidAt: null,
-            createdAt: fsMod.serverTimestamp(),
-          })
+        if (options.knownExists === true) {
+          try {
+            await doUpdate()
+            return { id, ownerId: uid, ...baseFields }
+          } catch (updErr) {
+            if (updErr?.code === 'not-found') {
+              attemptedOp = OperationType.CREATE
+              await doCreate()
+              return { id, ownerId: uid, ...baseFields, isPaid: false }
+            }
+            throw updErr
+          }
+        }
+        if (options.knownExists === false) {
+          await doCreate()
           return { id, ownerId: uid, ...baseFields, isPaid: false }
         }
-        await fsMod.updateDoc(ref, baseFields)
-        return { ...snap.data(), ...baseFields }
+        try {
+          await doCreate()
+          return { id, ownerId: uid, ...baseFields, isPaid: false }
+        } catch (createErr) {
+          if (createErr?.code === 'permission-denied' || createErr?.code === 'already-exists') {
+            attemptedOp = OperationType.UPDATE
+            await doUpdate()
+            return { id, ownerId: uid, ...baseFields }
+          }
+          throw createErr
+        }
       } catch (err) {
-        handleFirestoreError(auth, err, OperationType.WRITE, docPath)
+        handleFirestoreError(auth, err, attemptedOp, docPath)
       }
     },
 

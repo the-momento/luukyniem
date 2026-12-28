@@ -112,6 +112,7 @@ export function createStorageAdapter(deps = {}) {
   let useCloudAuth = false
   let activeUid = null
   let lastSyncWarning = ''
+  const knownCloudAlbumIds = new Set()
 
   function getLastSyncWarning() {
     return lastSyncWarning
@@ -141,8 +142,12 @@ export function createStorageAdapter(deps = {}) {
   }
 
   function setCloudSession({ enabled, uid }) {
+    const nextUid = uid || null
+    if (nextUid !== activeUid) {
+      knownCloudAlbumIds.clear()
+    }
     useCloudAuth = Boolean(enabled)
-    activeUid = uid || null
+    activeUid = nextUid
     if (useCloudAuth && activeUid) {
       setAccountNamespace(activeUid)
     }
@@ -1433,12 +1438,12 @@ export function createStorageAdapter(deps = {}) {
       return s.startsWith('blob:') || (s.startsWith('data:') && s.length > 2000)
     }
     if (isLocalUrl(album?.cover)) return true
-    if (album?.coverMedia?.provider === 'local') return true
+    if (album?.coverMedia?.provider === 'local' || isLocalUrl(album?.coverMedia?.url)) return true
     const gallery = Array.isArray(album?.gallery) ? album.gallery : []
     for (const ph of gallery) {
       if (!ph || typeof ph !== 'object') continue
       if (isLocalUrl(ph.src)) return true
-      if (ph.media?.provider === 'local') return true
+      if (ph.media?.provider === 'local' || isLocalUrl(ph.media?.url)) return true
     }
     return false
   }
@@ -1460,10 +1465,12 @@ export function createStorageAdapter(deps = {}) {
         const cloudRaw = await firebase.listAlbumsForUser(activeUid)
         if (Array.isArray(cloudRaw)) {
           pullOk = true
+          knownCloudAlbumIds.clear()
           for (const raw of cloudRaw) {
             const normalized = normalizeCloudAlbumRecord(raw)
             if (!normalized?.id || seedIds.has(normalized.id)) continue
             cloudIds.add(normalized.id)
+            knownCloudAlbumIds.add(normalized.id)
             const localRec = savedMap.get(normalized.id)
             const localUpdated = toTimestampMs(localRec?.updatedAt, 0)
             const cloudUpdated = toTimestampMs(normalized.updatedAt, 0)
@@ -1485,28 +1492,42 @@ export function createStorageAdapter(deps = {}) {
 
       if (pullOk && typeof firebase.saveAlbumToCloud === 'function') {
         let localOnlyMediaCount = 0
+        const pushFailedTitles = []
+        let pushFailedDetail = ''
         for (const rec of [...savedMap.values()]) {
           if (!rec?.id || seedIds.has(rec.id) || rec.status === 'trash') continue
           const ownerId = String(rec.ownerId || '')
           const isOwnedByActive =
             !ownerId || ownerId === activeUid || ownerId.startsWith('member-')
           if (!isOwnedByActive) continue
-          const needsPush = rec.cloudSynced !== true || !cloudIds.has(rec.id)
+          const existsOnCloud = cloudIds.has(rec.id)
+          const needsPush = rec.cloudSynced !== true || !existsOnCloud
           if (!needsPush) continue
           if (hasUnsyncedLocalMedia(rec)) {
             localOnlyMediaCount += 1
             continue
           }
           try {
-            await firebase.saveAlbumToCloud({ ...rec, ownerId: activeUid })
+            await firebase.saveAlbumToCloud(
+              { ...rec, ownerId: activeUid },
+              { knownExists: existsOnCloud },
+            )
+            knownCloudAlbumIds.add(rec.id)
             const synced = { ...rec, ownerId: activeUid, cloudSynced: true }
             savedMap.set(synced.id, synced)
             await idbPut(STORES.albums, synced).catch(() => {})
           } catch (err) {
             const detail = extractReadableSyncError(err, 'Không đẩy được album lên Cloud.')
-            syncWarnings.push(`Chưa đồng bộ được một số album cũ lên Cloud (${detail}).`)
-            break
+            if (!pushFailedDetail) pushFailedDetail = detail
+            pushFailedTitles.push(rec.title || rec.id)
           }
+        }
+        if (pushFailedTitles.length > 0) {
+          const sampleNames = pushFailedTitles.slice(0, 2).join(', ')
+          const suffix = pushFailedTitles.length > 2 ? ` (+${pushFailedTitles.length - 2})` : ''
+          syncWarnings.push(
+            `Chưa đồng bộ được album "${sampleNames}"${suffix} lên Cloud (${pushFailedDetail}).`,
+          )
         }
         if (localOnlyMediaCount > 0) {
           syncWarnings.push(
@@ -1617,10 +1638,12 @@ export function createStorageAdapter(deps = {}) {
     let cloudError = ''
     if (useCloudAuth && activeUid) {
       try {
-        const res = await firebase.saveAlbumToCloud(clean)
+        const knownExists = knownCloudAlbumIds.has(clean.id) || album.cloudSynced === true
+        const res = await firebase.saveAlbumToCloud(clean, { knownExists })
         if (!res) {
           throw new Error('Máy chủ không xác nhận đã lưu album lên Cloud.')
         }
+        knownCloudAlbumIds.add(clean.id)
         cloudSynced = true
         lastSyncWarning = ''
       } catch (err) {
@@ -1643,16 +1666,19 @@ export function createStorageAdapter(deps = {}) {
       useCloudAuth &&
       activeUid &&
       typeof firebase.saveAlbumToCloud === 'function' &&
-      (existing.cloudSynced === true || existing.ownerId === activeUid) &&
+      (knownCloudAlbumIds.has(id) || existing.cloudSynced === true || existing.ownerId === activeUid) &&
       (!existing.ownerId || existing.ownerId === activeUid || String(existing.ownerId).startsWith('member-'))
     ) {
       try {
-        await firebase.saveAlbumToCloud({
-          ...existing,
-          ownerId: activeUid,
-          status: 'trash',
-          deletedAt: Date.now(),
-        })
+        await firebase.saveAlbumToCloud(
+          {
+            ...existing,
+            ownerId: activeUid,
+            status: 'trash',
+            deletedAt: Date.now(),
+          },
+          { knownExists: true },
+        )
       } catch (err) {
         const detail = extractReadableSyncError(err, 'Không thể cập nhật trạng thái xóa trên Cloud.')
         lastSyncWarning = `Đã xóa trên máy này nhưng chưa đồng bộ xóa lên Cloud (${detail}).`
