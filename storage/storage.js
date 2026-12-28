@@ -1236,41 +1236,66 @@ export function createStorageAdapter(deps = {}) {
     return Array.isArray(rec) ? rec : []
   }
 
-  async function getAllAlbums() {
+  function getSampleAlbums() {
+    const seeds = seedData.albums || []
+    return seeds.map((s) => ({
+      ...structuredClone(s),
+      isSeed: true,
+      isSample: true,
+    }))
+  }
+
+  function getSampleGuestbook() {
+    return (seedData.guestbook || []).map((item) => ({
+      ...structuredClone(item),
+      isSample: true,
+    }))
+  }
+
+  async function getAllAlbums({ includeSeeds = false } = {}) {
     await ensureSchemaV3()
     const saved = await idbGetAll(STORES.albums)
     const deleted = new Set(await getDeletedSeedIds())
     const savedMap = new Map(saved.map((item) => [item.id, item]))
     const seeds = seedData.albums || []
+    const seedIds = new Set(seeds.map((s) => s.id))
     const defaultOwner = seedData.members?.[0]?.id || 'member-a'
 
-    const mergedSeeds = seeds
-      .filter((s) => !deleted.has(s.id))
-      .map((s) => {
-        const override = savedMap.get(s.id)
-        if (!override) return structuredClone(s)
-        savedMap.delete(s.id)
-        const category = override.category || s.category
-        const isSolo = category === 'solo'
-        return {
-          ...structuredClone(s),
-          ...override,
-          category,
-          ownerId: override.ownerId || s.ownerId,
-          shareMode: isSolo ? 'private' : override.shareMode || s.shareMode || 'linked',
-          allowedMembers: isSolo
-            ? []
-            : Array.isArray(override.allowedMembers)
-              ? override.allowedMembers
-              : s.allowedMembers || [],
-          allowPhotoReuse: isSolo
-            ? false
-            : typeof override.allowPhotoReuse === 'boolean'
-              ? override.allowPhotoReuse
-              : s.allowPhotoReuse !== false,
-          isSeed: true,
-        }
-      })
+    const mergedSeeds = includeSeeds
+      ? seeds
+          .filter((s) => !deleted.has(s.id))
+          .map((s) => {
+            const override = savedMap.get(s.id)
+            if (!override) return structuredClone(s)
+            savedMap.delete(s.id)
+            const category = override.category || s.category
+            const isSolo = category === 'solo'
+            return {
+              ...structuredClone(s),
+              ...override,
+              category,
+              ownerId: override.ownerId || s.ownerId,
+              shareMode: isSolo ? 'private' : override.shareMode || s.shareMode || 'linked',
+              allowedMembers: isSolo
+                ? []
+                : Array.isArray(override.allowedMembers)
+                  ? override.allowedMembers
+                  : s.allowedMembers || [],
+              allowPhotoReuse: isSolo
+                ? false
+                : typeof override.allowPhotoReuse === 'boolean'
+                  ? override.allowPhotoReuse
+                  : s.allowPhotoReuse !== false,
+              isSeed: true,
+            }
+          })
+      : []
+
+    if (!includeSeeds) {
+      for (const sid of seedIds) {
+        savedMap.delete(sid)
+      }
+    }
 
     const customAlbums = [...savedMap.values()]
       .map((a) => {
@@ -1382,21 +1407,12 @@ export function createStorageAdapter(deps = {}) {
 
   async function getGuestbook() {
     const saved = await idbGetAll(STORES.guestbook)
-    const all = saved.length ? saved : (seedData.guestbook || []).map((item) => ({ ...item }))
-    return all.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-  }
-
-  async function ensureGuestbookSeeded() {
-    const saved = await idbGetAll(STORES.guestbook)
-    if (!saved.length) {
-      for (const note of seedData.guestbook || []) {
-        await idbPut(STORES.guestbook, note)
-      }
-    }
+    const seedIds = new Set((seedData.guestbook || []).map((item) => item.id))
+    const realNotes = saved.filter((item) => !seedIds.has(item.id) && !item.isSample)
+    return realNotes.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
   }
 
   async function addNote(note) {
-    await ensureGuestbookSeeded()
     const entry = {
       id: generateSecureId('note', 22),
       sender: String(note.sender || 'Ẩn danh').trim().slice(0, 70),
@@ -1411,7 +1427,6 @@ export function createStorageAdapter(deps = {}) {
   }
 
   async function deleteNote(id) {
-    await ensureGuestbookSeeded()
     return idbDelete(STORES.guestbook, id)
   }
 
@@ -1760,6 +1775,8 @@ export function createStorageAdapter(deps = {}) {
     canMemberAccessAlbum,
     isAlbumHiddenForMember,
     getAllAlbums,
+    getSampleAlbums,
+    getSampleGuestbook,
     saveAlbum,
     deleteAlbum,
     restoreSeedAlbums,

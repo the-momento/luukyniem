@@ -108,6 +108,9 @@ export function init(context) {
 
 // Main application controller for Lưu Kỷ Niệm (Linked Multi-Member Memory Book).
 let allAlbums = []
+let userAlbums = []
+let userGuestbookNotes = []
+let sampleMode = false
 let members = []
 let memberLinks = []
 let hiddenMap = {}
@@ -115,6 +118,24 @@ let themesMap = {}
 let memberPrefsMap = {}
 let activeMemberId = ''
 let activeBgDataUrl = null
+
+function syncActiveDataset() {
+  if (sampleMode) {
+    allAlbums = typeof MemoryStore.getSampleAlbums === 'function' ? MemoryStore.getSampleAlbums() : []
+    guestbookNotes = typeof MemoryStore.getSampleGuestbook === 'function' ? MemoryStore.getSampleGuestbook() : []
+  } else {
+    allAlbums = userAlbums
+    guestbookNotes = userGuestbookNotes
+  }
+}
+
+function renderSampleBanner() {
+  if (!sampleMode) return ''
+  return `<div class="sample-mode-banner" role="status">
+    <span>Đang xem <strong>trang mẫu</strong> (dữ liệu minh họa chỉ đọc)</span>
+    <button type="button" data-exit-sample>Quay về trang của tôi</button>
+  </div>`
+}
 const DEFAULT_HERO_BG = './pic/anh1.jpg'
 const HIDE_DEFAULT_BG_KEY = 'lkn_hide_default_bg_v1'
 
@@ -177,10 +198,12 @@ function sortAlbumsByTime(list, order = 'newest') {
 }
 
 function getAccessibleAlbums() {
+  if (sampleMode) return allAlbums
   return allAlbums.filter((a) => MemoryStore.canMemberAccessAlbum(a, activeMemberId, memberLinks))
 }
 
 function getVisibleAlbums() {
+  if (sampleMode) return sortAlbumsByTime(allAlbums, getActiveSortOrder())
   const visible = getAccessibleAlbums().filter(
     (a) => !MemoryStore.isAlbumHiddenForMember(a.id, activeMemberId, hiddenMap),
   )
@@ -452,7 +475,10 @@ function work() {
           <div class="welcome-inner">
             <h1>LƯU GIỮ TRỌN VẸN TỪNG KHOẢNH KHẮC</h1>
             <p class="copy">Lưu ảnh kỷ niệm riêng tư, chia sẻ qua link hoặc mã QR.<br/>Dùng thử ngay trước khi đăng ký.</p>
-            <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+            <div class="welcome-actions">
+              <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+              <button type="button" class="welcome-sample-btn" data-enter-sample>Xem trang mẫu</button>
+            </div>
             ${defaultBgToggleHtml}
           </div>
         </section>`
@@ -462,7 +488,10 @@ function work() {
         <div class="welcome-inner">
           <h1>Chào mừng ${escapeHtml(ownerName)} đến với Lưu Kỷ Niệm</h1>
           <p class="copy">Trang của bạn hiện đang hoàn toàn riêng tư và chưa có trang kỷ niệm nào. Hãy tải những bức ảnh đầu tiên lên để lưu giữ hoặc tạo đường dẫn chia sẻ.</p>
-          <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+          <div class="welcome-actions">
+            <a href="#post" class="empty-book-cta">+ Tạo trang kỷ niệm đầu tiên</a>
+            <button type="button" class="welcome-sample-btn" data-enter-sample>Xem trang mẫu</button>
+          </div>
           ${defaultBgToggleHtml}
         </div>
       </section>`
@@ -473,7 +502,7 @@ function work() {
       <a href="#post" class="action">+ Đăng kỷ niệm ngay <span class="up"></span></a>
     </section>${homeSpreads()}`
   }
-  return `<section class="gallery" aria-label="Album kỷ niệm nổi bật" aria-roledescription="carousel">
+  return `${renderSampleBanner()}<section class="gallery" aria-label="Album kỷ niệm nổi bật" aria-roledescription="carousel">
     <a class="slide"></a>
     <div class="controls">
       <div class="left-controls">
@@ -1511,7 +1540,7 @@ function render(initial = false, keepScroll = false) {
     page = 'case'
     const idx = projects.findIndex((p) => p.id === caseId)
     if (idx >= 0) current = idx
-  } else if (editAlbum && editAlbum.ownerId === activeMemberId) {
+  } else if (editAlbum && editAlbum.ownerId === activeMemberId && !sampleMode) {
     page = 'edit'
     if (studioState.mode !== 'edit' || studioState.editingId !== editAlbum.id) {
       loadAlbumIntoStudio(editAlbum)
@@ -1533,7 +1562,7 @@ function render(initial = false, keepScroll = false) {
 
   let activeAlbum = null
   if (page === 'case') {
-    if (caseAlbum && MemoryStore.canMemberAccessAlbum(caseAlbum, activeMemberId, memberLinks)) {
+    if (caseAlbum && (sampleMode || MemoryStore.canMemberAccessAlbum(caseAlbum, activeMemberId, memberLinks))) {
       activeAlbum = caseAlbum
     }
   }
@@ -1550,7 +1579,7 @@ function render(initial = false, keepScroll = false) {
       name = context.state?.currentUser ? getMemberDisplay(activeMemberId) : ''
       break
     case 'index':
-      main.innerHTML = indexPage()
+      main.innerHTML = `${renderSampleBanner()}${indexPage()}`
       name = 'Mục lục kỷ niệm'
       break
     case 'circle':
@@ -1559,7 +1588,7 @@ function render(initial = false, keepScroll = false) {
       break
     case 'case':
       if (activeAlbum) {
-        main.innerHTML = study(activeAlbum)
+        main.innerHTML = `${renderSampleBanner()}${study(activeAlbum)}`
         name = activeAlbum.title
       } else {
         main.innerHTML = `<div class="lost">
@@ -1589,7 +1618,7 @@ function render(initial = false, keepScroll = false) {
       name = page === 'edit' ? 'Sửa album' : 'Đăng ảnh'
       break
     case 'contact':
-      main.innerHTML = contact(guestbookNotes)
+      main.innerHTML = `${renderSampleBanner()}${contact(guestbookNotes)}`
       name = 'Lưu bút'
       break
     default:
@@ -1782,6 +1811,10 @@ main.addEventListener('submit', async (e) => {
     const form = e.target
     const status = form.querySelector('[role=status]')
     const data = new FormData(form)
+    if (sampleMode) {
+      if (status) status.textContent = 'Bạn đang xem trang mẫu (chỉ đọc). Hãy quay về trang của tôi để gửi lưu bút thật.'
+      return
+    }
     const guard = await enforceActionGuard('guestbook', { actorKey: activeMemberId })
     if (!guard.allowed) {
       if (status) status.textContent = guard.message
@@ -1794,7 +1827,8 @@ main.addEventListener('submit', async (e) => {
         message: data.get('note'),
         stamp: sign,
       })
-      guestbookNotes = await MemoryStore.getGuestbook()
+      userGuestbookNotes = await MemoryStore.getGuestbook()
+      syncActiveDataset()
       const gridEl = main.querySelector('[data-notes-grid]')
       if (gridEl) gridEl.innerHTML = renderGuestbookCards(guestbookNotes)
       const headEl = main.querySelector('.saved-notes-head h2')
@@ -1815,8 +1849,13 @@ main.addEventListener('submit', async (e) => {
       return
     }
     try {
+      if (sampleMode) {
+        if (status) status.textContent = 'Trang mẫu chỉ đọc — hãy quay về trang của tôi để thêm ảnh.'
+        return
+      }
       await MemoryStore.addPhotosToAlbum(targetId, studioState.photos)
-      allAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await MemoryStore.getAllAlbums()
+      syncActiveDataset()
       refreshProjects()
       studioState.photos = []
       studioState.status = ''
@@ -1900,7 +1939,9 @@ main.addEventListener('submit', async (e) => {
 
     try {
       await MemoryStore.saveAlbum(album)
-      allAlbums = await MemoryStore.getAllAlbums()
+      sampleMode = false
+      userAlbums = await MemoryStore.getAllAlbums()
+      syncActiveDataset()
       refreshProjects()
       resetStudioCreate(studioState.category)
       history.pushState({}, '', '#case/' + id)
@@ -1968,6 +2009,31 @@ document.addEventListener('click', async (e) => {
     if (advEl) studioState.advancedOpen = advEl.open
     studioState.mediaVisibility = visBtn.dataset.studioVisibility === 'encrypted' ? 'encrypted' : 'public'
     render(true, true)
+    return
+  }
+
+  if (e.target.closest('[data-enter-sample]')) {
+    sampleMode = true
+    current = 0
+    syncActiveDataset()
+    refreshProjects()
+    if (isTopMenuOpen) closeTopMenu()
+    if (page === 'post' || page === 'edit' || page === 'circle') {
+      history.pushState({}, '', '#work')
+      changePage()
+    } else {
+      render(true)
+    }
+    return
+  }
+  if (e.target.closest('[data-exit-sample]')) {
+    sampleMode = false
+    current = 0
+    syncActiveDataset()
+    refreshProjects()
+    if (isTopMenuOpen) closeTopMenu()
+    history.pushState({}, '', '#work')
+    changePage()
     return
   }
 
@@ -2399,8 +2465,10 @@ document.addEventListener('click', async (e) => {
 
   // Delete guestbook note
   if (d.delNote) {
+    if (sampleMode) return
     await MemoryStore.deleteNote(d.delNote)
-    guestbookNotes = await MemoryStore.getGuestbook()
+    userGuestbookNotes = await MemoryStore.getGuestbook()
+    syncActiveDataset()
     const gridEl = main.querySelector('[data-notes-grid]')
     if (gridEl) gridEl.innerHTML = renderGuestbookCards(guestbookNotes)
     const headEl = main.querySelector('.saved-notes-head h2')
@@ -2430,8 +2498,10 @@ document.addEventListener('click', async (e) => {
     }
   }
   if (d.confirmDelete) {
+    if (sampleMode) return
     await MemoryStore.deleteAlbum(d.confirmDelete)
-    allAlbums = await MemoryStore.getAllAlbums()
+    userAlbums = await MemoryStore.getAllAlbums()
+    syncActiveDataset()
     refreshProjects()
     current = 0
     history.pushState({}, '', '#work')
@@ -2440,9 +2510,11 @@ document.addEventListener('click', async (e) => {
 
   // Remove photo from owner album
   if (d.removePhoto !== undefined && d.albumId) {
+    if (sampleMode) return
     try {
       await MemoryStore.removePhotoFromAlbum(d.albumId, Number(d.removePhoto))
-      allAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await MemoryStore.getAllAlbums()
+      syncActiveDataset()
       refreshProjects()
       render(true, true)
     } catch (err) {
@@ -2533,11 +2605,14 @@ document.addEventListener('click', async (e) => {
     }
   }
   if ('restoreSeeds' in d) {
-    await MemoryStore.restoreSeedAlbums()
-    allAlbums = await MemoryStore.getAllAlbums()
+    sampleMode = true
+    current = 0
+    syncActiveDataset()
     refreshProjects()
     const status = main.querySelector('[data-backup-status]')
-    if (status) status.textContent = 'Đã khôi phục đầy đủ 7 album mẫu.'
+    if (status) status.textContent = 'Đang mở chế độ xem 7 album mẫu (chỉ đọc).'
+    history.pushState({}, '', '#work')
+    changePage()
   }
 })
 
@@ -2613,8 +2688,9 @@ main.addEventListener('change', async (e) => {
 
   // Quick share mode updates inside #circle
   if (e.target.matches('[data-quick-share]')) {
+    if (sampleMode) return
     const albumId = e.target.dataset.quickShare
-    const target = allAlbums.find((a) => a.id === albumId)
+    const target = userAlbums.find((a) => a.id === albumId)
     if (target && target.ownerId === activeMemberId && target.category !== 'solo') {
       const nextMode = e.target.value
       const linkedInScope = getScopeMembersLinked(target.category, activeMemberId)
@@ -2623,7 +2699,8 @@ main.addEventListener('change', async (e) => {
           ? linkedInScope.slice(0, 1).map((m) => m.id)
           : target.allowedMembers || []
       await MemoryStore.saveAlbum({ ...target, shareMode: nextMode, allowedMembers: allowed })
-      allAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await MemoryStore.getAllAlbums()
+      syncActiveDataset()
       refreshProjects()
       render(true, true)
     }
@@ -2631,32 +2708,37 @@ main.addEventListener('change', async (e) => {
   }
 
   if (e.target.matches('[data-quick-reuse]')) {
+    if (sampleMode) return
     const albumId = e.target.dataset.quickReuse
-    const target = allAlbums.find((a) => a.id === albumId)
+    const target = userAlbums.find((a) => a.id === albumId)
     if (target && target.ownerId === activeMemberId) {
       await MemoryStore.saveAlbum({ ...target, allowPhotoReuse: e.target.checked })
-      allAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await MemoryStore.getAllAlbums()
+      syncActiveDataset()
       refreshProjects()
     }
     return
   }
 
   if (e.target.matches('[data-quick-allow]')) {
+    if (sampleMode) return
     const albumId = e.target.dataset.quickAllow
     const memberId = e.target.value
-    const target = allAlbums.find((a) => a.id === albumId)
+    const target = userAlbums.find((a) => a.id === albumId)
     if (target && target.ownerId === activeMemberId) {
       const set = new Set(Array.isArray(target.allowedMembers) ? target.allowedMembers : [])
       if (e.target.checked) set.add(memberId)
       else set.delete(memberId)
       await MemoryStore.saveAlbum({ ...target, allowedMembers: [...set] })
-      allAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await MemoryStore.getAllAlbums()
+      syncActiveDataset()
       refreshProjects()
     }
     return
   }
 
   if (e.target.matches('[data-add-to-album]')) {
+    if (sampleMode) return
     const albumId = e.target.dataset.addToAlbum
     const files = [...(e.target.files || [])].filter((f) => f.type.startsWith('image/'))
     if (!files.length) return
@@ -2672,7 +2754,8 @@ main.addEventListener('change', async (e) => {
     }
     if (newPhotos.length) {
       await MemoryStore.addPhotosToAlbum(albumId, newPhotos)
-      allAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await MemoryStore.getAllAlbums()
+      syncActiveDataset()
       refreshProjects()
       render(true, true)
     }
@@ -2687,13 +2770,15 @@ main.addEventListener('change', async (e) => {
     try {
       const text = await file.text()
       await MemoryStore.importBackup(text)
-      allAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await MemoryStore.getAllAlbums()
       members = await MemoryStore.getMembers()
       memberLinks = await MemoryStore.getLinks()
       hiddenMap = await MemoryStore.getHiddenMap()
       themesMap = await MemoryStore.getThemesMap()
       memberPrefsMap = await MemoryStore.getMemberPrefsMap()
-      guestbookNotes = await MemoryStore.getGuestbook()
+      userGuestbookNotes = await MemoryStore.getGuestbook()
+      sampleMode = false
+      syncActiveDataset()
       await loadMemberMedia(activeMemberId)
       refreshProjects()
       setPageColors(getCurrentColorAlbum())
@@ -3287,7 +3372,7 @@ async function bootstrap() {
     ])
 
     const changed =
-      loadedAlbums.length !== allAlbums.length ||
+      loadedAlbums.length !== userAlbums.length ||
       loadedMembers.length !== members.length ||
       JSON.stringify(loadedLinks) !== JSON.stringify(memberLinks) ||
       JSON.stringify(loadedThemes) !== JSON.stringify(themesMap) ||
@@ -3296,12 +3381,14 @@ async function bootstrap() {
       Object.keys(loadedHidden).length > 0 ||
       loadedAlbums.some(
         (a, i) =>
-          a.id !== allAlbums[i]?.id ||
-          a.updatedAt !== allAlbums[i]?.updatedAt ||
-          a.shareMode !== allAlbums[i]?.shareMode,
+          a.id !== userAlbums[i]?.id ||
+          a.updatedAt !== userAlbums[i]?.updatedAt ||
+          a.shareMode !== userAlbums[i]?.shareMode,
       )
 
-    allAlbums = loadedAlbums
+    userAlbums = loadedAlbums
+    userGuestbookNotes = loadedNotes
+    syncActiveDataset()
     members = loadedMembers
     memberLinks = loadedLinks
     hiddenMap = loadedHidden
@@ -3309,7 +3396,6 @@ async function bootstrap() {
     memberPrefsMap = loadedPrefs
     const sessionMemberId = context.state?.currentUser?.memberId
     activeMemberId = sessionMemberId && loadedMembers.some((m) => m.id === sessionMemberId) ? sessionMemberId : loadedActiveId
-    guestbookNotes = loadedNotes
     refreshProjects()
 
     await loadMemberMedia(activeMemberId)
@@ -3330,6 +3416,8 @@ async function bootstrap() {
 
   context.registerService('appState', {
     get allAlbums() { return allAlbums },
+    get hasUserAlbums() { return userAlbums.length > 0 },
+    get sampleMode() { return sampleMode },
     get members() { return members },
     get memberLinks() { return memberLinks },
     get hiddenMap() { return hiddenMap },
@@ -3382,7 +3470,8 @@ async function bootstrap() {
       exitOwnerGuestPreview()
     },
     async reloadAlbums() {
-      allAlbums = await MemoryStore.getAllAlbums()
+      userAlbums = await MemoryStore.getAllAlbums()
+      syncActiveDataset()
       refreshProjects()
       render(true, true)
     },
@@ -3400,6 +3489,9 @@ async function bootstrap() {
   }
 
   function resetInMemoryAccountState() {
+    sampleMode = false
+    userAlbums = []
+    userGuestbookNotes = []
     allAlbums = []
     projects = []
     members = []

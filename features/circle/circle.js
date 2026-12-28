@@ -381,6 +381,13 @@ function renderTopMenuDrawerContent() {
         </div>
         <div class="menu-nav-grid" role="navigation" aria-label="Lối tắt khác">
           <a href="#contact" class="menu-nav-link"${st.page === 'contact' ? ' aria-current="page"' : ''}>Lưu bút</a>
+          ${
+            st.sampleMode
+              ? '<button type="button" class="menu-nav-link" data-exit-sample aria-pressed="true">Thoát trang mẫu</button>'
+              : st.hasUserAlbums
+                ? '<button type="button" class="menu-nav-link" data-enter-sample aria-pressed="false">Xem trang mẫu</button>'
+                : ''
+          }
         </div>
       </section>
 

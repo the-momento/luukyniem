@@ -2696,5 +2696,73 @@ html.is-admin-workspace .mobile-bottom-nav {
   }
 }
 
-
-
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.welcome-sample-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 46px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f5f5f5;
+  font: 600 14.5px / 1.2 'Be Vietnam Pro', system-ui, sans-serif;
+  text-transform: none;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+.welcome-sample-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 242, 169, 0.65);
+}
+.sample-mode-banner {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 16px;
+  margin: 12px clamp(12px, 3vw, 32px) 0;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(247, 208, 70, 0.45);
+  background: rgba(20, 18, 16, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f5f5f5;
+  font: 500 13.5px / 1.35 'Be Vietnam Pro', system-ui, sans-serif;
+  text-align: center;
+}
+.sample-mode-banner button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #f7d046;
+  background: #f7d046;
+  color: #141210;
+  font: 700 12.5px / 1.2 'Be Vietnam Pro', system-ui, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .sample-mode-banner {
+    border-radius: 16px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+  }
+}
