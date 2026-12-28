@@ -337,30 +337,34 @@ header .brand .brand-label.is-brand-label-in {
 .vn-splash-badge {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(247, 232, 166, 0.48);
-  background: rgba(12, 12, 16, 0.46);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  justify-content: center;
+  padding: 5px 14px;
+  border-radius: 2px;
+  border: 1px solid rgba(247, 232, 166, 0.45);
+  background: rgba(12, 12, 16, 0.16);
   color: #f7e8a6;
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.22em;
   text-transform: uppercase;
+  white-space: nowrap;
   opacity: 0;
   animation: vn-splash-fade-up 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.22s forwards;
 }
 
 .vn-splash-title {
   margin: 0;
+  max-width: 18ch;
   font-family: Anton, Impact, sans-serif;
   font-weight: 400;
   font-size: clamp(2.1rem, 6vw, 4.1rem);
-  line-height: 1.1;
+  line-height: 1.12;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: normal;
   color: #fffdf4;
   opacity: 0;
   animation: vn-splash-fade-up 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.38s forwards;
@@ -368,25 +372,20 @@ header .brand .brand-label.is-brand-label-in {
 
 .vn-splash-greeting {
   margin: 0;
-  max-width: 54ch;
+  max-width: 46ch;
   font-size: clamp(0.95rem, 1.8vw, 1.12rem);
-  line-height: 1.62;
+  line-height: 1.65;
   font-weight: 400;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: normal;
   color: rgba(255, 252, 240, 0.92);
   opacity: 0;
   animation: vn-splash-fade-up 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.56s forwards;
 }
 
-.vn-splash-slogan {
-  margin: 8px 0 0;
-  padding-top: 14px;
-  border-top: 1px solid rgba(255, 252, 240, 0.24);
-  font-size: clamp(0.84rem, 1.4vw, 0.94rem);
-  font-weight: 600;
-  color: #f7e8a6;
-  letter-spacing: 0.02em;
-  opacity: 0;
-  animation: vn-splash-fade-up 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.74s forwards;
+.vn-splash .nowrap {
+  white-space: nowrap;
 }
 
 /* Thanh tiến trình ánh sáng 5 giây ở mép dưới kèm đốm sáng ở đầu */
@@ -496,8 +495,7 @@ header .brand .brand-label.is-brand-label-in {
   .vn-star,
   .vn-splash-badge,
   .vn-splash-title,
-  .vn-splash-greeting,
-  .vn-splash-slogan {
+  .vn-splash-greeting {
     animation-duration: 0.25s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.25s !important;

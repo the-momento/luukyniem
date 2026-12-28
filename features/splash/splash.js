@@ -75,10 +75,9 @@ function createSplashFallbackElement() {
           </g>
         </svg>
       </div>
-      <span class="vn-splash-badge" data-splash-badge></span>
+      <span class="vn-splash-badge" data-splash-badge>LUUKYNIEM.COM</span>
       <h1 class="vn-splash-title" data-splash-title></h1>
       <p class="vn-splash-greeting" data-splash-greeting></p>
-      <p class="vn-splash-slogan" data-splash-slogan></p>
     </div>
     <div class="vn-splash-progress" aria-hidden="true">
       <div class="vn-splash-progress-fill" data-splash-progress-fill>
@@ -260,13 +259,11 @@ export function showHolidaySplash({ date } = {}) {
   const badgeEl = el.querySelector('[data-splash-badge]')
   const titleEl = el.querySelector('[data-splash-title]')
   const greetingEl = el.querySelector('[data-splash-greeting]')
-  const sloganEl = el.querySelector('[data-splash-slogan]')
   const bgEl = el.querySelector('[data-splash-bg]')
 
   if (badgeEl) badgeEl.textContent = info.badge
   if (titleEl) titleEl.textContent = info.title
   if (greetingEl) greetingEl.textContent = info.greeting
-  if (sloganEl) sloganEl.textContent = info.slogan
 
   if (bgEl) {
     const markReady = () => bgEl.classList.add('is-ready')

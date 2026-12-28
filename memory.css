@@ -149,14 +149,15 @@ article h1 .poster-word {
   gap: 0.45em;
 }
 .filter-tabs button {
-  padding: 0.45em 0.95em;
+  padding: 0.45em 1.05em;
   min-height: 40px;
+  border-radius: 999px;
   font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
   font-size: clamp(13px, 0.96vw, 15px);
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: 0.01em;
-  text-transform: uppercase;
+  letter-spacing: 0.005em;
+  text-transform: none;
   border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
   transition:
     background 0.2s var(--ease),
@@ -511,8 +512,8 @@ body[data-page='edit'] .brand img {
   gap: 0.5em;
 }
 .studio-tabs button {
-  padding: 0.55em 1.05em;
-  border-radius: 10px;
+  padding: 0.5em 1.1em;
+  border-radius: 999px;
   border: 1px solid rgba(20, 18, 16, 0.28);
   background: transparent;
   color: inherit;
@@ -577,8 +578,8 @@ body[data-page='edit'] .brand img {
   padding-top: 0.3em;
 }
 .cat-picker button {
-  padding: 0.52em 1em;
-  border-radius: 10px;
+  padding: 0.48em 1.05em;
+  border-radius: 999px;
   border: 1px solid rgba(20, 18, 16, 0.28);
   background: rgba(20, 18, 16, 0.04);
   color: #141210;
@@ -1059,10 +1060,10 @@ body[data-page='about'] .bio h2 {
     gap: 6px;
   }
   .cat-picker button {
-    padding: 6px 11px;
-    min-height: 34px;
+    padding: 6px 12px;
+    min-height: 36px;
     font-size: 12.5px;
-    border-radius: 8px;
+    border-radius: 999px;
   }
   .dropzone {
     padding: 1.35em 0.9em;
@@ -1800,19 +1801,21 @@ body[data-page='circle'] .brand img {
   margin-bottom: 1.1em;
 }
 .circle-scope-tabs button {
-  padding: 0.55em 1.2em;
-  min-height: 44px;
-  border: 1.5px solid #141210;
-  font: 600 clamp(14px, 1.02vw, 16px) / 1 var(--grotesk);
+  padding: 0.45em 1.05em;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 18, 16, 0.28);
+  font: 600 clamp(13px, 0.96vw, 15px) / 1.35 'Be Vietnam Pro', system-ui, sans-serif;
   text-transform: none;
   background: transparent;
   color: #141210;
   white-space: nowrap;
-  transition: background 0.18s, color 0.18s;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
 .circle-scope-tabs button[aria-pressed='true'] {
   background: #141210;
   color: #fff2a9;
+  border-color: #141210;
 }
 .solo-lock-note {
   margin: 0.3em 0 1.2em;
@@ -2598,8 +2601,8 @@ html.is-admin-workspace .mobile-bottom-nav {
     gap: 3px;
     min-height: 48px;
     padding: 5px 4px;
-    border-radius: 10px;
-    color: rgba(246, 243, 235, 0.72);
+    border-radius: 999px;
+    color: rgba(246, 243, 235, 0.88);
     text-decoration: none;
     text-align: center;
     font: 600 11px / 1.15 var(--grotesk);
@@ -2608,27 +2611,27 @@ html.is-admin-workspace .mobile-bottom-nav {
 
   .mobile-nav-item:hover {
     color: #fffdf4;
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.1);
   }
 
   .mobile-nav-item[aria-current='page'] {
-    color: #ffda36;
-    background: rgba(255, 218, 54, 0.12);
+    color: #141210;
+    background: #f7d046;
   }
 
   .mobile-nav-item.is-cta {
-    color: rgba(246, 243, 235, 0.72);
+    color: rgba(246, 243, 235, 0.88);
     background: transparent;
   }
 
   .mobile-nav-item.is-cta:hover {
     color: #fffdf4;
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.1);
   }
 
   .mobile-nav-item.is-cta[aria-current='page'] {
-    color: #ffda36;
-    background: rgba(255, 218, 54, 0.12);
+    color: #141210;
+    background: #f7d046;
   }
 
   body:not([data-guest-view='1']) {
