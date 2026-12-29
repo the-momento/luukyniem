@@ -3990,7 +3990,7 @@ async function bootstrap() {
     num,
     enterGuestPreview(album) {
       if (!album) return
-      ownerPreviewAlbum = { ...album, __isOwnerPreview: true }
+      ownerPreviewAlbum = { ...album, allowPhotoReuse: false, __isOwnerPreview: true }
       document.body.dataset.page = 'case'
       document.body.dataset.guestView = '1'
       const menuBtn = document.querySelector('[data-toggle-top-menu]')

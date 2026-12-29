@@ -271,8 +271,8 @@ async function startApp() {
     }
   }
 
-  // Chế độ khóa bảo trì toàn trang
-  if (siteCfg?.siteLocked === true) {
+  // Chế độ khóa bảo trì toàn trang (vẫn giữ mở các link thiệp công khai ?id=... đang hoạt động)
+  if (siteCfg?.siteLocked === true && !initialPublicId) {
     let initialMaintNotice = ''
     if (typeof defaultStorage.auth?.consumeGoogleRedirectResult === 'function') {
       const redirectRes = await withTimeout(defaultStorage.auth.consumeGoogleRedirectResult(), 4500, {

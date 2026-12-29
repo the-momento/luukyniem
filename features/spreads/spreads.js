@@ -527,7 +527,7 @@ function study(p) {
     <h1>${lettering(p.title)}</h1>
     ${photo(p.cover, p.alt || p.title, `${p.location || 'Việt Nam'} · ${MemoryStore.formatVietnameseDate(p.date || `${p.year}-01-01`)}`, 'outcome', true)}
     <div class="chapters" aria-label="Di chuyển nhanh trong album">
-      ${['Câu chuyện', 'Ghi chú', 'Màu phim', 'Bộ ảnh'].map((n, i) => `<button type="button" data-chapter="${i}">${n}</button>`).join('')}
+      ${(isGuestView ? ['Câu chuyện', 'Ghi chú', 'Bộ ảnh'] : ['Câu chuyện', 'Ghi chú', 'Màu phim', 'Bộ ảnh']).map((n, i) => `<button type="button" data-chapter="${i}">${n}</button>`).join('')}
       <button type="button" data-top aria-label="Về đầu trang">↑</button>
     </div>
     ${albumStoryBody(p, isOwner)}

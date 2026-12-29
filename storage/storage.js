@@ -727,17 +727,26 @@ export function createStorageAdapter(deps = {}) {
     return map[targetUid]
   }
 
-  async function listQuotas() {
+  async function listQuotasPage({ limitCount = 200, cursor = null } = {}) {
     if (canAccessRemoteAdminQuotas()) {
       try {
+        if (typeof firebase.listAdminQuotasPage === 'function') {
+          const res = await firebase.listAdminQuotasPage({ limitCount, cursor })
+          if (res && Array.isArray(res.items)) return res
+        }
         const list = await firebase.listAdminQuotas()
-        if (Array.isArray(list)) return list
+        if (Array.isArray(list)) return { items: list, nextCursor: null, hasMore: false }
       } catch {
         // fallback local
       }
     }
     const map = await loadLocalQuotasMap()
-    return Object.values(map)
+    return { items: Object.values(map), nextCursor: null, hasMore: false }
+  }
+
+  async function listQuotas() {
+    const res = await listQuotasPage({ limitCount: 200, cursor: null })
+    return res.items
   }
 
   async function updateQuota(uid, patch = {}, { asAdmin = true } = {}) {
@@ -928,6 +937,7 @@ export function createStorageAdapter(deps = {}) {
     getQuota,
     ensureQuota,
     listQuotas,
+    listQuotasPage,
     checkIsServerAdmin,
     isAdminSession: () => canAccessRemoteAdminQuotas(),
     updateQuota,
@@ -2245,13 +2255,22 @@ export function createStorageAdapter(deps = {}) {
     return found ? normalizePublicAlbumMedia(found) : null
   }
 
-  async function listAllPages() {
+  async function listAllPagesPage({ limitCount = 200, cursor = null } = {}) {
     if (useCloudAuth && activeUid) {
+      if (typeof firebase.listAlbumsForAdminPage === 'function') {
+        const res = await firebase.listAlbumsForAdminPage({ limitCount, cursor })
+        if (res && Array.isArray(res.items)) return res
+      }
       const cloudList = await firebase.listAlbumsForAdmin()
-      return Array.isArray(cloudList) ? cloudList : []
+      return { items: Array.isArray(cloudList) ? cloudList : [], nextCursor: null, hasMore: false }
     }
     const all = await getAllAlbums()
-    return all.filter((a) => a.category !== 'solo')
+    return { items: all.filter((a) => a.category !== 'solo'), nextCursor: null, hasMore: false }
+  }
+
+  async function listAllPages() {
+    const res = await listAllPagesPage({ limitCount: 200, cursor: null })
+    return res.items
   }
 
   async function setPagePaidStatus(albumId, { isPaid, planName, priceVnd } = {}) {
@@ -2284,6 +2303,7 @@ export function createStorageAdapter(deps = {}) {
   const publicPagesApi = {
     getPublicAlbum,
     listAllPages,
+    listAllPagesPage,
     setPagePaidStatus,
   }
 

@@ -84,7 +84,7 @@ export const DEFAULT_SITE_CONFIG = Object.freeze({
   bankName: 'Đang cập nhật',
   bankAccountNumber: 'Đang cập nhật',
   bankAccountHolder: 'Đang cập nhật',
-  bankTransferPrefix: 'SKN',
+  bankTransferPrefix: 'LKN',
   bankQrUrl: '',
   bankQrPayload: '',
   siteLocked: false,
@@ -364,7 +364,7 @@ export function init(context) {
     const el = ensureOverlay()
     const planName = album?.planName || cfg.defaultPlanName || DEFAULT_SITE_CONFIG.defaultPlanName
     const priceVnd = Number(album?.priceVnd || cfg.defaultPriceVnd || 0)
-    const transferPrefix = String(cfg.bankTransferPrefix || 'SKN').trim()
+    const transferPrefix = String(cfg.bankTransferPrefix || 'LKN').trim()
     const memo = album?.id ? `${transferPrefix} ${album.id.slice(0, 18)}` : `${transferPrefix} KICHHOAT`
     const qrUrl = sanitizeUrl(cfg.bankQrUrl || '')
     const qrPayload = String(cfg.bankQrPayload || '').trim()
@@ -590,8 +590,8 @@ export function init(context) {
             <div class="skn-pay-row">
               <span>Cú pháp CK</span>
               <div class="skn-inline-copy">
-                <code>${escapeHtml(String(cfg.bankTransferPrefix || 'SKN').trim())} VIP</code>
-                <button type="button" class="skn-mini-btn" data-copy-text="${escapeHtml(String(cfg.bankTransferPrefix || 'SKN').trim())} VIP">Chép</button>
+                <code>${escapeHtml(String(cfg.bankTransferPrefix || 'LKN').trim())} VIP</code>
+                <button type="button" class="skn-mini-btn" data-copy-text="${escapeHtml(String(cfg.bankTransferPrefix || 'LKN').trim())} VIP">Chép</button>
               </div>
             </div>
           </div>
@@ -621,12 +621,24 @@ export function init(context) {
     }
   }
 
+  function isFilledInfo(val) {
+    const s = String(val || '').trim()
+    return Boolean(s && !/^đang cập nhật/i.test(s) && !/^chủ sở hữu lưu kỷ niệm \(cập nhật/i.test(s))
+  }
+
   function renderFooterContent() {
     if (!legalBarEl) return
     const cfg = cachedConfig
-    const emailDisplay = cfg.supportEmail
-      ? `<a href="mailto:${escapeHtml(cfg.supportEmail)}">${escapeHtml(cfg.supportEmail)}</a>`
-      : 'Đang cập nhật'
+    const hasPhone = isFilledInfo(cfg.supportPhone)
+    const hasEmail = isFilledInfo(cfg.supportEmail)
+    const hasAddress = isFilledInfo(cfg.address)
+    const hasTaxCode = isFilledInfo(cfg.taxCode)
+    const hasOwner = isFilledInfo(cfg.ownerName)
+    const contactItems = [
+      hasPhone ? `<li><span>Điện thoại / Zalo:</span> <strong>${escapeHtml(cfg.supportPhone)}</strong></li>` : '',
+      hasEmail ? `<li><span>Email:</span> <a href="mailto:${escapeHtml(cfg.supportEmail)}">${escapeHtml(cfg.supportEmail)}</a></li>` : '',
+      hasAddress ? `<li><span>Địa chỉ:</span> ${escapeHtml(cfg.address)}</li>` : '',
+    ].filter(Boolean).join('')
     const billingOn = isBillingEnabled()
     const bctImgUrl = sanitizeUrl(cfg.bctBadgeUrl || '')
     const bctLink = sanitizeUrl(cfg.bctBadgeLink || '')
@@ -646,11 +658,7 @@ export function init(context) {
           <span>Lưu Kỷ Niệm</span>
         </a>
         <p class="skn-footer-tagline">Lưu ảnh kỷ niệm riêng tư, chia sẻ qua link &amp; mã QR.</p>
-        <ul class="skn-footer-contact">
-          <li><span>Điện thoại / Zalo:</span> <strong>${escapeHtml(cfg.supportPhone || 'Đang cập nhật')}</strong></li>
-          <li><span>Email:</span> ${emailDisplay}</li>
-          <li><span>Địa chỉ:</span> ${escapeHtml(cfg.address || 'Đang cập nhật')}</li>
-        </ul>
+        ${contactItems ? `<ul class="skn-footer-contact">${contactItems}</ul>` : ''}
       </div>
       <div class="skn-footer-col">
         <h3>Về chúng tôi</h3>
@@ -672,8 +680,8 @@ export function init(context) {
       </div>
       <div class="skn-footer-col">
         <h3>Pháp lý &amp; Chứng nhận</h3>
-        <p class="skn-footer-meta"><strong>Đơn vị:</strong> ${escapeHtml(cfg.ownerName || DEFAULT_SITE_CONFIG.ownerName)}</p>
-        <p class="skn-footer-meta"><strong>MST:</strong> ${escapeHtml(cfg.taxCode || 'Đang cập nhật')}</p>
+        ${hasOwner ? `<p class="skn-footer-meta"><strong>Đơn vị:</strong> ${escapeHtml(cfg.ownerName)}</p>` : ''}
+        ${hasTaxCode ? `<p class="skn-footer-meta"><strong>MST:</strong> ${escapeHtml(cfg.taxCode)}</p>` : ''}
         <p class="skn-footer-meta"><strong>Website:</strong> ${escapeHtml(PUBLIC_BASE_URL.replace(/^https?:\/\//, ''))}</p>
         ${bctHtml}
       </div>

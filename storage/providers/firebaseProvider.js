@@ -976,18 +976,36 @@ export function createFirebaseProvider() {
       }
     },
 
-    async listAdminQuotas() {
+    async listAdminQuotasPage({ limitCount = 200, cursor = null } = {}) {
       const client = await getFirebaseClient()
-      if (!(await isCurrentUserAdmin(client))) return []
+      if (!(await isCurrentUserAdmin(client))) {
+        return { items: [], nextCursor: null, hasMore: false }
+      }
       const { auth, db, fsMod } = client
+      const safeLimit = Math.max(1, Math.min(500, Math.floor(Number(limitCount) || 200)))
       try {
-        const q = fsMod.query(fsMod.collection(db, 'admin_quotas'), fsMod.limit(200))
+        const constraints = [fsMod.orderBy(fsMod.documentId())]
+        if (cursor) constraints.push(fsMod.startAfter(cursor))
+        constraints.push(fsMod.limit(safeLimit + 1))
+        const q = fsMod.query(fsMod.collection(db, 'admin_quotas'), ...constraints)
         const snap = await fsMod.getDocs(q)
         trackDailyFirestoreUsage({ reads: Math.max(1, snap.docs.length) })
-        return snap.docs.map((d) => ({ uid: d.id, ...d.data() }))
+        const hasMore = snap.docs.length > safeLimit
+        const pageDocs = hasMore ? snap.docs.slice(0, safeLimit) : snap.docs
+        const lastDoc = pageDocs[pageDocs.length - 1] || null
+        return {
+          items: pageDocs.map((d) => ({ uid: d.id, ...d.data() })),
+          nextCursor: hasMore && lastDoc ? lastDoc : null,
+          hasMore,
+        }
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.LIST, 'admin_quotas')
       }
+    },
+
+    async listAdminQuotas() {
+      const page = await this.listAdminQuotasPage({ limitCount: 200, cursor: null })
+      return page.items
     },
 
     async updateAdminQuota(uid, patch = {}, { asAdmin = false } = {}) {
@@ -1401,16 +1419,32 @@ export function createFirebaseProvider() {
       }
     },
 
-    async listAlbumsForAdmin() {
+    async listAlbumsForAdminPage({ limitCount = 200, cursor = null } = {}) {
       const { auth, db, fsMod } = await getFirebaseClient()
+      const safeLimit = Math.max(1, Math.min(500, Math.floor(Number(limitCount) || 200)))
       try {
-        const q = fsMod.query(fsMod.collection(db, 'albums'), fsMod.limit(200))
+        const constraints = [fsMod.orderBy(fsMod.documentId())]
+        if (cursor) constraints.push(fsMod.startAfter(cursor))
+        constraints.push(fsMod.limit(safeLimit + 1))
+        const q = fsMod.query(fsMod.collection(db, 'albums'), ...constraints)
         const snap = await fsMod.getDocs(q)
         trackDailyFirestoreUsage({ reads: Math.max(1, snap.docs.length) })
-        return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        const hasMore = snap.docs.length > safeLimit
+        const pageDocs = hasMore ? snap.docs.slice(0, safeLimit) : snap.docs
+        const lastDoc = pageDocs[pageDocs.length - 1] || null
+        return {
+          items: pageDocs.map((d) => ({ id: d.id, ...d.data() })),
+          nextCursor: hasMore && lastDoc ? lastDoc : null,
+          hasMore,
+        }
       } catch (err) {
         handleFirestoreError(auth, err, OperationType.LIST, 'albums')
       }
+    },
+
+    async listAlbumsForAdmin() {
+      const page = await this.listAlbumsForAdminPage({ limitCount: 200, cursor: null })
+      return page.items
     },
 
     async setAlbumPaidStatus(albumId, { isPaid, planName, priceVnd } = {}) {
@@ -1482,7 +1516,7 @@ export function createFirebaseProvider() {
         bankName: String(cfg.bankName || '').trim().slice(0, 80),
         bankAccountNumber: String(cfg.bankAccountNumber || '').trim().slice(0, 60),
         bankAccountHolder: String(cfg.bankAccountHolder || '').trim().slice(0, 120),
-        bankTransferPrefix: String(cfg.bankTransferPrefix || 'SKN').trim().slice(0, 24),
+        bankTransferPrefix: String(cfg.bankTransferPrefix || 'LKN').trim().slice(0, 24),
         bankQrUrl: String(cfg.bankQrUrl || '').trim().slice(0, 512),
         bankQrPayload: String(cfg.bankQrPayload || '').trim().slice(0, 200),
         updatedAt: fsMod.serverTimestamp(),

@@ -15,7 +15,7 @@ export function init(context) {
     const metadata = `<dl class="legend folio">
       <div><dt>Ngày chụp</dt><dd>${escapeHtml(dateText)}</dd></div>
       <div><dt>${isGuestView ? 'Người gửi' : 'Chủ sở hữu'}</dt><dd>${escapeHtml(ownerText)}</dd></div>
-      <div><dt>Quyền chia sẻ</dt><dd>${escapeHtml(shareModes[p.shareMode] || 'Người liên kết')}</dd></div>
+      ${isGuestView ? '' : `<div><dt>Quyền chia sẻ</dt><dd>${escapeHtml(shareModes[p.shareMode] || 'Người liên kết')}</dd></div>`}
       <div><dt>Chủ đề</dt><dd>${escapeHtml(p.categoryLabel || categoryMap[p.category] || 'Kỷ niệm')}</dd></div>
     </dl>`
     return context.callFeature(
@@ -33,7 +33,8 @@ export function init(context) {
         ? p.gallery
         : [{ src: p.cover, caption: p.title, alt: p.alt || p.title }]
 
-    const frameLabHtml = context.callFeature('proofs', 'frameLabSection', '', p)
+    const isGuestView = Boolean(context.getService?.('appState')?.guestView)
+    const frameLabHtml = isGuestView ? '' : context.callFeature('proofs', 'frameLabSection', '', p)
 
     return `
       <section class="chapter album-hero-story">

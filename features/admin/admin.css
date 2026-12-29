@@ -292,7 +292,7 @@ html.is-admin-workspace body {
 .ad-kpi-value {
   font-family: 'Anton', sans-serif;
   font-size: 2.15rem;
-  line-height: 1.2;
+  line-height: 1.25;
   color: var(--ad-ink);
 }
 
@@ -759,7 +759,7 @@ html.is-admin-workspace body {
 .ad-monitor-pct {
   font-family: 'Anton', sans-serif;
   font-size: 1.35rem;
-  line-height: 1.1;
+  line-height: 1.25;
   color: var(--ad-ink);
 }
 

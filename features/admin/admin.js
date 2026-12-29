@@ -123,6 +123,12 @@ export async function mountAdminDashboard({
   let editingBillingId = null
   let pendingConfirm = null
   let confirmBusy = false
+  let quotasCursor = null
+  let quotasHasMore = false
+  let loadingMoreQuotas = false
+  let pagesCursor = null
+  let pagesHasMore = false
+  let loadingMorePages = false
   let quotaWarningThreshold = loadQuotaWarningThreshold()
   let notice = { text: '', kind: 'info' }
   let lastActivityAt = Date.now()
@@ -191,16 +197,29 @@ export async function mountAdminDashboard({
 
   async function loadQuotas() {
     const errors = []
+    const fetchQuotas = () =>
+      typeof store.admin.listQuotasPage === 'function'
+        ? store.admin.listQuotasPage({ limitCount: 200, cursor: null })
+        : store.admin.listQuotas().then((items) => ({ items: Array.isArray(items) ? items : [], nextCursor: null, hasMore: false }))
+    const fetchPages = () =>
+      typeof store.publicPages.listAllPagesPage === 'function'
+        ? store.publicPages.listAllPagesPage({ limitCount: 200, cursor: null })
+        : store.publicPages.listAllPages().then((items) => ({ items: Array.isArray(items) ? items : [], nextCursor: null, hasMore: false }))
+
     const [qRes, cfgRes, pRes] = await Promise.allSettled([
-      withTimeout(store.admin.listQuotas(), 8000, 'Tải danh sách tài khoản quá thời gian chờ.'),
+      withTimeout(fetchQuotas(), 8000, 'Tải danh sách tài khoản quá thời gian chờ.'),
       withTimeout(store.siteConfig.getPublicConfig(), 6000, 'Tải cấu hình quá thời gian chờ.'),
-      withTimeout(store.publicPages.listAllPages(), 8000, 'Tải danh sách trang quá thời gian chờ.'),
+      withTimeout(fetchPages(), 8000, 'Tải danh sách trang quá thời gian chờ.'),
     ])
 
-    if (qRes.status === 'fulfilled' && Array.isArray(qRes.value)) {
-      quotas = qRes.value
+    if (qRes.status === 'fulfilled' && qRes.value && Array.isArray(qRes.value.items)) {
+      quotas = qRes.value.items
+      quotasCursor = qRes.value.nextCursor || null
+      quotasHasMore = Boolean(qRes.value.hasMore && quotasCursor)
     } else {
       quotas = []
+      quotasCursor = null
+      quotasHasMore = false
       if (qRes.status === 'rejected') {
         errors.push(qRes.reason?.message || 'Không thể tải danh sách tài khoản từ Cloud Firestore.')
       }
@@ -211,10 +230,14 @@ export async function mountAdminDashboard({
       siteConfig = { ...DEFAULT_SITE_CONFIG, ...cfgRes.value }
     }
 
-    if (pRes.status === 'fulfilled' && Array.isArray(pRes.value)) {
-      pages = pRes.value
+    if (pRes.status === 'fulfilled' && pRes.value && Array.isArray(pRes.value.items)) {
+      pages = pRes.value.items
+      pagesCursor = pRes.value.nextCursor || null
+      pagesHasMore = Boolean(pRes.value.hasMore && pagesCursor)
     } else {
       pages = []
+      pagesCursor = null
+      pagesHasMore = false
       if (pRes.status === 'rejected') {
         errors.push(pRes.reason?.message || 'Không thể tải danh sách trang từ Cloud Firestore.')
       }
@@ -222,6 +245,67 @@ export async function mountAdminDashboard({
 
     if (errors.length) {
       notice = { text: errors.join(' · '), kind: 'error' }
+    }
+  }
+
+  async function loadMoreQuotas() {
+    if (loadingMoreQuotas || !quotasHasMore || !quotasCursor) return
+    if (typeof store.admin.listQuotasPage !== 'function') return
+    loadingMoreQuotas = true
+    renderDashboard()
+    try {
+      const res = await withTimeout(
+        store.admin.listQuotasPage({ limitCount: 200, cursor: quotasCursor }),
+        8000,
+        'Tải thêm tài khoản quá thời gian chờ.',
+      )
+      const existing = new Set(quotas.map((q) => String(q?.uid || '')))
+      for (const item of res?.items || []) {
+        const uid = String(item?.uid || '')
+        if (uid && !existing.has(uid)) {
+          existing.add(uid)
+          quotas.push(item)
+        }
+      }
+      quotas.sort((a, b) => toMillis(b.lastActiveAt || b.updatedAt) - toMillis(a.lastActiveAt || a.updatedAt))
+      quotasCursor = res?.nextCursor || null
+      quotasHasMore = Boolean(res?.hasMore && quotasCursor)
+      notice = { text: `Đã tải thêm danh sách tài khoản (hiện có ${quotas.length}).`, kind: 'info' }
+    } catch (err) {
+      notice = { text: err?.message || 'Không thể tải thêm tài khoản.', kind: 'error' }
+    } finally {
+      loadingMoreQuotas = false
+      renderDashboard()
+    }
+  }
+
+  async function loadMorePages() {
+    if (loadingMorePages || !pagesHasMore || !pagesCursor) return
+    if (typeof store.publicPages.listAllPagesPage !== 'function') return
+    loadingMorePages = true
+    renderDashboard()
+    try {
+      const res = await withTimeout(
+        store.publicPages.listAllPagesPage({ limitCount: 200, cursor: pagesCursor }),
+        8000,
+        'Tải thêm trang kỷ niệm quá thời gian chờ.',
+      )
+      const existing = new Set(pages.map((p) => String(p?.id || '')))
+      for (const item of res?.items || []) {
+        const id = String(item?.id || '')
+        if (id && !existing.has(id)) {
+          existing.add(id)
+          pages.push(item)
+        }
+      }
+      pagesCursor = res?.nextCursor || null
+      pagesHasMore = Boolean(res?.hasMore && pagesCursor)
+      notice = { text: `Đã tải thêm danh sách trang (hiện có ${pages.length}).`, kind: 'info' }
+    } catch (err) {
+      notice = { text: err?.message || 'Không thể tải thêm trang kỷ niệm.', kind: 'error' }
+    } finally {
+      loadingMorePages = false
+      renderDashboard()
     }
   }
 
@@ -543,7 +627,15 @@ export async function mountAdminDashboard({
         </thead>
         <tbody>${rows}</tbody>
       </table>
-    </div>`
+    </div>${
+      quotasHasMore
+        ? `<div class="ad-pagination-bar" style="display:flex;justify-content:center;padding-top:1rem">
+             <button type="button" class="ad-btn" data-load-more-quotas ${loadingMoreQuotas ? 'disabled' : ''}>
+               ${loadingMoreQuotas ? 'Đang tải thêm…' : `Tải thêm tài khoản (đang hiện ${quotas.length})`}
+             </button>
+           </div>`
+        : ''
+    }`
   }
 
   function renderTrashTable() {
@@ -574,7 +666,7 @@ export async function mountAdminDashboard({
           <td>
             <div class="ad-actions-col">
               <button type="button" class="ad-btn ad-btn-sm ad-btn-primary" data-action="restore" data-uid="${escapeHtml(q.uid)}">Khôi phục</button>
-              <button type="button" class="ad-btn ad-btn-sm ad-btn-danger" data-run-cleanup ${cd.expired ? '' : 'disabled title="Chỉ dọn được sau 30 ngày"'}>Xóa vĩnh viễn</button>
+              <button type="button" class="ad-btn ad-btn-sm ad-btn-danger" data-run-cleanup ${cd.expired ? '' : 'disabled title="Chỉ dọn được sau 30 ngày"'}>Dọn mục quá hạn</button>
             </div>
           </td>
         </tr>`
@@ -692,7 +784,15 @@ export async function mountAdminDashboard({
           </thead>
           <tbody>${rows}</tbody>
         </table>
-      </div>`
+      </div>${
+        pagesHasMore
+          ? `<div class="ad-pagination-bar" style="display:flex;justify-content:center;padding-top:1rem">
+               <button type="button" class="ad-btn" data-load-more-pages ${loadingMorePages ? 'disabled' : ''}>
+                 ${loadingMorePages ? 'Đang tải thêm…' : `Tải thêm trang kỷ niệm (đang hiện ${pages.length})`}
+               </button>
+             </div>`
+          : ''
+      }`
   }
 
   function renderSettingsForm() {
@@ -772,17 +872,20 @@ export async function mountAdminDashboard({
 
         <div class="ad-settings-section">
           <h3>Chế độ thu phí &amp; 3 Gói dịch vụ (Tiêu chuẩn — Nâng cao — VIP)</h3>
-          <label class="ad-toggle-row">
-            <input type="checkbox" name="billingEnabled" value="1" ${cfg.billingEnabled === true ? 'checked' : ''} />
-            <span>
-              <strong>Bật thu phí mở khóa Link &amp; Mã QR công khai</strong>
-              <small>${
-                cfg.billingEnabled === true
-                  ? 'Đang BẬT thu phí: trang chưa mở khóa (isPaid: false) sẽ hiện hướng dẫn thanh toán.'
-                  : 'Đang TẮT thu phí (giai đoạn ra mắt): mọi người dùng được trải nghiệm 100% đặc quyền VIP & mã QR miễn phí.'
-              }</small>
-            </span>
-          </label>
+          ${(() => {
+            const unpaidCount = pages.filter((p) => p.isPaid !== true).length
+            return `<label class="ad-toggle-row">
+              <input type="checkbox" name="billingEnabled" value="1" ${cfg.billingEnabled === true ? 'checked' : ''} />
+              <span>
+                <strong>Bật thu phí mở khóa Link &amp; Mã QR công khai</strong>
+                <small>${
+                  cfg.billingEnabled === true
+                    ? `Đang BẬT thu phí: ${unpaidCount} trang chưa mở khóa (isPaid: false) đang hiện hướng dẫn thanh toán.`
+                    : `Đang TẮT thu phí (giai đoạn ra mắt): mọi người dùng được trải nghiệm 100% đặc quyền VIP & mã QR miễn phí. (Lưu ý: nếu bật, sẽ có ${unpaidCount} trang chưa mở khóa chuyển sang chế độ chờ thanh toán.)`
+                }</small>
+              </span>
+            </label>`
+          })()}
           <label class="ad-field" style="margin-top:0.85rem">
             <span>Thông báo trải nghiệm hiển thị trong modal Nâng cấp gói</span>
             <input type="text" name="activePlanNotice" maxlength="200" value="${escapeHtml(cfg.activePlanNotice || DEFAULT_SITE_CONFIG.activePlanNotice)}" />
@@ -845,7 +948,7 @@ export async function mountAdminDashboard({
             </label>
             <label class="ad-field">
               <span>Tiền tố nội dung chuyển khoản</span>
-              <input type="text" name="bankTransferPrefix" maxlength="24" value="${escapeHtml(cfg.bankTransferPrefix || 'SKN')}" placeholder="SKN" />
+              <input type="text" name="bankTransferPrefix" maxlength="24" value="${escapeHtml(cfg.bankTransferPrefix || 'LKN')}" placeholder="LKN" />
             </label>
             <label class="ad-field is-full">
               <span>URL ảnh QR chuyển khoản (tùy chọn — ưu tiên ảnh trên media.luukyniem.com hoặc VietQR)</span>
@@ -1287,14 +1390,22 @@ export async function mountAdminDashboard({
         }
         return
       }
+      if (e.target.closest('[data-load-more-quotas]')) {
+        await loadMoreQuotas()
+        return
+      }
+      if (e.target.closest('[data-load-more-pages]')) {
+        await loadMorePages()
+        return
+      }
       if (e.target.closest('[data-run-cleanup]')) {
         const now = Date.now()
         const expiredCount = quotas.filter((q) => q.status === 'trash' && getTrashCountdown(q, now).expired).length
         pendingConfirm = {
-          title: 'Xác nhận dọn rác quá hạn 30 ngày',
+          title: 'Xác nhận dọn các mục quá hạn 30 ngày',
           subtitle: `Số mục quá hạn: ${expiredCount}`,
           message:
-            'Thao tác này sẽ gửi yêu cầu dọn dẹp các tài khoản đã quá hạn lưu giữ 30 ngày trong Thùng rác. Hãy đảm bảo bạn đã kiểm tra kỹ trước khi tiếp tục.',
+            'Thao tác này sẽ gửi yêu cầu dọn dẹp toàn bộ tài khoản đã quá hạn lưu giữ 30 ngày trong Thùng rác (theo chính sách bảo vệ Firestore allow delete: if false). Hãy đảm bảo bạn đã kiểm tra kỹ trước khi tiếp tục.',
           confirmLabel: 'Xác nhận dọn dẹp',
           onConfirm: async () => {
             const result = await store.admin.runExpiredTrashCleanup({
@@ -1377,7 +1488,7 @@ export async function mountAdminDashboard({
         bankName: String(fd.get('bankName') || '').trim(),
         bankAccountNumber: String(fd.get('bankAccountNumber') || '').trim(),
         bankAccountHolder: String(fd.get('bankAccountHolder') || '').trim(),
-        bankTransferPrefix: String(fd.get('bankTransferPrefix') || 'SKN').trim() || 'SKN',
+        bankTransferPrefix: String(fd.get('bankTransferPrefix') || 'LKN').trim() || 'LKN',
         bankQrUrl: String(fd.get('bankQrUrl') || '').trim(),
         bankQrPayload: String(fd.get('bankQrPayload') || '').trim(),
         siteLocked: fd.get('siteLocked') === '1',
@@ -1386,13 +1497,30 @@ export async function mountAdminDashboard({
         bctBadgeUrl: String(fd.get('bctBadgeUrl') || '').trim(),
         bctBadgeLink: String(fd.get('bctBadgeLink') || '').trim(),
       }
-      try {
+      const saveSiteCfgNow = async () => {
         const saved = await store.siteConfig.savePublicConfig(nextCfg)
         siteConfig = { ...DEFAULT_SITE_CONFIG, ...saved, plans: normalizePlans(saved.plans) }
         notice = {
           text: 'Đã lưu cấu hình Pháp lý, Bảo trì, Bộ Công Thương, 3 Gói dịch vụ & Thanh toán lên Firestore (site_config/public).',
           kind: 'success',
         }
+      }
+      const isEnablingBilling = siteConfig.billingEnabled !== true && nextCfg.billingEnabled === true
+      if (isEnablingBilling) {
+        const unpaidCount = pages.filter((p) => p.isPaid !== true).length
+        pendingConfirm = {
+          title: 'Xác nhận bật chế độ thu phí',
+          subtitle: `${unpaidCount} trang chưa mở khóa (isPaid: false)${pagesHasMore ? ' · chưa tính các trang chưa tải thêm' : ''}`,
+          message:
+            `Khi bật thu phí, ${unpaidCount} trang kỷ niệm chưa được đánh dấu đã thanh toán sẽ chuyển sang hiển thị hướng dẫn thanh toán thay vì mở miễn phí QR công khai. Bạn có chắc muốn tiếp tục lưu?`,
+          confirmLabel: 'Xác nhận bật thu phí',
+          onConfirm: saveSiteCfgNow,
+        }
+        renderDashboard()
+        return
+      }
+      try {
+        await saveSiteCfgNow()
       } catch (err) {
         notice = { text: err?.message || 'Không thể lưu cấu hình. Kiểm tra quyền Admin.', kind: 'error' }
       }
