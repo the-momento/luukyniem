@@ -14,7 +14,7 @@ export function sanitizeUrl(rawUrl, fallback = '') {
   if (!url) return fallback
   if (url.startsWith('./') || url.startsWith('../') || url.startsWith('#')) return url
   if (url.startsWith('blob:')) return url
-  if (/^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml)[;,]/i.test(url)) return url
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif)[;,]/i.test(url)) return url
   if (/^data:audio\/(?:mpeg|mp3|wav|ogg|mp4|webm|aac)[;,]/i.test(url)) return url
   if (/^https?:\/\//i.test(url)) return url
   return fallback

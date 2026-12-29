@@ -102,6 +102,48 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isSafeMediaUrl(val) {
+      return val is string && val.size() <= 1024 && (
+        val == '' ||
+        val.matches('^https://[^\\s]+$') ||
+        val.matches('^\\./[^\\s]+$')
+      );
+    }
+
+    function isValidMediaMap(m) {
+      return m is map
+        && m.keys().size() <= 12
+        && (!('url' in m) || isSafeMediaUrl(m.url))
+        && (!('path' in m) || (m.path is string && m.path.size() <= 300))
+        && (!('provider' in m) || (m.provider is string && m.provider.size() <= 32))
+        && (!('resourceType' in m) || (m.resourceType is string && m.resourceType.size() <= 32))
+        && (!('visibility' in m) || m.visibility in ['public', 'encrypted']);
+    }
+
+    function isValidAudioMap(m) {
+      return m is map
+        && m.keys().size() <= 10
+        && (!('url' in m) || (
+          m.url is string && m.url.size() <= 1024 && (
+            m.url == '' ||
+            m.url.matches('^https://[^\\s]+$') ||
+            m.url.matches('^\\./[^\\s]+$') ||
+            m.url.matches('^preset://[a-z0-9\\-]+$')
+          )
+        ))
+        && (!('name' in m) || (m.name is string && m.name.size() <= 120))
+        && (!('mimeType' in m) || (m.mimeType is string && m.mimeType.size() <= 80));
+    }
+
+    function isValidGalleryItem(item) {
+      return item is map
+        && item.keys().size() <= 12
+        && (!('src' in item) || isSafeMediaUrl(item.src))
+        && (!('caption' in item) || (item.caption is string && item.caption.size() <= 200))
+        && (!('alt' in item) || (item.alt is string && item.alt.size() <= 200))
+        && (!('media' in item) || item.media == null || isValidMediaMap(item.media));
+    }
+
     function isValidAlbum(data, albumId) {
       return data.keys().hasAll(['id', 'ownerId', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'gallery', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'ownerId', 'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'date', 'year', 'location', 'people', 'surface', 'color', 'lead', 'story', 'quote', 'coverMedia', 'audioMedia', 'particleType', 'gallery', 'status', 'deletedAt', 'isPaid', 'planName', 'priceVnd', 'paidAt', 'createdAt', 'updatedAt'])
@@ -123,10 +165,10 @@ service cloud.firestore {
         && isValidOptionalString(data, 'lead', 240)
         && isValidOptionalString(data, 'story', 4000)
         && isValidOptionalString(data, 'quote', 300)
-        && (!('coverMedia' in data) || data.coverMedia is map)
-        && (!('audioMedia' in data) || data.audioMedia == null || data.audioMedia is map)
+        && (!('coverMedia' in data) || data.coverMedia == null || isValidMediaMap(data.coverMedia))
+        && (!('audioMedia' in data) || data.audioMedia == null || isValidAudioMap(data.audioMedia))
         && (!('particleType' in data) || data.particleType in ['', 'off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'])
-        && data.gallery is list && data.gallery.size() <= 60 && (data.gallery.size() == 0 || data.gallery[0] is map)
+        && data.gallery is list && data.gallery.size() <= 60 && (data.gallery.size() == 0 || isValidGalleryItem(data.gallery[0]))
         && (!('status' in data) || data.status in ['active', 'trash'])
         && (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number)
         && (!('isPaid' in data) || data.isPaid is bool)
@@ -279,30 +321,35 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. User Directory (exact lookup only, no list scraping, no hard delete)
+    // 2. User Directory (exact hashed lookup only, anti-squatting on gmail entries, no list scraping, no hard delete)
     match /userDirectory/{lookupId} {
-      allow get: if isValidId(lookupId) && isSignedIn();
+      allow get: if isValidId(lookupId) && lookupId.matches('^(g|u)_[a-f0-9]{32}$') && isSignedIn();
       allow list: if false;
       allow create: if isValidId(lookupId) && isSignedIn()
         && isValidDirectoryEntry(incoming())
+        && (
+          (incoming().kind == 'username' && lookupId.matches('^u_[a-f0-9]{32}$')) ||
+          (incoming().kind == 'gmail' && lookupId.matches('^g_[a-f0-9]{32}$') && isVerified())
+        )
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(lookupId) && isSignedIn()
+      allow update: if isValidId(lookupId) && lookupId.matches('^(g|u)_[a-f0-9]{32}$') && isSignedIn()
         && existing().uid == request.auth.uid
         && isValidDirectoryEntry(incoming())
         && incoming().uid == existing().uid
+        && incoming().kind == existing().kind
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'code', 'accent', 'updatedAt']);
       allow delete: if false;
     }
 
-    // 3. Memory Albums (public get when non-solo & non-private AND (isPaid==true OR free-VIP billingEnabled==false); admin unlocks isPaid; NO hard delete)
+    // 3. Memory Albums (public get when non-trash, non-solo & non-private AND (isPaid==true OR free-VIP billingEnabled==false); admin unlocks isPaid; NO hard delete)
     match /albums/{albumId} {
       allow get: if isValidId(albumId) && (
-        (existing().category != 'solo' && existing().shareMode != 'private' && (existing().isPaid == true || isBillingOffPublic())) ||
+        ((!('status' in existing()) || existing().status != 'trash') && existing().category != 'solo' && existing().shareMode != 'private' && (existing().isPaid == true || isBillingOffPublic())) ||
         isAdmin() ||
         (isSignedIn() && (
           existing().ownerId == request.auth.uid ||
-          (existing().category != 'solo' && existing().shareMode != 'private' && request.auth.uid in existing().allowedUids)
+          ((!('status' in existing()) || existing().status != 'trash') && existing().category != 'solo' && existing().shareMode != 'private' && request.auth.uid in existing().allowedUids)
         ))
       );
       allow list: if isAdmin() || (isSignedIn() && (
@@ -358,13 +405,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 5. Admin Quotas & Operational Metadata (Admin manages limits/modes/soft-delete; owner reads self only; NO hard delete)
+    // 5. Admin Quotas & Operational Metadata (Admin manages limits/modes/soft-delete; owner reads self only & cannot reset counters backwards; NO hard delete)
     match /admin_quotas/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(uid) && isOwner(uid)
         && !isAdmin()
         && isValidAdminQuota(incoming(), uid)
+        && incoming().storageUsedBytes == 0
+        && incoming().dailyUploadCount == 0
+        && (!('trafficViews' in incoming()) || incoming().trafficViews == 0)
+        && (!('dailyUploadDate' in incoming()) || incoming().dailyUploadDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && incoming().storageLimitBytes <= 52428800
         && (!('dailyUploadLimit' in incoming()) || incoming().dailyUploadLimit <= 20)
         && incoming().status == 'active'
@@ -377,9 +428,19 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['storageLimitBytes', 'dailyUploadLimit', 'allowedModes', 'status', 'deletedAt', 'deletionSource', 'updatedAt'])) ||
-          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['storageUsedBytes', 'dailyUploadCount', 'dailyUploadDate', 'trafficViews', 'lastActiveAt', 'username', 'email', 'updatedAt'])
+          (isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['storageUsedBytes', 'dailyUploadCount', 'dailyUploadDate', 'trafficViews', 'lastActiveAt', 'username', 'email', 'updatedAt'])
             && incoming().storageUsedBytes >= existing().storageUsedBytes
-            && incoming().storageUsedBytes <= existing().storageLimitBytes) ||
+            && incoming().storageUsedBytes <= existing().storageLimitBytes
+            && (!('trafficViews' in existing()) || ('trafficViews' in incoming() && incoming().trafficViews >= existing().trafficViews))
+            && (!('dailyUploadDate' in incoming()) || incoming().dailyUploadDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+            && (
+              !('dailyUploadDate' in existing()) ||
+              !('dailyUploadDate' in incoming()) ||
+              (incoming().dailyUploadDate == existing().dailyUploadDate && incoming().dailyUploadCount >= existing().dailyUploadCount) ||
+              (incoming().dailyUploadDate > existing().dailyUploadDate && incoming().dailyUploadCount >= 0)
+            )
+            && (!('dailyUploadLimit' in existing()) || incoming().dailyUploadCount <= existing().dailyUploadLimit)) ||
           (isOwner(uid)
             && existing().status == 'active'
             && incoming().status == 'trash'
@@ -486,18 +547,22 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 11. Sign-in Method Hints for Forgot-Password UX (hashed email ID only; NO list, owner-only write, NO hard delete)
+    // 11. Sign-in Method Hints for Forgot-Password UX (hashed email ID only; verified & provider-matched; NO list, NO hard delete)
     match /authHints/{lookupId} {
-      allow get: if isValidId(lookupId) && lookupId.matches('^g_[a-zA-Z0-9_\\-]+$');
+      allow get: if isValidId(lookupId) && lookupId.matches('^g_[a-f0-9]{32}$');
       allow list: if false;
-      allow create: if isValidId(lookupId) && lookupId.matches('^g_[a-zA-Z0-9_\\-]+$')
-        && isSignedIn()
+      allow create: if isValidId(lookupId) && lookupId.matches('^g_[a-f0-9]{32}$')
+        && isVerified()
+        && 'firebase' in request.auth.token
         && isValidAuthHint(incoming())
+        && request.auth.token.firebase.sign_in_provider in incoming().providers
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(lookupId) && lookupId.matches('^g_[a-zA-Z0-9_\\-]+$')
-        && isSignedIn()
+      allow update: if isValidId(lookupId) && lookupId.matches('^g_[a-f0-9]{32}$')
+        && isVerified()
+        && 'firebase' in request.auth.token
         && existing().uid == request.auth.uid
         && isValidAuthHint(incoming())
+        && request.auth.token.firebase.sign_in_provider in incoming().providers
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['hasPassword', 'providers', 'updatedAt']);

@@ -1,6 +1,6 @@
 // ES Module feature: portfolio (bộ điều phối chính Lưu Kỷ Niệm — không dùng biến toàn cục window.*).
 import { generateSecureId } from '../../core/crypto.js'
-import { escapeHtml } from '../../core/dom.js'
+import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
 import { enforceActionGuard } from '../../core/guard.js'
 
 export function init(context) {
@@ -657,7 +657,7 @@ function work() {
         ${projects
           .slice(0, 7)
           .map(
-            (p, i) => `<button type="button" class="thumb" aria-label="Xem ${escapeHtml(p.title)}" data-pos="${i}"><img src="${escapeHtml(p.cover)}" alt=""></button>`,
+            (p, i) => `<button type="button" class="thumb" aria-label="Xem ${escapeHtml(p.title)}" data-pos="${i}"><img src="${escapeHtml(sanitizeUrl(p.cover))}" alt=""></button>`,
           )
           .join('')}
         <button type="button" aria-label="Kỷ niệm tiếp theo" data-dir="1">${arr}</button>
@@ -684,7 +684,7 @@ function select(pos, dir = 1) {
     isOwnedByCurrentMember(p)
       ? `Của ${getMemberDisplay(activeMemberId)}`
       : `Từ ${getMemberDisplay(p.ownerId)}`
-  slide.innerHTML = `<div class="frame"><img class="cover" src="${escapeHtml(p.cover)}" alt="${escapeHtml(p.alt || p.title)}" fetchpriority="high"></div>
+  slide.innerHTML = `<div class="frame"><img class="cover" src="${escapeHtml(sanitizeUrl(p.cover))}" alt="${escapeHtml(p.alt || p.title)}" fetchpriority="high"></div>
     <h1>${lettering(p.title)}</h1>
     <div class="meta">
       <span class="meta-left"><span>${escapeHtml(catText)} · ${escapeHtml(ownerNote)}</span><span>${escapeHtml(p.date ? MemoryStore.formatVietnameseDate(p.date) : p.year)} · ${escapeHtml(p.location || 'Việt Nam')}</span></span>
@@ -737,7 +737,7 @@ function renderIndexRows() {
       return `<div class="row-wrap" style="--i:${i}">
         <a href="#case/${escapeHtml(p.id)}" class="row">
           <span>${num(i + 1)}</span>
-          <img src="${escapeHtml(p.cover)}" alt="" loading="lazy">
+          <img src="${escapeHtml(sanitizeUrl(p.cover))}" alt="" loading="lazy">
           <h2>${escapeHtml(p.title)}</h2>
           <span class="role">${escapeHtml(isMine ? 'Của tôi' : `Từ ${getMemberDisplay(p.ownerId)}`)} · ${escapeHtml(p.categoryLabel || CATEGORY_MAP[p.category])}</span>
           <span>${escapeHtml(p.date ? MemoryStore.formatVietnameseDate(p.date) : p.year)}</span>
@@ -1310,8 +1310,8 @@ function syncAudioElement(autoplay = false) {
   if (activeAudioRec?.blob instanceof Blob) {
     activeAudioUrl = URL.createObjectURL(activeAudioRec.blob)
     bgAudioEl.src = activeAudioUrl
-  } else if (activeAudioRec?.dataUrl) {
-    bgAudioEl.src = activeAudioRec.dataUrl
+  } else if (activeAudioRec?.dataUrl && sanitizeUrl(activeAudioRec.dataUrl)) {
+    bgAudioEl.src = sanitizeUrl(activeAudioRec.dataUrl)
   } else if (recUrl && /^(https:\/\/|\.\/)/i.test(recUrl)) {
     bgAudioEl.src = recUrl
   } else {
@@ -2672,8 +2672,14 @@ document.addEventListener('click', async (e) => {
       studioAudioPreviewBtn.textContent = 'Nghe thử nhạc'
       return
     }
-    if (currentSrc !== url) {
-      bgAudioEl.src = url
+    const safeAudioUrl = url && /^(https:\/\/|\.\/)/i.test(url) ? url : ''
+    if (!safeAudioUrl) {
+      studioAudioPreviewBtn.textContent = 'Nghe thử nhạc'
+      showStudioToast('Chỉ hỗ trợ phát nhạc qua đường dẫn HTTPS hoặc tệp nội bộ hợp lệ.', 'error', 3600)
+      return
+    }
+    if (currentSrc !== safeAudioUrl) {
+      bgAudioEl.src = safeAudioUrl
     }
     bgAudioEl.loop = true
     bgAudioEl
@@ -3875,7 +3881,7 @@ function introduce() {
     <div class="piles">
       ${projects
         .slice(0, 5)
-        .map((p) => `<img src="${escapeHtml(p.cover)}" alt="" fetchpriority="high" />`)
+        .map((p) => `<img src="${escapeHtml(sanitizeUrl(p.cover))}" alt="" fetchpriority="high" />`)
         .join('')}
       ${smile}
     </div>
@@ -4541,8 +4547,9 @@ async function bootstrap() {
     overlay.setAttribute('role', 'dialog')
     overlay.setAttribute('aria-modal', 'true')
     overlay.setAttribute('aria-label', `Mở trang kỷ niệm ${title}`)
-    const coverHtml = album.cover
-      ? `<img class="guest-unbox-bg" src="${escapeHtml(album.cover)}" alt="" decoding="async" />`
+    const safeCover = sanitizeUrl(album.cover)
+    const coverHtml = safeCover
+      ? `<img class="guest-unbox-bg" src="${escapeHtml(safeCover)}" alt="" decoding="async" />`
       : ''
     overlay.innerHTML = `${coverHtml}
       <div class="guest-unbox-scrim" aria-hidden="true"></div>

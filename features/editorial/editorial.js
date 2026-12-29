@@ -1,5 +1,5 @@
 // Shared editorial sections for album detail pages and the about/story page.
-import { escapeHtml } from '../../core/dom.js'
+import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
 
 export function init(context) {
   function fmtDate(val) {
@@ -75,7 +75,7 @@ export function init(context) {
             .map(
               (item, idx) => `<figure class="memory-card" data-enter>
                 <button type="button" class="zoom" aria-label="Phóng to ảnh ${escapeHtml(item.caption || p.title)}" data-photo-name="${escapeHtml(item.caption || p.title)}">
-                  <img src="${escapeHtml(item.src)}" alt="${escapeHtml(item.alt || item.caption || p.title)}" loading="lazy" />
+                  <img src="${escapeHtml(sanitizeUrl(item.src))}" alt="${escapeHtml(item.alt || item.caption || p.title)}" loading="lazy" />
                   <span aria-hidden="true">+</span>
                 </button>
                 <div class="memory-card-foot">
@@ -125,11 +125,11 @@ export function init(context) {
             .map((item, idx) => {
               const cls = slotClasses[idx] || ''
               const caption = item.caption || item.title || `Khoảnh khắc 0${idx + 1}`
-              const href = item.href || '#work'
+              const href = sanitizeUrl(item.href || '#work', '#work')
               const storyText = item.story || ''
               const figHtml = `<figure class="${cls}" data-enter>
                 <a class="zoom" href="${escapeHtml(href)}" aria-label="Mở album ${escapeHtml(item.title || caption)}">
-                  <img src="${escapeHtml(item.src)}" alt="${escapeHtml(item.alt || caption)}" loading="lazy" decoding="async" /><span aria-hidden="true">→</span>
+                  <img src="${escapeHtml(sanitizeUrl(item.src))}" alt="${escapeHtml(item.alt || caption)}" loading="lazy" decoding="async" /><span aria-hidden="true">→</span>
                 </a>
                 <figcaption><a href="${escapeHtml(href)}">${escapeHtml(caption)}</a></figcaption>
               </figure>`

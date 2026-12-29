@@ -40,6 +40,57 @@ function extractKeyFromUrl(url, publicBaseUrl = '') {
   }
 }
 
+function validateUploadBlob(blob, { isEncrypted = false, mimeType = '', limits = {} } = {}) {
+  if (!(blob instanceof Blob) || blob.size <= 0) {
+    throw new Error('Tệp tải lên không hợp lệ hoặc bị rỗng.')
+  }
+  const normalizedMime = String(mimeType || blob.type || 'application/octet-stream')
+    .trim()
+    .toLowerCase()
+    .split(';')[0]
+  if (isEncrypted) {
+    const maxBytes = Number(limits.maxEncryptedBytes || 25 * 1024 * 1024)
+    if (blob.size > maxBytes) {
+      throw new Error(`Tệp mã hóa vượt quá giới hạn (${Math.round(maxBytes / (1024 * 1024))} MB).`)
+    }
+    return normalizedMime || 'application/octet-stream'
+  }
+  const allowedImages = limits.allowedImageMimes || ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']
+  const allowedAudio = limits.allowedAudioMimes || [
+    'audio/mpeg',
+    'audio/mp3',
+    'audio/wav',
+    'audio/ogg',
+    'audio/mp4',
+    'audio/webm',
+    'audio/aac',
+    'audio/x-m4a',
+  ]
+  const allowedVideo = limits.allowedVideoMimes || ['video/mp4', 'video/webm', 'video/quicktime']
+  if (allowedImages.includes(normalizedMime)) {
+    const maxBytes = Number(limits.maxImageBytes || 10 * 1024 * 1024)
+    if (blob.size > maxBytes) {
+      throw new Error(`Ảnh vượt quá giới hạn (${Math.round(maxBytes / (1024 * 1024))} MB).`)
+    }
+    return normalizedMime
+  }
+  if (allowedAudio.includes(normalizedMime)) {
+    const maxBytes = Number(limits.maxAudioBytes || 15 * 1024 * 1024)
+    if (blob.size > maxBytes) {
+      throw new Error(`Tệp nhạc vượt quá giới hạn (${Math.round(maxBytes / (1024 * 1024))} MB).`)
+    }
+    return normalizedMime
+  }
+  if (allowedVideo.includes(normalizedMime)) {
+    const maxBytes = Number(limits.maxVideoBytes || 25 * 1024 * 1024)
+    if (blob.size > maxBytes) {
+      throw new Error(`Video vượt quá giới hạn (${Math.round(maxBytes / (1024 * 1024))} MB).`)
+    }
+    return normalizedMime
+  }
+  throw new Error(`Định dạng tệp "${normalizedMime}" không được phép tải lên.`)
+}
+
 export function createR2Provider(config = STORAGE_CONFIG.r2) {
   async function requireBearerToken(getIdToken) {
     if (typeof getIdToken !== 'function') {
@@ -63,8 +114,12 @@ export function createR2Provider(config = STORAGE_CONFIG.r2) {
       if (!isR2Configured(config)) {
         throw new Error('Cloudflare R2 chưa được cấu hình (publicBaseUrl & uploadEndpoint).')
       }
+      const resolvedMime = validateUploadBlob(blob, {
+        isEncrypted,
+        mimeType,
+        limits: config.limits || STORAGE_CONFIG.r2.limits,
+      })
       const idToken = await requireBearerToken(getIdToken)
-      const resolvedMime = mimeType || blob?.type || 'application/octet-stream'
       const ext = inferExtension(resolvedMime, isEncrypted)
       const finalFileName = String(fileName || generateSecureFileName(ext)).trim()
       const formData = new FormData()
@@ -89,8 +144,8 @@ export function createR2Provider(config = STORAGE_CONFIG.r2) {
       const key = String(data.key || extractKeyFromUrl(fileUrl, config.publicBaseUrl) || finalFileName).trim()
       const resolvedUrl =
         fileUrl || `${String(config.publicBaseUrl || '').replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`
-      if (!resolvedUrl) {
-        throw new Error('Worker Cloudflare R2 không trả về đường dẫn URL hợp lệ.')
+      if (!resolvedUrl || !/^https:\/\//i.test(resolvedUrl)) {
+        throw new Error('Worker Cloudflare R2 không trả về đường dẫn HTTPS hợp lệ.')
       }
       return {
         provider: 'r2',
@@ -106,8 +161,8 @@ export function createR2Provider(config = STORAGE_CONFIG.r2) {
       }
       const targetUrl =
         typeof fileOrUrl === 'string' ? fileOrUrl.trim() : this.buildUrl(fileOrUrl)
-      if (!targetUrl) {
-        throw new Error('Thiếu đường dẫn tệp Cloudflare R2 cần xóa.')
+      if (!targetUrl || !/^https:\/\//i.test(targetUrl)) {
+        throw new Error('Đường dẫn tệp Cloudflare R2 cần xóa không hợp lệ.')
       }
       const idToken = await requireBearerToken(getIdToken)
       const endpoint = config.deleteEndpoint || config.uploadEndpoint

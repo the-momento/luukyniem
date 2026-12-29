@@ -1,6 +1,6 @@
 // ES Module feature: studio (Đăng & Sửa album kỷ niệm, hỗ trợ chọn Public / Riêng tư mã hóa AES-GCM).
 import { sanitizeImage } from '../../core/crypto.js'
-import { escapeHtml } from '../../core/dom.js'
+import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
 import { enforceActionGuard } from '../../core/guard.js'
 
 export function init(context) {
@@ -205,7 +205,7 @@ function renderSharedPicker() {
       ${sharedPhotos
         .map(
           (item, i) => `<button type="button" class="shared-pick-card" data-pick-shared="${i}">
-            <img src="${escapeHtml(item.src)}" alt="${escapeHtml(item.caption)}" />
+            <img src="${escapeHtml(sanitizeUrl(item.src))}" alt="${escapeHtml(item.caption)}" />
             <span>${escapeHtml(item.ownerName)} · ${escapeHtml(item.albumTitle)}</span>
           </button>`,
         )
@@ -242,7 +242,7 @@ function studioPreviewHtml() {
   return `<div class="preview-label"><span>Xem trước bìa album · ${escapeHtml(palette.name || 'Mặc định')}</span><span>${escapeHtml(shareLabel)}</span></div>
     <div class="live-preview" data-preview-palette="${escapeHtml(palette.id || '')}" style="--pv-surface: ${escapeHtml(palette.surface)}; --pv-color: ${escapeHtml(palette.color)}">
       <div class="preview-img-wrap">
-        <img src="${escapeHtml(coverSrc)}" loading="eager" decoding="async" data-preview-cover-img alt="${hasRealPhoto ? 'Xem trước ảnh bìa' : 'Ảnh mẫu minh họa xem trước'}" />
+        <img src="${escapeHtml(sanitizeUrl(coverSrc, './pic/anh2.jpg'))}" loading="eager" decoding="async" data-preview-cover-img alt="${hasRealPhoto ? 'Xem trước ảnh bìa' : 'Ảnh mẫu minh họa xem trước'}" />
         ${!hasRealPhoto ? '<span class="preview-sample-badge">Ảnh mẫu minh họa · Chưa lưu vào album</span>' : ''}
         ${audioLabel ? `<span class="preview-audio-badge">♪ ${escapeHtml(audioLabel)}</span>` : ''}
       </div>
@@ -272,7 +272,7 @@ function renderUploadPhotosGrid() {
                 : ''
             }
           </div>
-          <img src="${escapeHtml(ph.previewSrc || ph.src)}" alt="${escapeHtml(ph.caption || `Ảnh ${idx + 1}`)}" draggable="false" />
+          <img src="${escapeHtml(sanitizeUrl(ph.previewSrc || ph.src))}" alt="${escapeHtml(ph.caption || `Ảnh ${idx + 1}`)}" draggable="false" />
           <input type="text" data-photo-cap="${idx}" value="${escapeHtml(ph.caption)}" placeholder="Chú thích ảnh…" maxlength="140" />
           ${ph.credit ? `<small class="photo-credit">Từ ${escapeHtml(ph.credit)}</small>` : ''}
           <div class="upload-item-btns">

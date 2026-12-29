@@ -11,6 +11,24 @@ export const STORAGE_CONFIG = {
     deleteEndpoint: 'https://luukyniem-r2.the-momento.workers.dev',
     // Chế độ mặc định cho tệp mới: 'public' | 'encrypted'
     defaultVisibility: 'public',
+    limits: {
+      maxImageBytes: 10 * 1024 * 1024,
+      maxAudioBytes: 15 * 1024 * 1024,
+      maxVideoBytes: 25 * 1024 * 1024,
+      maxEncryptedBytes: 25 * 1024 * 1024,
+      allowedImageMimes: ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'],
+      allowedAudioMimes: [
+        'audio/mpeg',
+        'audio/mp3',
+        'audio/wav',
+        'audio/ogg',
+        'audio/mp4',
+        'audio/webm',
+        'audio/aac',
+        'audio/x-m4a',
+      ],
+      allowedVideoMimes: ['video/mp4', 'video/webm', 'video/quicktime'],
+    },
   },
 }
 

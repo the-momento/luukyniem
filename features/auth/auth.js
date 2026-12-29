@@ -2,7 +2,7 @@
 // & bắt buộc liên kết Gmail để bảo mật tài khoản và tìm/liên kết tài khoản khác theo Gmail/tên đăng nhập.
 
 import { generateSecureId, verifyPasswordPbkdf2 } from '../../core/crypto.js'
-import { escapeHtml, renderBrandLogoSvg } from '../../core/dom.js'
+import { escapeHtml, renderBrandLogoSvg, sanitizeUrl } from '../../core/dom.js'
 import {
   clearFailedAttempts,
   enforceActionGuard,
@@ -1285,7 +1285,7 @@ export function init(context) {
         pendingAvatarFile = file
         const preview = accountModalEl.querySelector('[data-acc-avatar-box]')
         if (preview) {
-          preview.innerHTML = `<img src="${escapeHtml(compressed.src)}" alt="Xem trước ảnh đại diện" />`
+          preview.innerHTML = `<img src="${escapeHtml(sanitizeUrl(compressed.src))}" alt="Xem trước ảnh đại diện" />`
         }
         if (statusEl) {
           statusEl.textContent = 'Đã nén & xóa EXIF/GPS ảnh đại diện. Bấm "Lưu thay đổi" để áp dụng.'
@@ -1465,8 +1465,8 @@ export function init(context) {
       <div class="skn-modal-body">
         <div class="acc-avatar-row">
           <div class="acc-avatar-preview" data-acc-avatar-box>${
-            currentSession.avatarUrl
-              ? `<img src="${escapeHtml(currentSession.avatarUrl)}" alt="Ảnh đại diện" />`
+            currentSession.avatarUrl && sanitizeUrl(currentSession.avatarUrl)
+              ? `<img src="${escapeHtml(sanitizeUrl(currentSession.avatarUrl))}" alt="Ảnh đại diện" />`
               : escapeHtml(initial)
           }</div>
           <div class="acc-avatar-meta">

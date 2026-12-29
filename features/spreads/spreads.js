@@ -1,5 +1,5 @@
 // ES Module feature: spreads (trang chủ tạp chí, bộ sưu tập, chi tiết album, giới thiệu, lưu bút).
-import { escapeHtml } from '../../core/dom.js'
+import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
 
 export function init(context) {
   const get = (name) => context.getFeature(name) || {}
@@ -153,7 +153,7 @@ const stamps = [
 ]
 
 const img = (src, alt, top = false) =>
-  `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" ${top ? 'fetchpriority="high"' : 'loading="lazy"'}>`
+  `<img src="${escapeHtml(sanitizeUrl(src))}" alt="${escapeHtml(alt)}" ${top ? 'fetchpriority="high"' : 'loading="lazy"'}>`
 
 const invitation = (bio = false) => `<section class="invite">
   <div class="edge"><span>Có một kỷ niệm mới muốn cất giữ?</span><span>Riêng tư · Liên kết · Dùng chung</span></div>
@@ -275,7 +275,7 @@ function renderPrintsGrid(filter = 'all') {
       const slidesHtml = slides
         .map(
           (s, si) => `<a href="${caseHref}" class="print-slide" draggable="false" aria-label="${escapeHtml(p.title)} — Ảnh ${si + 1}/${slides.length}">
-            <img src="${escapeHtml(s.src)}" alt="${escapeHtml(s.alt)}" loading="${i < 2 && si === 0 ? 'eager' : 'lazy'}" draggable="false">
+            <img src="${escapeHtml(sanitizeUrl(s.src))}" alt="${escapeHtml(s.alt)}" loading="${i < 2 && si === 0 ? 'eager' : 'lazy'}" draggable="false">
           </a>`,
         )
         .join('')

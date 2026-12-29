@@ -1,5 +1,5 @@
 // ES Module feature: circle (Menu cá nhân, liên kết hai chiều theo ngăn & tìm tài khoản bằng Gmail/tên đăng nhập).
-import { escapeHtml } from '../../core/dom.js'
+import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
 
 export function init(context) {
   const MemoryStore = context.storage
@@ -320,7 +320,7 @@ function renderTopMenuDrawerContent() {
     </div>
     ${
       st.activeBgDataUrl
-        ? `<img class="menu-bg-preview" src="${escapeHtml(st.activeBgDataUrl)}" alt="Xem trước ảnh nền" />
+        ? `<img class="menu-bg-preview" src="${escapeHtml(sanitizeUrl(st.activeBgDataUrl))}" alt="Xem trước ảnh nền" />
            <label class="menu-slider-row">
              <span>Độ tối phủ nền</span>
              <input type="range" min="0" max="85" value="${overlayPct}" data-pref-range="bgOverlay" />
@@ -339,8 +339,8 @@ function renderTopMenuDrawerContent() {
            <div class="menu-bg-strip">
              ${quickBgChoices
                .map(
-                 (a) => `<button type="button" data-pick-bg-src="${escapeHtml(a.cover)}" title="Dùng ảnh bìa ${escapeHtml(a.title)}" aria-label="Dùng ảnh ${escapeHtml(a.title)} làm nền">
-                   <img src="${escapeHtml(a.cover)}" alt="" />
+                 (a) => `<button type="button" data-pick-bg-src="${escapeHtml(sanitizeUrl(a.cover))}" title="Dùng ảnh bìa ${escapeHtml(a.title)}" aria-label="Dùng ảnh ${escapeHtml(a.title)} làm nền">
+                   <img src="${escapeHtml(sanitizeUrl(a.cover))}" alt="" />
                  </button>`,
                )
                .join('')}
@@ -405,8 +405,8 @@ function renderTopMenuDrawerContent() {
             ? `<div class="menu-account-card">
                 <div class="menu-account-head">
                   <span class="menu-account-avatar" aria-hidden="true">${
-                    authSession()?.avatarUrl
-                      ? `<img src="${escapeHtml(authSession().avatarUrl)}" alt="" />`
+                    authSession()?.avatarUrl && sanitizeUrl(authSession().avatarUrl)
+                      ? `<img src="${escapeHtml(sanitizeUrl(authSession().avatarUrl))}" alt="" />`
                       : escapeHtml((authSession()?.displayName || active.name || 'B').trim().charAt(0).toUpperCase())
                   }</span>
                   <div class="menu-account-info">
@@ -677,7 +677,7 @@ function renderCirclePage() {
                 return `<div class="perm-row">
                   <div class="perm-row-head">
                     <a href="#case/${escapeHtml(a.id)}" class="perm-title">
-                      <img src="${escapeHtml(a.cover)}" alt="" />
+                      <img src="${escapeHtml(sanitizeUrl(a.cover))}" alt="" />
                       <div>
                         <strong>${escapeHtml(a.title)}</strong>
                         <span class="circle-sub">Ngăn ${escapeHtml(catName)} · ${escapeHtml(a.year)}${
@@ -748,7 +748,7 @@ function renderCirclePage() {
                 const isHidden = MemoryStore.isAlbumHiddenForMember(a.id, active.id, st.hiddenMap)
                 return `<div class="circle-row${isHidden ? ' is-muted' : ''}">
                   <a href="#case/${escapeHtml(a.id)}" class="perm-title">
-                    <img src="${escapeHtml(a.cover)}" alt="" />
+                    <img src="${escapeHtml(sanitizeUrl(a.cover))}" alt="" />
                     <div>
                       <strong>${escapeHtml(a.title)}</strong>
                       <span class="circle-sub">Ngăn ${escapeHtml(getScopeLabel(a.category))} · Từ ${escapeHtml(getMemberDisplay(a.ownerId))} · ${isHidden ? 'Đang ẩn trên trang bạn' : 'Đang hiện trên trang bạn'}</span>

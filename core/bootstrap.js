@@ -402,6 +402,7 @@ async function startApp() {
     const billingOn = siteCfg?.billingEnabled === true
     if (
       publicAlbum &&
+      publicAlbum.status !== 'trash' &&
       publicAlbum.category !== 'solo' &&
       publicAlbum.shareMode !== 'private' &&
       (publicAlbum.isPaid === true || !billingOn) &&
