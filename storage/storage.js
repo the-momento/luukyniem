@@ -1670,11 +1670,26 @@ export function createStorageAdapter(deps = {}) {
       sanitizePersistedSrc(album.cover) ||
       cleanGallery[0]?.src ||
       ''
+    const rawAudio = album.audioMedia && typeof album.audioMedia === 'object' ? album.audioMedia : null
+    const rawAudioUrl = sanitizePersistedSrc(rawAudio?.url)
+    const isSafeAudioUrl = /^(https:\/\/|\.\/)/i.test(rawAudioUrl)
+    const cleanAudioMedia = isSafeAudioUrl
+      ? {
+          url: rawAudioUrl,
+          name: String(rawAudio?.name || 'Nhạc nền').trim().slice(0, 120) || 'Nhạc nền',
+          ...(rawAudio?.mimeType ? { mimeType: String(rawAudio.mimeType).trim().slice(0, 80) } : {}),
+          ...(Number.isFinite(Number(rawAudio?.sizeBytes)) && Number(rawAudio.sizeBytes) >= 0
+            ? { sizeBytes: Math.round(Number(rawAudio.sizeBytes)) }
+            : {}),
+        }
+      : null
     const clean = {
       ...album,
       cover: permanentCover,
+      audioMedia: cleanAudioMedia,
       gallery: cleanGallery,
       ownerId: album.ownerId || (useCloudAuth && activeUid ? activeUid : defaultOwner),
+      ownerDisplay: String(album.ownerDisplay || '').trim().slice(0, 80),
       shareMode: isSolo ? 'private' : album.shareMode || 'linked',
       allowedMembers: isSolo ? [] : Array.isArray(album.allowedMembers) ? album.allowedMembers : [],
       allowPhotoReuse: isSolo ? false : album.allowPhotoReuse !== false,
@@ -2193,11 +2208,25 @@ export function createStorageAdapter(deps = {}) {
       coverMediaUrl ||
       firstGallerySrc ||
       ''
+    const rawAudioUrl =
+      album.audioMedia && typeof album.audioMedia.url === 'string'
+        ? album.audioMedia.url.trim()
+        : ''
+    const audioMedia =
+      rawAudioUrl && /^(https:\/\/|\.\/)/i.test(rawAudioUrl)
+        ? {
+            url: rawAudioUrl,
+            name: String(album.audioMedia?.name || 'Nhạc nền').trim().slice(0, 120) || 'Nhạc nền',
+            ...(album.audioMedia?.mimeType
+              ? { mimeType: String(album.audioMedia.mimeType).trim().slice(0, 80) }
+              : {}),
+          }
+        : null
     const hasEncryptedMedia = Boolean(
       album.coverMedia?.isEncrypted === true ||
         gallery.some((ph) => ph?.media?.isEncrypted === true),
     )
-    return { ...album, cover, gallery, hasEncryptedMedia }
+    return { ...album, cover, audioMedia, gallery, hasEncryptedMedia }
   }
 
   async function getPublicAlbum(albumId) {

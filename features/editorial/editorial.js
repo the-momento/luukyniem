@@ -8,9 +8,13 @@ export function init(context) {
 
   function albumLegend(p, { getMemberDisplay, shareModes, categoryMap }) {
     const dateText = fmtDate(p.date || `${p.year}-01-01`)
+    const isGuestView = Boolean(context.getService?.('appState')?.guestView)
+    const ownerText =
+      String(p.ownerDisplay || '').trim() ||
+      (isGuestView ? 'Người gửi kỷ niệm' : getMemberDisplay(p.ownerId))
     const metadata = `<dl class="legend folio">
       <div><dt>Ngày chụp</dt><dd>${escapeHtml(dateText)}</dd></div>
-      <div><dt>Chủ sở hữu</dt><dd>${escapeHtml(getMemberDisplay(p.ownerId))}</dd></div>
+      <div><dt>${isGuestView ? 'Người gửi' : 'Chủ sở hữu'}</dt><dd>${escapeHtml(ownerText)}</dd></div>
       <div><dt>Quyền chia sẻ</dt><dd>${escapeHtml(shareModes[p.shareMode] || 'Người liên kết')}</dd></div>
       <div><dt>Chủ đề</dt><dd>${escapeHtml(p.categoryLabel || categoryMap[p.category] || 'Kỷ niệm')}</dd></div>
     </dl>`

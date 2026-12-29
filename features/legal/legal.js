@@ -893,8 +893,18 @@ export function init(context) {
 
   if (typeof document !== 'undefined') {
     bindGlobalEvents()
-    ensureLegalBar()
-    mountCookieBanner()
+    let isPublicGiftView = document.documentElement.classList.contains('is-public-guest-view')
+    if (!isPublicGiftView) {
+      try {
+        isPublicGiftView = Boolean(new URLSearchParams(globalThis.location?.search || '').get('id')?.trim())
+      } catch {
+        // ignore
+      }
+    }
+    if (!isPublicGiftView) {
+      ensureLegalBar()
+      mountCookieBanner()
+    }
     refreshConfig().catch(() => {})
   }
 

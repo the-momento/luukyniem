@@ -1,6 +1,26 @@
 // Khởi chạy màn hình chờ tức thì ngay từ <head> (tuân thủ CSP script-src 'self', chặn tuyệt đối nháy trang chính).
 ;(function () {
   var root = document.documentElement
+  var isPublicGiftLink = false
+  try {
+    var searchParams = new URLSearchParams(window.location.search || '')
+    isPublicGiftLink = Boolean((searchParams.get('id') || '').trim())
+  } catch (e) {
+    isPublicGiftLink = false
+  }
+  if (isPublicGiftLink) {
+    root.classList.add('is-public-guest-view')
+    var dropSplash = function () {
+      var el = document.getElementById('vn-holiday-splash')
+      if (el) el.remove()
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', dropSplash, { once: true })
+    } else {
+      dropSplash()
+    }
+    return
+  }
   root.classList.add('has-active-splash')
 
   try {

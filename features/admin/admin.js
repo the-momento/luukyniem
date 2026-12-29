@@ -121,6 +121,8 @@ export async function mountAdminDashboard({
   let searchQuery = ''
   let pageFilter = 'all'
   let editingBillingId = null
+  let pendingConfirm = null
+  let confirmBusy = false
   let quotaWarningThreshold = loadQuotaWarningThreshold()
   let notice = { text: '', kind: 'info' }
   let lastActivityAt = Date.now()
@@ -868,19 +870,20 @@ export async function mountAdminDashboard({
       </form>`
   }
 
-  function renderDashboard() {
-    const monitoring = computeResourceMonitoring()
-    const sum = computeSummary(monitoring)
+  function getFilteredQuotas() {
     const query = searchQuery.trim().toLowerCase()
-    const filtered = quotas.filter((q) => {
-      if (!query) return true
-      return (
+    if (!query) return quotas
+    return quotas.filter(
+      (q) =>
         String(q.username || '').toLowerCase().includes(query) ||
         String(q.email || '').toLowerCase().includes(query) ||
-        String(q.uid || '').toLowerCase().includes(query)
-      )
-    })
-    const filteredPages = pages.filter((p) => {
+        String(q.uid || '').toLowerCase().includes(query),
+    )
+  }
+
+  function getFilteredPages() {
+    const query = searchQuery.trim().toLowerCase()
+    return pages.filter((p) => {
       if (pageFilter === 'paid' && p.isPaid !== true) return false
       if (pageFilter === 'unpaid' && p.isPaid === true) return false
       if (!query) return true
@@ -890,6 +893,23 @@ export async function mountAdminDashboard({
         String(p.ownerDisplay || p.ownerId || '').toLowerCase().includes(query)
       )
     })
+  }
+
+  function updateFilteredTableDom() {
+    if (activeTab === 'accounts') {
+      const wrap = root.querySelector('[data-accounts-table-wrap]')
+      if (wrap) wrap.innerHTML = renderAccountsTable(getFilteredQuotas())
+    } else if (activeTab === 'pages') {
+      const wrap = root.querySelector('[data-pages-table-wrap]')
+      if (wrap) wrap.innerHTML = renderPagesTable(getFilteredPages())
+    }
+  }
+
+  function renderDashboard() {
+    const monitoring = computeResourceMonitoring()
+    const sum = computeSummary(monitoring)
+    const filtered = getFilteredQuotas()
+    const filteredPages = getFilteredPages()
 
     const reconcileNote = monitoring.missingOwners.length
       ? `<div class="ad-reconcile-note" role="status">
@@ -993,16 +1013,41 @@ export async function mountAdminDashboard({
                      <h2>Quản lý tài khoản &amp; Mode từ xa</h2>
                      <p>Admin tuyệt đối không đọc được nội dung riêng tư đã mã hóa AES-GCM và không biết mật khẩu khách hàng. Khi tắt mode của tài khoản nào, lần mở trang tiếp theo mode đó sẽ tự ẩn.</p>
                    </div>
-                 </div>${reconcileNote}${renderAccountsTable(filtered)}`
+                 </div>${reconcileNote}<div data-accounts-table-wrap>${renderAccountsTable(filtered)}</div>`
               : activeTab === 'pages'
-                ? renderPagesTable(filteredPages)
+                ? `<div data-pages-table-wrap>${renderPagesTable(filteredPages)}</div>`
                 : activeTab === 'settings'
                   ? renderSettingsForm()
                   : renderTrashTable()
           }
         </section>
       </main>
-      ${renderBillingModal()}`
+      ${renderBillingModal()}
+      ${renderConfirmModal()}`
+  }
+
+  function renderConfirmModal() {
+    if (!pendingConfirm) return ''
+    return `<div class="ad-modal-backdrop" data-confirm-backdrop role="alertdialog" aria-modal="true" aria-label="${escapeHtml(pendingConfirm.title)}">
+      <div class="ad-modal-card">
+        <div class="ad-modal-head">
+          <div>
+            <h3>${escapeHtml(pendingConfirm.title)}</h3>
+            ${pendingConfirm.subtitle ? `<p>${escapeHtml(pendingConfirm.subtitle)}</p>` : ''}
+          </div>
+          <button type="button" class="ad-btn ad-btn-sm" data-confirm-cancel ${confirmBusy ? 'disabled' : ''} aria-label="Đóng">Đóng ×</button>
+        </div>
+        <div class="ad-modal-body">
+          <p style="margin:0;font-size:0.9rem;line-height:1.55;color:var(--ad-ink)">${escapeHtml(pendingConfirm.message)}</p>
+        </div>
+        <div class="ad-modal-actions">
+          <button type="button" class="ad-btn" data-confirm-cancel ${confirmBusy ? 'disabled' : ''}>Hủy</button>
+          <button type="button" class="ad-btn ad-btn-danger" data-confirm-ok ${confirmBusy ? 'disabled' : ''}>
+            ${confirmBusy ? 'Đang xử lý…' : escapeHtml(pendingConfirm.confirmLabel || 'Xác nhận')}
+          </button>
+        </div>
+      </div>
+    </div>`
   }
 
   function renderBillingModal() {
@@ -1085,6 +1130,30 @@ export async function mountAdminDashboard({
         return
       }
       if (
+        (e.target.closest('[data-confirm-cancel]') ||
+          (e.target.matches('[data-confirm-backdrop]') && pendingConfirm)) &&
+        !confirmBusy
+      ) {
+        pendingConfirm = null
+        renderDashboard()
+        return
+      }
+      if (e.target.closest('[data-confirm-ok]') && pendingConfirm && !confirmBusy) {
+        const actionFn = pendingConfirm.onConfirm
+        confirmBusy = true
+        renderDashboard()
+        try {
+          await actionFn()
+        } catch (err) {
+          notice = { text: err?.message || 'Thao tác thất bại. Vui lòng thử lại.', kind: 'error' }
+        } finally {
+          confirmBusy = false
+          pendingConfirm = null
+          renderDashboard()
+        }
+        return
+      }
+      if (
         e.target.closest('[data-close-billing]') ||
         (e.target.matches('[data-close-billing-backdrop]') && editingBillingId)
       ) {
@@ -1099,8 +1168,8 @@ export async function mountAdminDashboard({
         const target = pages.find((p) => p.id === albumId)
         const resolvedPlan = String(target?.planName || siteConfig.defaultPlanName || '').trim()
         const resolvedPrice = Math.max(0, Number(target?.priceVnd ?? siteConfig.defaultPriceVnd ?? 0))
-        try {
-          await defaultStorage.publicPages.setPagePaidStatus(albumId, {
+        const applyPaidChange = async () => {
+          await store.publicPages.setPagePaidStatus(albumId, {
             isPaid: nextPaid,
             planName: resolvedPlan,
             priceVnd: resolvedPrice,
@@ -1122,6 +1191,21 @@ export async function mountAdminDashboard({
               : `Đã khóa lại trang "${albumId}" về chế độ Dùng thử.`,
             kind: 'success',
           }
+        }
+        if (!nextPaid) {
+          pendingConfirm = {
+            title: 'Xác nhận khóa lại trang kỷ niệm',
+            subtitle: `${target?.title || albumId} · ID: ${albumId}`,
+            message:
+              'Khi khóa lại về chế độ Dùng thử, đường link và mã QR công khai của khách hàng đang chia sẻ sẽ tạm ngưng truy cập ngay lập tức. Bạn có chắc muốn khóa lại?',
+            confirmLabel: 'Xác nhận khóa lại',
+            onConfirm: applyPaidChange,
+          }
+          renderDashboard()
+          return
+        }
+        try {
+          await applyPaidChange()
         } catch (err) {
           notice = { text: err?.message || 'Không thể cập nhật trạng thái thanh toán.', kind: 'error' }
         }
@@ -1133,9 +1217,16 @@ export async function mountAdminDashboard({
         const uid = saveLimitBtn.dataset.saveLimit
         const input = root.querySelector(`[data-limit-input="${CSS.escape(uid)}"]`)
         const mb = Math.max(10, Math.min(10240, Number(input?.value || 50)))
-        await defaultStorage.admin.updateQuota(uid, { storageLimitBytes: mb * 1024 * 1024 }, { asAdmin: true })
-        await loadQuotas()
-        notice = { text: `Đã cập nhật hạn mức ${mb} MB cho tài khoản ${uid}.`, kind: 'success' }
+        try {
+          await store.admin.updateQuota(uid, { storageLimitBytes: mb * 1024 * 1024 }, { asAdmin: true })
+          await loadQuotas()
+          notice = { text: `Đã cập nhật hạn mức ${mb} MB cho tài khoản ${uid}.`, kind: 'success' }
+        } catch (err) {
+          notice = {
+            text: err?.message || `Không thể cập nhật hạn mức cho tài khoản ${uid}.`,
+            kind: 'error',
+          }
+        }
         renderDashboard()
         return
       }
@@ -1143,32 +1234,77 @@ export async function mountAdminDashboard({
       if (actionBtn) {
         const uid = actionBtn.dataset.uid
         const act = actionBtn.dataset.action
+        const target = quotas.find((q) => q.uid === uid)
+        const displayName = target?.username || target?.email || uid
         if (act === 'suspend') {
-          await defaultStorage.admin.suspendAccount(uid)
-          notice = { text: `Đã tạm khóa tài khoản ${uid}.`, kind: 'info' }
-        } else if (act === 'trash') {
-          await defaultStorage.admin.softDeleteAccount(uid)
-          notice = { text: `Đã chuyển tài khoản ${uid} vào Thùng rác (giữ an toàn 30 ngày).`, kind: 'info' }
-        } else if (act === 'restore') {
-          await defaultStorage.admin.restoreAccount(uid)
-          notice = { text: `Đã khôi phục tài khoản ${uid} về trạng thái hoạt động.`, kind: 'success' }
+          pendingConfirm = {
+            title: 'Xác nhận tạm khóa tài khoản',
+            subtitle: `${displayName} · UID: ${uid}`,
+            message:
+              'Tài khoản này sẽ bị tạm khóa đăng nhập cho tới khi bạn mở khóa lại. Dữ liệu vẫn được giữ nguyên an toàn. Bạn có chắc muốn tạm khóa?',
+            confirmLabel: 'Xác nhận tạm khóa',
+            onConfirm: async () => {
+              await store.admin.suspendAccount(uid)
+              notice = { text: `Đã tạm khóa tài khoản ${displayName}.`, kind: 'info' }
+              await loadQuotas()
+            },
+          }
+          renderDashboard()
+          return
         }
-        await loadQuotas()
-        renderDashboard()
+        if (act === 'trash') {
+          pendingConfirm = {
+            title: 'Chuyển tài khoản vào Thùng rác',
+            subtitle: `${displayName} · UID: ${uid}`,
+            message:
+              'Tài khoản sẽ bị khóa truy cập và chuyển vào mục chờ xóa 30 ngày (có thể khôi phục trước khi hết hạn). Bạn có chắc chắn muốn chuyển vào Thùng rác?',
+            confirmLabel: 'Chuyển Thùng rác',
+            onConfirm: async () => {
+              await store.admin.softDeleteAccount(uid)
+              notice = {
+                text: `Đã chuyển tài khoản ${displayName} vào Thùng rác (giữ an toàn 30 ngày).`,
+                kind: 'info',
+              }
+              await loadQuotas()
+            },
+          }
+          renderDashboard()
+          return
+        }
+        if (act === 'restore') {
+          try {
+            await store.admin.restoreAccount(uid)
+            notice = { text: `Đã khôi phục tài khoản ${displayName} về trạng thái hoạt động.`, kind: 'success' }
+            await loadQuotas()
+          } catch (err) {
+            notice = {
+              text: err?.message || `Không thể khôi phục tài khoản ${displayName}.`,
+              kind: 'error',
+            }
+          }
+          renderDashboard()
+          return
+        }
         return
       }
       if (e.target.closest('[data-run-cleanup]')) {
-        try {
-          const result = await defaultStorage.admin.runExpiredTrashCleanup({
-            allowLocalCleanup: isDemoMode,
-          })
-          notice = { text: result.message, kind: result.ok ? 'success' : 'error' }
-          await loadQuotas()
-          renderDashboard()
-        } catch (err) {
-          notice = { text: err?.message || 'Lỗi khi chạy dọn dẹp thùng rác.', kind: 'error' }
-          renderDashboard()
+        const now = Date.now()
+        const expiredCount = quotas.filter((q) => q.status === 'trash' && getTrashCountdown(q, now).expired).length
+        pendingConfirm = {
+          title: 'Xác nhận dọn rác quá hạn 30 ngày',
+          subtitle: `Số mục quá hạn: ${expiredCount}`,
+          message:
+            'Thao tác này sẽ gửi yêu cầu dọn dẹp các tài khoản đã quá hạn lưu giữ 30 ngày trong Thùng rác. Hãy đảm bảo bạn đã kiểm tra kỹ trước khi tiếp tục.',
+          confirmLabel: 'Xác nhận dọn dẹp',
+          onConfirm: async () => {
+            const result = await store.admin.runExpiredTrashCleanup({
+              allowLocalCleanup: isDemoMode,
+            })
+            notice = { text: result.message, kind: result.ok ? 'success' : 'error' }
+            await loadQuotas()
+          },
         }
+        renderDashboard()
       }
     })
 
@@ -1192,7 +1328,7 @@ export async function mountAdminDashboard({
         const planName = String(fd.get('planName') || '').trim() || siteConfig.defaultPlanName
         const priceVnd = Math.max(0, Number(fd.get('priceVnd') || 0))
         try {
-          await defaultStorage.publicPages.setPagePaidStatus(albumId, {
+          await store.publicPages.setPagePaidStatus(albumId, {
             isPaid: target?.isPaid === true,
             planName,
             priceVnd,
@@ -1270,14 +1406,23 @@ export async function mountAdminDashboard({
       const mode = toggle.dataset.toggleMode
       const target = quotas.find((q) => q.uid === uid)
       if (!target) return
+      const nextChecked = toggle.checked
       const set = new Set(Array.isArray(target.allowedModes) ? target.allowedModes : SECURITY_CONFIG.manageableModes)
-      if (toggle.checked) set.add(mode)
+      if (nextChecked) set.add(mode)
       else set.delete(mode)
-      await defaultStorage.admin.updateQuota(uid, { allowedModes: [...set] }, { asAdmin: true })
-      await loadQuotas()
-      notice = {
-        text: `${toggle.checked ? 'Đã bật' : 'Đã tắt'} mode "${MODE_LABELS[mode] || mode}" cho ${target.username || uid}.`,
-        kind: 'success',
+      try {
+        await store.admin.updateQuota(uid, { allowedModes: [...set] }, { asAdmin: true })
+        await loadQuotas()
+        notice = {
+          text: `${nextChecked ? 'Đã bật' : 'Đã tắt'} mode "${MODE_LABELS[mode] || mode}" cho ${target.username || uid}.`,
+          kind: 'success',
+        }
+      } catch (err) {
+        toggle.checked = !nextChecked
+        notice = {
+          text: err?.message || `Không thể cập nhật mode "${MODE_LABELS[mode] || mode}" cho ${target.username || uid}.`,
+          kind: 'error',
+        }
       }
       renderDashboard()
     })
@@ -1285,17 +1430,18 @@ export async function mountAdminDashboard({
     root.addEventListener('input', (e) => {
       if (e.target.matches('[data-search]')) {
         searchQuery = e.target.value
-        renderDashboard()
-        const input = root.querySelector('[data-search]')
-        if (input) {
-          input.focus()
-          input.setSelectionRange(searchQuery.length, searchQuery.length)
-        }
+        updateFilteredTableDom()
       }
     })
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && editingBillingId) {
+      if (e.key !== 'Escape') return
+      if (pendingConfirm && !confirmBusy) {
+        pendingConfirm = null
+        renderDashboard()
+        return
+      }
+      if (editingBillingId) {
         editingBillingId = null
         renderDashboard()
       }

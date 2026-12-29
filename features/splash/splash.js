@@ -180,7 +180,10 @@ function launchMoonToHeaderFlight(splashEl, { durationMs = MOON_FLIGHT_MS } = {}
   document.body.appendChild(flyer)
   splashEl.classList.add('is-flight-started')
 
+  let merged = false
   const completeMergeAndRevealLabel = () => {
+    if (merged) return
+    merged = true
     // Bước 1: Mặt trăng thật hòa vào và tỏa sáng nhẹ trước
     root.classList.remove('is-brand-awaiting-moon')
     root.classList.add('is-brand-awaiting-label')
@@ -205,6 +208,18 @@ function launchMoonToHeaderFlight(splashEl, { durationMs = MOON_FLIGHT_MS } = {}
   }
 
   return new Promise((resolve) => {
+    let settled = false
+    let safetyTimer = 0
+    const finishFlight = () => {
+      if (settled) return
+      settled = true
+      if (safetyTimer) clearTimeout(safetyTimer)
+      completeMergeAndRevealLabel()
+      resolve()
+    }
+    // Chốt an toàn cho Zalo/Messenger WebView hoặc tab chạy nền (onfinish có thể không kích hoạt)
+    safetyTimer = setTimeout(finishFlight, durationMs + 400)
+
     // Đường bay chậm 2.5s hơi nghiêng ở giữa rồi đáp thẳng khớp 1:1 với góc logo trên Header
     if (typeof flyer.animate === 'function') {
       const anim = flyer.animate(
@@ -232,10 +247,8 @@ function launchMoonToHeaderFlight(splashEl, { durationMs = MOON_FLIGHT_MS } = {}
       requestAnimationFrame(() => {
         flyer.classList.add('is-flying')
       })
-      anim.onfinish = () => {
-        completeMergeAndRevealLabel()
-        resolve()
-      }
+      anim.onfinish = finishFlight
+      anim.oncancel = finishFlight
       return
     }
 
@@ -255,6 +268,17 @@ function launchMoonToHeaderFlight(splashEl, { durationMs = MOON_FLIGHT_MS } = {}
 export function showHolidaySplash({ date } = {}) {
   if (typeof document === 'undefined' || !document.body) return Promise.resolve(false)
   if (activeStarted) return Promise.resolve(false)
+  try {
+    const sp = new URLSearchParams(globalThis.location?.search || '')
+    if (String(sp.get('id') || '').trim()) {
+      clearHeadFailsafe()
+      clearBrandRevealClasses()
+      document.getElementById('vn-holiday-splash')?.remove()
+      return Promise.resolve(false)
+    }
+  } catch {
+    // ignore URL edge cases
+  }
   activeStarted = true
   clearHeadFailsafe()
 

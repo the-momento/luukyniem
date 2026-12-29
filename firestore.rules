@@ -87,7 +87,7 @@ service cloud.firestore {
 
     function isValidAlbum(data, albumId) {
       return data.keys().hasAll(['id', 'ownerId', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'gallery', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'date', 'year', 'location', 'people', 'surface', 'color', 'lead', 'story', 'quote', 'coverMedia', 'gallery', 'status', 'deletedAt', 'isPaid', 'planName', 'priceVnd', 'paidAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'date', 'year', 'location', 'people', 'surface', 'color', 'lead', 'story', 'quote', 'coverMedia', 'audioMedia', 'gallery', 'status', 'deletedAt', 'isPaid', 'planName', 'priceVnd', 'paidAt', 'createdAt', 'updatedAt'])
         && data.id is string && data.id == albumId
         && data.ownerId is string && isValidId(data.ownerId)
         && isValidOptionalString(data, 'ownerDisplay', 80)
@@ -107,6 +107,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'story', 4000)
         && isValidOptionalString(data, 'quote', 300)
         && (!('coverMedia' in data) || data.coverMedia is map)
+        && (!('audioMedia' in data) || data.audioMedia == null || data.audioMedia is map)
         && data.gallery is list && data.gallery.size() <= 60 && (data.gallery.size() == 0 || data.gallery[0] is map)
         && (!('status' in data) || data.status in ['active', 'trash'])
         && (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number)
@@ -311,7 +312,7 @@ service cloud.firestore {
               'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids',
               'allowPhotoReuse', 'date', 'year', 'location', 'people',
               'surface', 'color', 'lead', 'story', 'quote', 'coverMedia',
-              'gallery', 'status', 'deletedAt', 'updatedAt'
+              'audioMedia', 'gallery', 'status', 'deletedAt', 'updatedAt'
             ]))
         );
       allow delete: if false;

@@ -397,6 +397,23 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
       : null
   const safeCoverUrl = sanitizeRemoteSrc(album?.cover) || sanitizeRemoteSrc(rawCoverMedia?.url)
   const coverMedia = rawCoverMedia || (safeCoverUrl ? { url: safeCoverUrl } : {})
+  const rawAudioMedia =
+    album?.audioMedia && typeof album.audioMedia === 'object'
+      ? stripUndefinedDeep(album.audioMedia)
+      : null
+  const safeAudioUrl = sanitizeRemoteSrc(rawAudioMedia?.url)
+  const audioMedia = safeAudioUrl
+    ? {
+        url: safeAudioUrl,
+        name: String(rawAudioMedia?.name || 'Nhạc nền').trim().slice(0, 120) || 'Nhạc nền',
+        ...(rawAudioMedia?.mimeType
+          ? { mimeType: String(rawAudioMedia.mimeType).trim().slice(0, 80) }
+          : {}),
+        ...(Number.isFinite(Number(rawAudioMedia?.sizeBytes)) && Number(rawAudioMedia.sizeBytes) >= 0
+          ? { sizeBytes: Math.round(Number(rawAudioMedia.sizeBytes)) }
+          : {}),
+      }
+    : null
   const rawAllowed = Array.isArray(album?.allowedUids)
     ? album.allowedUids
     : Array.isArray(album?.allowedMembers)
@@ -424,6 +441,7 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
     story: String(album?.story || '').slice(0, 4000),
     quote: String(album?.quote || '').slice(0, 300),
     coverMedia,
+    audioMedia,
     gallery: cleanGallery,
     status: album?.status === 'trash' ? 'trash' : 'active',
     deletedAt: toNullableNumber(album?.deletedAt),

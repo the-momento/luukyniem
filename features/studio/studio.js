@@ -43,6 +43,8 @@ let studioState = {
   lead: '',
   story: '',
   quote: '',
+  audioUrl: '',
+  audioName: '',
   targetAlbumId: '',
   status: '',
   advancedOpen: false,
@@ -72,6 +74,8 @@ function resetStudioCreate(defaultCat = 'couple') {
     lead: '',
     story: '',
     quote: '',
+    audioUrl: '',
+    audioName: '',
     targetAlbumId: myOwned[0]?.id || '',
     status: '',
     advancedOpen: false,
@@ -147,6 +151,8 @@ function loadAlbumIntoStudio(album) {
     lead: album.lead || '',
     story: album.story || '',
     quote: album.quote || '',
+    audioUrl: String(album.audioMedia?.url || ''),
+    audioName: String(album.audioMedia?.name || ''),
     targetAlbumId: album.id,
     status: '',
     advancedOpen: true,
@@ -418,6 +424,18 @@ function renderStudioPage() {
               <span>Một câu trích dẫn ngắn (không bắt buộc)</span>
               <input name="quote" maxlength="200" value="${escapeHtml(studioState.quote)}" placeholder="Ví dụ: Đi đâu cũng được, miễn là đi cùng nhau." />
             </label>
+
+            <div class="field-row">
+              <label class="studio-field">
+                <span>Link nhạc nền công khai (không bắt buộc, https://…mp3/m4a)</span>
+                <input name="audioUrl" type="url" maxlength="512" value="${escapeHtml(studioState.audioUrl)}" placeholder="https://media.luukyniem.com/nhac-nen.mp3" />
+              </label>
+              <label class="studio-field">
+                <span>Tên bản nhạc hiển thị cho người nhận</span>
+                <input name="audioName" maxlength="120" value="${escapeHtml(studioState.audioName)}" placeholder="Ví dụ: Piano buổi sáng" />
+              </label>
+            </div>
+            <small class="circle-sub">Khi mở link quà tặng, người nhận chạm nút “Mở kỷ niệm” để phát nhạc mượt mà trên cả iOS/Safari.</small>
           </div>
         </details>
 

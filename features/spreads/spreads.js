@@ -469,18 +469,12 @@ function study(p) {
   return `<article class="study ${escapeHtml(p.id)}">
     ${
       isGuestView
-        ? `<div class="guest-view-banner">
-            <span>${
-              p.__isOwnerPreview
-                ? '<strong>Chế độ xem thử như khách:</strong> Đây là giao diện người nhận link hoặc quét mã QR nhìn thấy.'
-                : 'Bạn đang xem trang kỷ niệm công khai được chia sẻ qua <strong>LuuKyNiem.com</strong>'
-            }</span>
-            ${
-              p.__isOwnerPreview
-                ? `<button type="button" class="guest-exit-preview-btn" data-exit-guest-preview>← Thoát xem thử</button>`
-                : '<a href="./">Tạo trang kỷ niệm của riêng bạn →</a>'
-            }
-          </div>`
+        ? p.__isOwnerPreview
+          ? `<div class="guest-view-banner">
+              <span><strong>Chế độ xem thử như khách:</strong> Đây là giao diện người nhận link hoặc quét mã QR nhìn thấy.</span>
+              <button type="button" class="guest-exit-preview-btn" data-exit-guest-preview>← Thoát xem thử</button>
+            </div>`
+          : ''
         : `<div class="case-owner-strip">
             <span>${escapeHtml(ownerLabel)} · ${escapeHtml(shareLabel)}</span>
             <div class="case-meta-bar">
@@ -562,7 +556,15 @@ function study(p) {
           </section>`
         : ''
     }
-  </article>${isGuestView ? '' : footer}`
+  </article>${
+    isGuestView
+      ? `<footer class="guest-credit-line" aria-label="Thông tin trang kỷ niệm">
+          <span>Trang kỷ niệm được gửi từ <strong>LuuKyNiem.com</strong></span>
+          <span aria-hidden="true">·</span>
+          <a href="./">Tạo trang của riêng bạn →</a>
+        </footer>`
+      : footer
+  }`
 }
 
 const timeline = [

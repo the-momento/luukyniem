@@ -1203,25 +1203,44 @@ function saveMemberPrefPatch(patch) {
   })
 }
 
+let audioAutoplayBlocked = false
+
 function updateAudioQuickBtn() {
-  const hasAudio = Boolean(activeAudioRec && (activeAudioRec.blob || activeAudioRec.dataUrl))
+  const hasAudio = Boolean(
+    activeAudioRec && (activeAudioRec.blob || activeAudioRec.dataUrl || activeAudioRec.url),
+  )
   const quickBtn = document.querySelector('header [data-audio-toggle]')
   const quickIcon = document.querySelector('[data-audio-quick-icon]')
   if (quickBtn) {
     quickBtn.hidden = !hasAudio
     quickBtn.classList.toggle('is-playing', isAudioPlaying)
+    quickBtn.classList.toggle('is-autoplay-blocked', audioAutoplayBlocked && !isAudioPlaying)
     quickBtn.setAttribute(
       'aria-label',
-      isAudioPlaying ? 'Tạm dừng nhạc nền' : 'Phát nhạc nền',
+      isAudioPlaying
+        ? 'Tạm dừng nhạc nền'
+        : audioAutoplayBlocked
+          ? 'Chạm để bật nhạc nền'
+          : 'Phát nhạc nền',
     )
-    quickBtn.title = activeAudioRec?.name || 'Nhạc nền'
+    quickBtn.title = isAudioPlaying
+      ? activeAudioRec?.name || 'Đang phát nhạc nền'
+      : audioAutoplayBlocked
+        ? 'Chạm để bật nhạc nền'
+        : activeAudioRec?.name || 'Nhạc nền'
   }
   if (quickIcon) {
     quickIcon.textContent = isAudioPlaying ? '❚❚' : '♪'
   }
   const stateEl = topMenuDrawer?.querySelector('[data-menu-audio-state]')
   if (stateEl) {
-    stateEl.textContent = isAudioPlaying ? 'Đang phát' : hasAudio ? 'Đã tạm dừng' : 'Chưa có nhạc'
+    stateEl.textContent = isAudioPlaying
+      ? 'Đang phát'
+      : audioAutoplayBlocked
+        ? 'Chạm để bật'
+        : hasAudio
+          ? 'Đã tạm dừng'
+          : 'Chưa có nhạc'
   }
   const drawerToggle = topMenuDrawer?.querySelector('[data-audio-toggle]')
   if (drawerToggle) {
@@ -1238,12 +1257,15 @@ function syncAudioElement(autoplay = false) {
   const prefs = getActivePrefs()
   bgAudioEl.volume = Math.max(0, Math.min(1, Number(prefs.audioVolume ?? 0.6)))
   bgAudioEl.loop = prefs.audioLoop !== false
+  audioAutoplayBlocked = false
 
   if (activeAudioRec?.blob instanceof Blob) {
     activeAudioUrl = URL.createObjectURL(activeAudioRec.blob)
     bgAudioEl.src = activeAudioUrl
   } else if (activeAudioRec?.dataUrl) {
     bgAudioEl.src = activeAudioRec.dataUrl
+  } else if (activeAudioRec?.url && /^(https:\/\/|\.\/)/i.test(String(activeAudioRec.url).trim())) {
+    bgAudioEl.src = String(activeAudioRec.url).trim()
   } else {
     bgAudioEl.pause()
     bgAudioEl.removeAttribute('src')
@@ -1257,10 +1279,12 @@ function syncAudioElement(autoplay = false) {
     bgAudioEl
       .play()
       .then(() => {
+        audioAutoplayBlocked = false
         isAudioPlaying = true
         updateAudioQuickBtn()
       })
       .catch(() => {
+        audioAutoplayBlocked = true
         isAudioPlaying = false
         updateAudioQuickBtn()
       })
@@ -2071,6 +2095,24 @@ main.addEventListener('submit', async (e) => {
       (ph?.media?.url && !String(ph.media.url).startsWith('blob:') ? String(ph.media.url) : '') ||
       ''
     const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0]
+    const rawAudioUrl = String(data.get('audioUrl') || '').trim()
+    const rawAudioName = String(data.get('audioName') || '').trim().slice(0, 120)
+    const audioMedia =
+      rawAudioUrl && /^(https:\/\/|\.\/)/i.test(rawAudioUrl)
+        ? {
+            url: rawAudioUrl,
+            name: rawAudioName || existing?.audioMedia?.name || 'Nhạc nền',
+            ...(existing?.audioMedia?.mimeType ? { mimeType: existing.audioMedia.mimeType } : {}),
+          }
+        : null
+    const ownerDisplayVal = String(
+      existing?.ownerDisplay ||
+        context.state?.currentUser?.displayName ||
+        getMemberDisplay(activeMemberId) ||
+        '',
+    )
+      .trim()
+      .slice(0, 80)
     const album = {
       ...(existing || {}),
       id,
@@ -2080,6 +2122,7 @@ main.addEventListener('submit', async (e) => {
         (context.state?.currentUser?.isCloud && context.state?.currentUser?.uid
           ? context.state.currentUser.uid
           : activeMemberId),
+      ownerDisplay: ownerDisplayVal,
       shareMode: isSolo ? 'private' : studioState.shareMode,
       allowedMembers:
         !isSolo && studioState.shareMode === 'selected' ? [...studioState.allowedMembers] : [],
@@ -2095,6 +2138,7 @@ main.addEventListener('submit', async (e) => {
       color: palette.color,
       cover: pickPermanentSrc(coverPhoto),
       coverMedia: coverPhoto.media || null,
+      audioMedia,
       mediaVisibility: isSolo ? 'encrypted' : studioState.mediaVisibility || 'public',
       alt: coverPhoto.caption || title,
       lead: String(data.get('lead') || title).trim(),
@@ -2378,7 +2422,18 @@ document.addEventListener('click', async (e) => {
     if (!bgAudioEl || (!bgAudioEl.src && !activeAudioRec)) return
     if (!bgAudioEl.src) syncAudioElement(false)
     if (bgAudioEl.paused) {
-      bgAudioEl.play().catch(() => {})
+      bgAudioEl
+        .play()
+        .then(() => {
+          audioAutoplayBlocked = false
+          isAudioPlaying = true
+          updateAudioQuickBtn()
+        })
+        .catch(() => {
+          audioAutoplayBlocked = true
+          isAudioPlaying = false
+          updateAudioQuickBtn()
+        })
     } else {
       bgAudioEl.pause()
     }
@@ -3896,25 +3951,108 @@ async function bootstrap() {
     await bootstrap()
   }
 
+  function mountGuestUnboxCard(album, hasAudio) {
+    document.getElementById('guest-unbox-overlay')?.remove()
+    const sender = String(album.ownerDisplay || '').trim() || 'Người gửi kỷ niệm'
+    const title = String(album.title || 'Trang kỷ niệm').trim()
+    const audioName = String(album.audioMedia?.name || '').trim()
+    const overlay = document.createElement('div')
+    overlay.id = 'guest-unbox-overlay'
+    overlay.className = 'guest-unbox-overlay'
+    overlay.setAttribute('role', 'dialog')
+    overlay.setAttribute('aria-modal', 'true')
+    overlay.setAttribute('aria-label', `Mở trang kỷ niệm ${title}`)
+    const coverHtml = album.cover
+      ? `<img class="guest-unbox-bg" src="${escapeHtml(album.cover)}" alt="" decoding="async" />`
+      : ''
+    overlay.innerHTML = `${coverHtml}
+      <div class="guest-unbox-scrim" aria-hidden="true"></div>
+      <div class="guest-unbox-card">
+        <p class="guest-unbox-eyebrow">Thiệp kỷ niệm từ ${escapeHtml(sender)}</p>
+        <h2 class="guest-unbox-title">${escapeHtml(title)}</h2>
+        ${
+          hasAudio
+            ? `<p class="guest-unbox-audio-hint">♪ Có nhạc nền kèm theo${audioName ? ` · ${escapeHtml(audioName)}` : ''}</p>`
+            : ''
+        }
+        <button type="button" class="guest-unbox-btn" data-guest-unbox-open>
+          ${hasAudio ? 'Mở kỷ niệm &amp; nghe nhạc' : 'Mở kỷ niệm'}
+        </button>
+      </div>`
+    document.documentElement.classList.add('has-guest-unbox')
+    document.body.appendChild(overlay)
+
+    const openBtn = overlay.querySelector('[data-guest-unbox-open]')
+    let opened = false
+    const handleOpen = () => {
+      if (opened) return
+      opened = true
+      if (hasAudio && bgAudioEl) {
+        if (!bgAudioEl.src) syncAudioElement(false)
+        bgAudioEl
+          .play()
+          .then(() => {
+            audioAutoplayBlocked = false
+            isAudioPlaying = true
+            updateAudioQuickBtn()
+          })
+          .catch(() => {
+            audioAutoplayBlocked = true
+            isAudioPlaying = false
+            updateAudioQuickBtn()
+          })
+      }
+      overlay.classList.add('is-opening')
+      document.documentElement.classList.remove('has-guest-unbox')
+      setTimeout(() => overlay.remove(), 460)
+    }
+    openBtn?.addEventListener('click', handleOpen)
+  }
+
   async function startGuestView(publicAlbum) {
     if (!publicAlbum) return
     started = true
     page = 'case'
     document.body.dataset.page = 'case'
     document.body.dataset.guestView = '1'
+    document.documentElement.classList.add('is-public-guest-view')
     const menuBtn = document.querySelector('[data-toggle-top-menu]')
     if (menuBtn) menuBtn.hidden = true
-    const audioBtn = document.querySelector('[data-audio-toggle]')
-    if (audioBtn) audioBtn.hidden = true
 
+    const rawAudioUrl =
+      publicAlbum.audioMedia && typeof publicAlbum.audioMedia.url === 'string'
+        ? publicAlbum.audioMedia.url.trim()
+        : ''
+    const hasPublicAudio = Boolean(rawAudioUrl && /^(https:\/\/|\.\/)/i.test(rawAudioUrl))
     const normalized = {
       ...publicAlbum,
+      ownerDisplay: String(publicAlbum.ownerDisplay || '').trim(),
       cover:
         publicAlbum.cover ||
         publicAlbum.coverMedia?.url ||
         (Array.isArray(publicAlbum.gallery) && publicAlbum.gallery[0]?.src) ||
         '',
+      audioMedia: hasPublicAudio
+        ? {
+            url: rawAudioUrl,
+            name: String(publicAlbum.audioMedia?.name || 'Nhạc nền').trim().slice(0, 120) || 'Nhạc nền',
+            ...(publicAlbum.audioMedia?.mimeType
+              ? { mimeType: String(publicAlbum.audioMedia.mimeType).trim().slice(0, 80) }
+              : {}),
+          }
+        : null,
       allowPhotoReuse: false,
+    }
+    if (hasPublicAudio) {
+      activeAudioRec = {
+        url: normalized.audioMedia.url,
+        name: normalized.audioMedia.name,
+        type: normalized.audioMedia.mimeType || 'audio/mpeg',
+      }
+      syncAudioElement(false)
+    } else {
+      activeAudioRec = null
+      syncAudioElement(false)
     }
     allAlbums = [normalized]
     projects = [normalized]
@@ -3926,6 +4064,7 @@ async function bootstrap() {
     main.querySelectorAll('[data-enter]').forEach((el) => entrances.observe(el))
     updateChapters()
     if (caseFabEl) caseFabEl.hidden = true
+    mountGuestUnboxCard(normalized, hasPublicAudio)
   }
 
   return { start, startGuestView }

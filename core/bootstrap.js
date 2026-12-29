@@ -200,8 +200,15 @@ function renderMaintenanceGate(message, onAdminSignIn) {
 }
 
 async function startApp() {
-  // Khởi chạy màn hình chờ & nạp ảnh nền ngay khung hình đầu tiên, không chờ mạng Firestore/Auth
-  showHolidaySplash()
+  const initialParams = new URLSearchParams(globalThis.location?.search || '')
+  const initialPublicId = String(initialParams.get('id') || '').trim()
+  if (initialPublicId) {
+    document.documentElement.classList.add('is-public-guest-view')
+    dismissHolidaySplash({ immediate: true })
+  } else {
+    // Khởi chạy màn hình chờ & nạp ảnh nền ngay khung hình đầu tiên, không chờ mạng Firestore/Auth
+    showHolidaySplash()
+  }
 
   const context = createAppContext({
     storage: defaultStorage,
