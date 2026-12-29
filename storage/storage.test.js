@@ -163,8 +163,10 @@ test('sample albums and guestbook load in sample mode without leaking into real 
 
   const sampleAlbums = adapter.getSampleAlbums()
   const sampleGuestbook = adapter.getSampleGuestbook()
-  assert.ok(sampleAlbums.length >= 7)
+  assert.equal(sampleAlbums.length, 5)
   assert.ok(sampleAlbums.every((a) => a.isSeed && a.isSample))
+  assert.ok(sampleAlbums.every((a) => Array.isArray(a.gallery) && a.gallery.length === 5))
+  assert.ok(sampleAlbums.every((a) => a.audioMedia?.url?.startsWith('preset://') && Boolean(a.particleType)))
   assert.ok(sampleGuestbook.length >= 4)
   assert.ok(sampleGuestbook.every((n) => n.isSample))
 

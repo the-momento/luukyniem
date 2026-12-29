@@ -1219,6 +1219,64 @@ let guestDraftSnapshot = null
 let guestDraftReturnScroll = 0
 let savedAudioRecBeforeDraft = null
 let savedAudioPlayingBeforeDraft = false
+let sampleAlbumAudioActive = false
+let savedAudioRecBeforeSample = null
+let savedAudioPlayingBeforeSample = false
+let activeSampleAlbumId = ''
+
+function syncSampleAlbumAtmosphere(activeAlbum) {
+  if (document.body?.dataset?.guestView === '1' || ownerPreviewAlbum?.__isGuestDraftPreview) return
+  if (sampleMode && activeAlbum && activeAlbum.id) {
+    const nextParticle = String(activeAlbum.particleType || '').trim().toLowerCase()
+    guestParticleOverride = ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(nextParticle)
+      ? nextParticle
+      : 'off'
+    const nextAudioUrl = String(activeAlbum.audioMedia?.url || '').trim()
+    if (activeSampleAlbumId !== activeAlbum.id) {
+      if (!sampleAlbumAudioActive) {
+        savedAudioRecBeforeSample = activeAudioRec
+        savedAudioPlayingBeforeSample = isAudioPlaying
+      }
+      activeSampleAlbumId = activeAlbum.id
+      if (nextAudioUrl && isPresetAudioUrl(nextAudioUrl)) {
+        sampleAlbumAudioActive = true
+        activeAudioRec = {
+          url: nextAudioUrl,
+          name: String(activeAlbum.audioMedia?.name || 'Nhạc nền').trim(),
+          mimeType: 'audio/preset',
+        }
+        syncAudioElement(true)
+      } else if (sampleAlbumAudioActive) {
+        stopPresetTrack()
+        activeAudioRec = null
+        isAudioPlaying = false
+        updateAudioQuickBtn()
+      }
+    }
+    syncAmbientParticles()
+    return
+  }
+
+  if (activeSampleAlbumId || sampleAlbumAudioActive) {
+    activeSampleAlbumId = ''
+    guestParticleOverride = null
+    if (sampleAlbumAudioActive) {
+      sampleAlbumAudioActive = false
+      stopPresetTrack()
+      activeAudioRec = savedAudioRecBeforeSample
+      const shouldResume = savedAudioPlayingBeforeSample
+      savedAudioRecBeforeSample = null
+      savedAudioPlayingBeforeSample = false
+      if (activeAudioRec) {
+        syncAudioElement(shouldResume)
+      } else {
+        isAudioPlaying = false
+        updateAudioQuickBtn()
+      }
+    }
+    syncAmbientParticles()
+  }
+}
 
 function updateAudioQuickBtn() {
   const hasAudio = Boolean(
@@ -1778,6 +1836,7 @@ function render(initial = false, keepScroll = false) {
   document.body.dataset.page = page
   document.body.classList.toggle('is-sample-preview', sampleMode)
   setPageColors(activeAlbum)
+  syncSampleAlbumAtmosphere(activeAlbum)
 
   teardownFloatingSubmit()
   let name = 'Bản thân, Cặp đôi, Gia đình & Bạn thân'
@@ -2711,6 +2770,7 @@ document.addEventListener('click', async (e) => {
   }
   if (e.target.closest('[data-exit-sample]')) {
     sampleMode = false
+    syncSampleAlbumAtmosphere(null)
     current = 0
     document.body?.classList.remove('is-sample-preview')
     syncActiveDataset()

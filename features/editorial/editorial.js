@@ -150,12 +150,12 @@ export function init(context) {
       <div class="running folio"><span>Cuộn phim</span><span>Một ngày nghỉ</span><span>Việt Nam</span></div>
       <h2 class="steps" data-enter><span>Một ngày</span> <span>chậm rãi</span> <span>và ấm áp</span></h2>
       <div class="diary">
-        ${photo(images.soloMorning, 'Cà phê sáng trên ban công gỗ.', '07:15 / Cà phê sớm', 'breakfast')}
-        <p class="copy">Sáng mở cửa đón nắng, uống chậm ly cà phê sữa đá, không vội vàng kiểm tra đồng hồ. Những buổi sáng dịu dàng luôn khiến cả tuần trở nên nhẹ nhàng hơn.</p>
-        ${photo(images.coupleDalat, 'Đi dạo giữa rừng thông Đà Lạt.', '10:20 / Nắm tay đi xa', 'outside')}
-        ${photo(images.familyDinner, 'Mâm cơm nóng cùng đại gia đình.', '19:00 / Về ăn cơm nhà', 'vinyl')}
+        ${photo(images.p19, 'Đôi tay cầm ly cà phê mang đi và cuốn tạp chí ảnh dưới nắng ấm.', '08:20 / Cà phê & tạp chí', 'breakfast')}
+        <p class="copy">Sáng mở cửa đón nắng, chậm rãi uống ly cà phê ấm bên cuốn tạp chí yêu thích. Những khoảng lặng dịu dàng luôn khiến cả tuần trở nên nhẹ nhàng hơn.</p>
+        ${photo(images.p25, 'Chiếc xe đạp xám dựng yên trên bãi cát lúc hoàng hôn pastel.', '17:50 / Chiều ra biển đón gió', 'outside')}
+        ${photo(images.p24, 'Bạn trẻ đeo tai nghe đỏ ngồi yên bên bàn gỗ trong góc quán ngập nắng.', '20:10 / Nghe lại giai điệu quen', 'vinyl')}
         <div>
-          <p class="copy">Tối về nhà quây quần bên mâm cơm nóng hổi, nghe ông bà kể chuyện xưa và ngắm lũ trẻ cười đùa. Chẳng có nơi nào bình yên hơn ngôi nhà của mình.</p>
+          <p class="copy">Tối về ngồi lại bên bàn gỗ, đeo tai nghe nghe lại danh sách nhạc của đêm diễn cũ rồi lật giở từng tấm ảnh vừa chụp. Một ngày bình thường mà trọn vẹn đến lạ.</p>
           <a href="#post" class="action">Đăng thêm kỷ niệm mới ${jump}</a>
         </div>
       </div>

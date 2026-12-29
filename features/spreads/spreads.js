@@ -383,10 +383,10 @@ function homeSpreads() {
         const snapAlbum = stateProxy.sampleMode ? null : pickSnapshotAlbum(stateProxy.projects, activeFilter)
         return img(
           stateProxy.sampleMode
-            ? IMAGES.coupleDalat
-            : snapAlbum?.cover || IMAGES.coupleDalat,
+            ? IMAGES.p4
+            : snapAlbum?.cover || IMAGES.p4,
           stateProxy.sampleMode
-            ? 'Hai đứa nắm tay đi giữa rừng thông Đà Lạt.'
+            ? 'Đôi bạn cầm ván lướt sóng sải bước trên bãi cát vàng dưới ánh hoàng hôn.'
             : snapAlbum?.title || 'Khoảnh khắc kỷ niệm của bạn.',
         )
       })()}
@@ -574,62 +574,60 @@ function study(p) {
 
 const timeline = [
   [
-    '2024',
+    '2025',
     'Ngăn riêng tư Bản thân',
-    'An (A) bắt đầu lưu lại những buổi sáng bình yên và chuyến đi riêng lẻ — các bài trong ngăn Bản thân luôn chỉ một mình chủ sở hữu nhìn thấy.',
-    'som-mai',
-    'chieu-bien',
+    'Minh Anh (MA) lưu giữ những thước phim cũ, máy ảnh bạc và góc hoài niệm riêng — các bài trong ngăn Bản thân luôn chỉ một mình chủ sở hữu nhìn thấy.',
+    'hoai-niem',
   ],
   [
     '2025',
-    'Tách biệt từng ngăn liên kết',
-    'Minh Anh liên kết với Hoàng Nam (HN) trong ngăn Cặp đôi, với Mẹ & Gia đình (GĐ) trong ngăn Gia đình. Hai ngăn độc lập hoàn toàn để không lẫn chuyện riêng.',
-    'hai-nam',
-    'com-nha',
+    'Góc ấm Gia đình',
+    'Liên kết riêng với Mẹ & Gia đình (GĐ) trong ngăn Gia đình để gom trọn những bức ảnh tổ ấm, đôi bàn tay tần tảo và chú chó nhỏ trên triền núi.',
+    'to-am',
   ],
   [
     '2026',
-    'Mở rộng vòng Bạn thân',
-    'Minh Anh và Hội bạn Đại học (ĐH) liên kết riêng trong ngăn Bạn thân. Ai liên kết ngăn nào chỉ xem được đúng ngăn đó và có thể tự ẩn bài mình không muốn hiện.',
-    'da-lat',
-    'tet-ve',
-    'cuoi-tuan',
+    'Mở rộng Cặp đôi & Bạn thân',
+    'Hoàng Nam (HN) ở ngăn Cặp đôi và Hội bạn Đại học (ĐH) ở ngăn Bạn thân hoàn toàn tách biệt — mỗi chuyến đi, đêm nhạc hay hoàng hôn đều nằm đúng ngăn riêng.',
+    'thanh-xuan',
+    'hoang-hon',
+    'dem-nhac',
   ],
 ]
 
 const testimonials = [
   [
-    '“Mỗi lần mở ngăn Gia đình lên là cả nhà lại ngồi kể chuyện tới tận khuya, chẳng bị lẫn với album riêng khác.”',
+    '“Mỗi lần mở ngăn Gia đình lên là cả nhà lại rưng rưng nhìn lại tấm ảnh cha công kênh con và đôi tay ven biển, chẳng bị lẫn với album riêng khác.”',
     'Mẹ & Gia đình (GĐ) / Gia đình',
   ],
   [
-    '“Thích nhất là ngăn Cặp đôi chỉ hai đứa thấy nhau, còn chuyện riêng của mỗi người vẫn được tôn trọng tuyệt đối.”',
+    '“Thích nhất là ngăn Cặp đôi chỉ hai đứa thấy nhau — hoàng hôn biển, con ngõ đá và bờ vịnh đêm đều nằm gọn trong cuốn tạp chí chung.”',
     'Hoàng Nam (HN) / Người yêu',
   ],
   [
-    '“Ngăn Bạn thân tách riêng hẳn, tụi mình tha hồ gom ảnh cà phê cuối tuần mà không làm loãng trang gia đình.”',
+    '“Ngăn Bạn thân tách riêng hẳn, tụi mình tha hồ gom ảnh đêm nhạc, sticker lấp lánh và những chiều đeo tai nghe học bài cùng nhau.”',
     'Hội bạn Đại học (ĐH) / Bạn thân',
   ],
 ]
 
 const cornerNotes = [
   [
-    IMAGES.soloQuiet,
-    'Góc yên một mình',
-    'Ngồi trên ghềnh đá nhìn hoàng hôn xuống biển.',
-    'Có những ngày chỉ cần im lặng nghe gió biển và ngắm mặt trời chậm rãi chìm xuống đường chân trời là đủ thấy nhẹ lòng.',
+    IMAGES.p10,
+    'Thước phim 35mm',
+    'Đôi tay nâng niu chiếc máy ảnh phim bạc cổ điển bọc bao da nâu.',
+    'Chậm rãi hơn một nhịp trước khi bấm máy, mỗi khung hình phim cũ đều lưu giữ trọn vẹn nắng ấm và cảm xúc rất thật.',
   ],
   [
-    IMAGES.coupleAnniv,
-    'Đèn vàng sân thượng',
-    'Buổi tối kỷ niệm hai năm bên nhau.',
-    'Hai ly trà nóng, vài câu chuyện cũ nhắc đi nhắc lại, và ánh đèn thành phố lấp lánh làm nền cho một buổi tối khó quên.',
+    IMAGES.p18,
+    'Chiều bên vịnh',
+    'Cặp đôi cười rạng rỡ trước bờ vịnh lúc thành phố lên đèn.',
+    'Hoàng hôn nhuộm hồng đường chân trời, gió vịnh mát rượi và nụ cười rạng rỡ đủ làm nền cho một buổi tối khó quên.',
   ],
   [
-    IMAGES.familyTet,
-    'Bình đào cuối năm',
-    'Cả nhà xúm xít cắm hoa đón Tết.',
-    'Niềm vui giản dị khi con nhỏ được phụ ba mẹ chọn từng cành hoa đào đặt cạnh ô cửa sổ tràn ngập nắng chiều.',
+    IMAGES.p16,
+    'Góc gương tổ ấm',
+    'Bóng người cầm máy ảnh phản chiếu qua gương vòm treo sao giấy thủ công.',
+    'Niềm vui nhỏ bé từ những ngôi sao giấy tự gấp và ánh sáng dịu dàng phản chiếu trong góc phòng quen thuộc.',
   ],
 ]
 
@@ -725,7 +723,7 @@ function about() {
     return `<article class="about">
       <h1>${lettering('Lưu Kỷ Niệm')}</h1>
       <div class="portrait">
-        ${img(IMAGES.soloMorning, 'Nụ cười nhẹ buổi sáng bên ly cà phê sữa đá.', true)}
+        ${img(IMAGES.p1, 'Người lữ hành đứng bên vách đá ngắm mặt hồ xanh ngọc.', true)}
         <img class="sticker" src="./mark.svg" alt="">
       </div>
       <div class="bio">
@@ -738,11 +736,11 @@ function about() {
     <section class="life spread">
       <div class="life-intro" data-enter><span>Lý do bắt đầu</span><h2>Giữ lại những ngày bình thường nhất.</h2></div>
       <div class="reel">
-        <p class="copy">Chúng ta thường chỉ in ảnh vào những dịp thật lớn, rồi quên mất rằng những khoảnh khắc làm nên hạnh phúc lại chính là bữa cơm nhà, ly cà phê sáng hay cái nắm tay giữa trời se lạnh.</p>
+        <p class="copy">Chúng ta thường chỉ in ảnh vào những dịp thật lớn, rồi quên mất rằng những khoảnh khắc làm nên hạnh phúc lại chính là chuyến đi thanh xuân, đôi tay tần tảo của người thân hay tiếng cười hết cỡ bên bạn bè.</p>
         <p class="copy">Cơ chế đồng thuận giúp gia đình và bạn bè thoải mái chia sẻ mà không lo xâm phạm sự riêng tư: ai đăng người ấy giữ quyền chia sẻ, ai xem người ấy giữ quyền hiển thị trên trang mình.</p>
         <p class="copy">Khi muốn cất giữ lâu dài, bạn có thể xuất tệp sao lưu JSON gồm đầy đủ album, thành viên, liên kết và danh sách ẩn/hiện ngay trong mục Đăng ảnh.</p>
       </div>
-      ${photo(IMAGES.familyDinner, 'Mâm cơm gia đình ấm áp ba thế hệ.', 'Nơi mọi câu chuyện luôn bắt đầu / Gia đình')}
+      ${photo(IMAGES.p9, 'Người cha cười rạng rỡ công kênh con nhỏ trên vai.', 'Nơi mọi câu chuyện luôn bắt đầu / Gia đình')}
     </section>
     <section class="life resume spread">
       <h2 class="big">Hành trình lưu giữ</h2>
