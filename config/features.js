@@ -15,6 +15,7 @@ export const ENABLED_FEATURES = [
   'auth',
   'legal',
   'splash',
+  'tiktok-view',
   'portfolio',
 ]
 
@@ -77,6 +78,11 @@ export const FEATURE_MANIFEST = {
   splash: {
     entry: './features/splash/splash.js',
     styles: [],
+    optional: true,
+  },
+  'tiktok-view': {
+    entry: './features/tiktok-view/tiktok-view.js',
+    styles: ['./features/tiktok-view/tiktok-view.css'],
     optional: true,
   },
   portfolio: {

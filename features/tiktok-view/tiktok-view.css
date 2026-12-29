@@ -1,0 +1,721 @@
+/* Chế độ xem album vuốt 2 chiều toàn màn hình (TikTok × Stories) */
+
+html.has-tiktok-viewer,
+html.has-tiktok-viewer body {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+.ttv-root {
+  --ttv-safe-top: env(safe-area-inset-top, 0px);
+  --ttv-safe-right: env(safe-area-inset-right, 0px);
+  --ttv-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ttv-safe-left: env(safe-area-inset-left, 0px);
+  --ttv-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 12000;
+  background: #050507;
+  color: #f8f5ef;
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  text-transform: none;
+  letter-spacing: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 220ms var(--ttv-ease),
+    visibility 220ms var(--ttv-ease);
+}
+
+.ttv-root.is-open {
+  opacity: 1;
+  visibility: visible;
+}
+
+.ttv-root *,
+.ttv-root *::before,
+.ttv-root *::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* --- Khung vuốt 2 trục (CSS Scroll Snap gốc GPU) --- */
+
+.ttv-album-track {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+}
+
+.ttv-album-track::-webkit-scrollbar {
+  display: none;
+}
+
+.ttv-album-track.is-lock-y,
+.ttv-album-track.is-zoomed {
+  overflow-x: hidden;
+}
+
+.ttv-album-col {
+  flex: 0 0 100vw;
+  width: 100vw;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  position: relative;
+  overflow: hidden;
+}
+
+.ttv-photo-track {
+  width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior: none;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+}
+
+.ttv-photo-track::-webkit-scrollbar {
+  display: none;
+}
+
+.ttv-photo-track.is-lock-x,
+.ttv-photo-track.is-zoomed {
+  overflow-y: hidden;
+}
+
+.ttv-slide {
+  --ttv-px: 0px;
+  --ttv-py: 0px;
+  --ttv-bg-px: 0px;
+  --ttv-bg-py: 0px;
+  --ttv-zoom-x: 0px;
+  --ttv-zoom-y: 0px;
+  --ttv-zoom-s: 1;
+
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  overflow: hidden;
+  background: #07070a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: pan-x pan-y;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ttv-root.is-zoomed .ttv-slide {
+  touch-action: none;
+}
+
+/* --- Xử lý ảnh ngang (Landscape): Lớp nền mờ + Lớp ảnh chính --- */
+
+.ttv-blur-bg {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: cover;
+  object-position: center;
+  filter: blur(28px) brightness(0.54) saturate(1.18);
+  transform: translate3d(var(--ttv-bg-px), var(--ttv-bg-py), 0) scale(1.06);
+  transform-origin: center center;
+  will-change: transform;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.ttv-blur-bg.is-ready {
+  opacity: 1;
+}
+
+.ttv-main-frame {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.ttv-main-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  transform: translate3d(
+      calc(var(--ttv-px) + var(--ttv-zoom-x)),
+      calc(var(--ttv-py) + var(--ttv-zoom-y)),
+      0
+    )
+    scale(var(--ttv-zoom-s));
+  transform-origin: center center;
+  will-change: transform;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.ttv-main-img.is-ready {
+  opacity: 1;
+}
+
+.ttv-slide.is-zoom-animating .ttv-main-img {
+  transition:
+    transform 240ms var(--ttv-ease),
+    opacity 220ms ease;
+}
+
+.ttv-slide-fallback {
+  position: relative;
+  z-index: 1;
+  padding: 16px 24px;
+  border-radius: 14px;
+  background: rgba(20, 20, 26, 0.72);
+  color: rgba(248, 245, 239, 0.78);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* --- Vạch ngang trên cùng định vị Album (kiểu Stories) --- */
+
+.ttv-album-bars {
+  position: fixed;
+  top: calc(var(--ttv-safe-top) + 10px);
+  left: calc(var(--ttv-safe-left) + 14px);
+  right: calc(var(--ttv-safe-right) + 56px);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 14px;
+  pointer-events: auto;
+  opacity: 0.72;
+  transition: opacity 200ms ease;
+}
+
+.ttv-root.is-story-visible .ttv-album-bars,
+.ttv-root.is-controls-visible .ttv-album-bars {
+  opacity: 1;
+}
+
+.ttv-album-bar {
+  flex: 1 1 0;
+  min-width: 6px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.ttv-album-bar::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 2.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.34);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  transition:
+    background-color 200ms ease,
+    transform 200ms var(--ttv-ease);
+}
+
+.ttv-album-bar.is-passed::before {
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.ttv-album-bar.is-active::before {
+  background: #ffffff;
+  transform: scaleY(1.25);
+}
+
+/* --- Chấm tròn cạnh phải định vị Ảnh trong Album --- */
+
+.ttv-photo-dots {
+  position: fixed;
+  right: calc(var(--ttv-safe-right) + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-height: 52vh;
+  overflow: hidden;
+  padding: 6px 4px;
+  pointer-events: auto;
+  opacity: 0.64;
+  transition: opacity 200ms ease;
+}
+
+.ttv-root.is-story-visible .ttv-photo-dots,
+.ttv-root.is-controls-visible .ttv-photo-dots {
+  opacity: 1;
+}
+
+.ttv-photo-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  transition:
+    height 200ms var(--ttv-ease),
+    background-color 200ms ease,
+    opacity 200ms ease;
+}
+
+.ttv-photo-dot.is-active {
+  height: 18px;
+  background: #ffffff;
+}
+
+.ttv-photo-counter {
+  position: fixed;
+  right: calc(var(--ttv-safe-right) + 12px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 40;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0.72;
+  transition: opacity 200ms ease;
+}
+
+.ttv-photo-counter[hidden] {
+  display: none;
+}
+
+/* --- Nút Đóng × luôn hiển thị siêu mờ góc trên phải --- */
+
+.ttv-close-btn {
+  position: fixed;
+  top: calc(var(--ttv-safe-top) + 6px);
+  right: calc(var(--ttv-safe-right) + 10px);
+  z-index: 60;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.72);
+  font: 500 20px/1 Arial, sans-serif;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0.46;
+  transition:
+    opacity 180ms ease,
+    background-color 180ms ease,
+    transform 180ms var(--ttv-ease);
+}
+
+.ttv-close-btn:hover,
+.ttv-close-btn:focus-visible,
+.ttv-root.is-controls-visible .ttv-close-btn,
+.ttv-root.is-story-visible .ttv-close-btn {
+  opacity: 0.96;
+  background: rgba(0, 0, 0, 0.62);
+  color: #ffffff;
+}
+
+.ttv-close-btn:active {
+  transform: scale(0.92);
+}
+
+/* --- Cụm nút phụ (hiện khi chạm nhẹ 1 lần hoặc chạm giữ) --- */
+
+.ttv-controls {
+  position: fixed;
+  top: calc(var(--ttv-safe-top) + 50px);
+  right: calc(var(--ttv-safe-right) + 10px);
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition:
+    opacity 200ms var(--ttv-ease),
+    transform 200ms var(--ttv-ease);
+}
+
+.ttv-root.is-controls-visible .ttv-controls,
+.ttv-root.is-story-visible .ttv-controls {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.ttv-ctrl-btn {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(12, 12, 16, 0.58);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f8f5ef;
+  font: 500 12px/1 'Be Vietnam Pro', sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms var(--ttv-ease);
+}
+
+.ttv-ctrl-btn.is-icon-only {
+  width: 36px;
+  padding: 0;
+}
+
+.ttv-ctrl-btn.is-active {
+  background: rgba(255, 242, 169, 0.22);
+  border-color: rgba(255, 242, 169, 0.65);
+  color: #fff6c2;
+}
+
+.ttv-ctrl-btn.is-attention::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #ff5b36;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+.ttv-ctrl-btn {
+  position: relative;
+}
+
+.ttv-ctrl-btn:active {
+  transform: scale(0.94);
+}
+
+.ttv-ctrl-btn svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+/* --- Lớp phủ ký ức ẩn/hiện (Invisible Storytelling: Long Press > 250ms) --- */
+
+.ttv-story-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding:
+    calc(var(--ttv-safe-top) + 34px)
+    calc(var(--ttv-safe-right) + 56px)
+    calc(var(--ttv-safe-bottom) + 28px)
+    calc(var(--ttv-safe-left) + 18px);
+  background: linear-gradient(
+    to bottom,
+    rgba(6, 6, 9, 0.72) 0%,
+    rgba(6, 6, 9, 0.16) 28%,
+    rgba(6, 6, 9, 0.14) 56%,
+    rgba(6, 6, 9, 0.84) 100%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 190ms var(--ttv-ease);
+}
+
+.ttv-root.is-story-visible .ttv-story-overlay {
+  opacity: 1;
+}
+
+.ttv-story-top {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 100%;
+  transform: translateY(-6px);
+  transition: transform 210ms var(--ttv-ease);
+}
+
+.ttv-root.is-story-visible .ttv-story-top {
+  transform: translateY(0);
+}
+
+.ttv-story-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: rgba(255, 242, 169, 0.92);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+}
+
+.ttv-story-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.ttv-story-title {
+  margin: 0;
+  font-family: 'Archivo', 'Be Vietnam Pro', sans-serif;
+  font-size: clamp(1.2rem, 4.6vw, 1.75rem);
+  font-weight: 800;
+  line-height: 1.18;
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
+}
+
+.ttv-story-meta {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: rgba(248, 245, 239, 0.82);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+
+.ttv-story-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(560px, 100%);
+  transform: translateY(8px);
+  transition: transform 210ms var(--ttv-ease);
+}
+
+.ttv-root.is-story-visible .ttv-story-bottom {
+  transform: translateY(0);
+}
+
+.ttv-story-caption {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.42;
+  color: #ffffff;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.72);
+}
+
+.ttv-story-credit {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: rgba(255, 242, 169, 0.86);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+}
+
+.ttv-story-lead {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.52;
+  color: rgba(248, 245, 239, 0.88);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+}
+
+.ttv-story-quote {
+  margin: 4px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid rgba(255, 242, 169, 0.75);
+  font-size: 0.84rem;
+  font-style: italic;
+  line-height: 1.45;
+  color: rgba(255, 248, 214, 0.92);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+}
+
+.ttv-story-top:empty,
+.ttv-story-bottom:empty,
+.ttv-story-caption:empty,
+.ttv-story-credit:empty,
+.ttv-story-lead:empty,
+.ttv-story-quote:empty {
+  display: none;
+}
+
+/* --- Thông báo nổi nhỏ (quyền gyro / chặn autoplay / gợi ý) --- */
+
+.ttv-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--ttv-safe-bottom) + 24px);
+  transform: translate(-50%, 10px);
+  z-index: 65;
+  max-width: min(88vw, 360px);
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 14, 18, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f8f5ef;
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    transform 180ms var(--ttv-ease);
+}
+
+.ttv-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* --- Nút chuyển nhanh trên giao diện cũ --- */
+
+.ttv-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  opacity: 0.88;
+  transition:
+    opacity 160ms ease,
+    background-color 160ms ease;
+}
+
+.ttv-switch-btn:hover {
+  opacity: 1;
+}
+
+/* --- Desktop / Tablet tinh chỉnh --- */
+
+@media (min-width: 768px) {
+  .ttv-album-bars {
+    left: calc(50% - min(42vw, 340px));
+    right: calc(50% - min(42vw, 340px));
+  }
+
+  .ttv-close-btn {
+    top: calc(var(--ttv-safe-top) + 14px);
+    right: calc(var(--ttv-safe-right) + 20px);
+    width: 40px;
+    height: 40px;
+  }
+
+  .ttv-controls {
+    top: calc(var(--ttv-safe-top) + 64px);
+    right: calc(var(--ttv-safe-right) + 20px);
+  }
+
+  .ttv-photo-dots {
+    right: calc(var(--ttv-safe-right) + 20px);
+  }
+
+  .ttv-story-overlay {
+    padding:
+      calc(var(--ttv-safe-top) + 46px)
+      calc(50% - min(42vw, 340px))
+      calc(var(--ttv-safe-bottom) + 40px);
+  }
+}
+
+/* --- Tôn trọng cài đặt giảm chuyển động --- */
+
+@media (prefers-reduced-motion: reduce) {
+  .ttv-root,
+  .ttv-blur-bg,
+  .ttv-main-img,
+  .ttv-album-bar::before,
+  .ttv-photo-dot,
+  .ttv-controls,
+  .ttv-story-overlay,
+  .ttv-story-top,
+  .ttv-story-bottom,
+  .ttv-toast {
+    transition: none !important;
+  }
+}

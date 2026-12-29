@@ -1156,6 +1156,82 @@ function showPhoto(i) {
   else if (!reduced.matches) image.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 240 })
 }
 
+function getTikTokView() {
+  return context.getFeature('tiktok-view') || null
+}
+
+function resolveTikTokAlbumPool() {
+  const isGuest = Boolean(context.state?.guestView?.enabled)
+  if (isGuest && context.state?.guestView?.album) {
+    return [context.state.guestView.album]
+  }
+  if (ownerPreviewAlbum) {
+    return [ownerPreviewAlbum]
+  }
+  if (Array.isArray(projects) && projects.length) {
+    return projects
+  }
+  return Array.isArray(allAlbums) ? allAlbums : []
+}
+
+function resolveTikTokIndices(pool, clickedPhotoIndex = 0) {
+  let albumIdx = 0
+  if (page === 'case') {
+    const routeId = (location.hash.slice(1) || '').replace(/^case\//, '')
+    const found = pool.findIndex((a) => a?.id === routeId)
+    if (found >= 0) albumIdx = found
+  } else if (pool.length) {
+    albumIdx = Math.max(0, Math.min(pool.length - 1, Number(current) || 0))
+  }
+
+  let photoIdx = Math.max(0, Number(clickedPhotoIndex) || 0)
+  const targetAlbum = pool[albumIdx]
+  const srcEl = photos[photoIdx]?.querySelector('img')
+  const clickedSrc = srcEl?.getAttribute('src') || srcEl?.src || ''
+  if (targetAlbum && clickedSrc) {
+    const rawGallery = Array.isArray(targetAlbum.gallery) ? targetAlbum.gallery : []
+    const seen = new Set()
+    const slideSrcs = []
+    for (const ph of rawGallery) {
+      const s = String(ph?.src || '').trim()
+      if (s && !seen.has(s)) {
+        seen.add(s)
+        slideSrcs.push(s)
+      }
+    }
+    const coverSrc = String(targetAlbum.cover || '').trim()
+    if (coverSrc && !seen.has(coverSrc)) slideSrcs.unshift(coverSrc)
+    const matchIdx = slideSrcs.findIndex((s) => s === clickedSrc || clickedSrc.endsWith(s.replace(/^\.\//, '/')))
+    if (matchIdx >= 0) photoIdx = matchIdx
+  }
+
+  return { albumIdx, photoIdx }
+}
+
+function openTikTokViewer(clickedPhotoIndex = 0, { force = false } = {}) {
+  const tiktokView = getTikTokView()
+  if (!tiktokView || typeof tiktokView.open !== 'function') return false
+  if (!force && tiktokView.getPreferredMode?.() !== 'tiktok') return false
+
+  const pool = resolveTikTokAlbumPool()
+  if (!pool.length) return false
+
+  const { albumIdx, photoIdx } = resolveTikTokIndices(pool, clickedPhotoIndex)
+  if (viewer.open) viewer.close()
+
+  return tiktokView.open({
+    albums: pool,
+    albumIndex: albumIdx,
+    photoIndex: photoIdx,
+    notes: guestbookNotes,
+    onSwitchToClassic: ({ photoIndex: nextPhotoIdx }) => {
+      if (photos.length) {
+        showPhoto(Math.max(0, Math.min(photos.length - 1, Number(nextPhotoIdx) || 0)))
+      }
+    },
+  })
+}
+
 function moveTo(target) {
   target?.scrollIntoView({ behavior: reduced.matches ? 'instant' : 'smooth' })
 }
@@ -3205,7 +3281,20 @@ document.addEventListener('click', async (e) => {
 
   if (d.dir) select(current + Number(d.dir), Number(d.dir))
   if (d.pos !== undefined && +d.pos !== current) select(+d.pos, +d.pos - current)
-  if (b.matches('.zoom')) showPhoto(photos.indexOf(b))
+  if (b.matches('.zoom')) {
+    const idx = photos.indexOf(b)
+    if (!openTikTokViewer(idx)) showPhoto(idx)
+  }
+  if ('openTiktok' in d) {
+    const tiktokView = getTikTokView()
+    tiktokView?.setPreferredMode?.('tiktok')
+    openTikTokViewer(position, { force: true })
+    return
+  }
+  if ('openTiktokFeed' in d) {
+    openTikTokViewer(0, { force: true })
+    return
+  }
   if (d.photo) showPhoto(position + Number(d.photo))
   if ('close' in d) viewer.close()
   if ('top' in d) {

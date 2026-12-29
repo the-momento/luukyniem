@@ -411,6 +411,7 @@ function homeSpreads() {
           <option value="newest" ${getActiveSortOrder() === 'newest' ? 'selected' : ''}>Mới → Cũ</option>
           <option value="oldest" ${getActiveSortOrder() === 'oldest' ? 'selected' : ''}>Cũ → Mới</option>
         </select>
+        <button type="button" class="ttv-switch-btn" data-open-tiktok-feed aria-label="Mở chế độ xem vuốt 2 chiều">Xem vuốt</button>
         <a href="#index">${grid} Mục lục</a>
         <a href="#post" class="action-btn">+ Đăng kỷ niệm</a>
       </div>
