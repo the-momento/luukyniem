@@ -107,9 +107,9 @@ function buildForgotPasswordMarkup({
   </button>`
   const body = googleOnly
     ? `<div class="auth-reset-done">
-        <strong>Email này đang đăng nhập bằng Google</strong>
-        <span>Tài khoản <strong>${escapeHtml(email)}</strong> không dùng mật khẩu riêng. Bạn hãy bấm nút bên dưới để đăng nhập ngay bằng Google.</span>
-        <small style="opacity:0.84">Sau khi đăng nhập Google, nếu muốn bạn có thể vào phần Tài khoản để kiểm tra thông tin bảo mật.</small>
+        <strong>Tài khoản này chưa có mật khẩu</strong>
+        <span>Email <strong>${escapeHtml(email)}</strong> hiện chỉ đăng nhập bằng Google và chưa từng tạo mật khẩu riêng, nên hệ thống không gửi email đặt lại mật khẩu. Hãy bấm nút bên dưới để đăng nhập ngay bằng Google.</span>
+        <small style="opacity:0.84">Sau khi đăng nhập Google, bạn có thể xem thông tin bảo mật trong mục Tài khoản.</small>
       </div>
       ${googleHintBtn}
       <button type="button" class="auth-secondary-btn" style="margin-top:12px" data-auth-back-login>← Quay lại đăng nhập</button>`
@@ -740,6 +740,23 @@ export function init(context) {
       }
     } catch {
       // Keep working smoothly even if Firestore is temporarily unreachable
+    }
+    try {
+      const providerIds = [
+        ...new Set(
+          (user.providerData || [])
+            .map((p) => p?.providerId)
+            .filter((id) => id === 'google.com' || id === 'password'),
+        ),
+      ]
+      if (providerIds.length && typeof storage.auth?.syncAuthHint === 'function') {
+        const hintEmails = [...new Set([normalizeEmail(user.email || ''), normalizeEmail(profile?.linkedGmail || '')].filter(Boolean))]
+        for (const hintEmail of hintEmails) {
+          await storage.auth.syncAuthHint({ email: hintEmail, providerIds })
+        }
+      }
+    } catch {
+      // Non-blocking: sign-in succeeds even if authHints rules are not yet published
     }
 
     const resolvedAdmin = Boolean(isGoogle && extra.isServerAdmin === true)
@@ -1704,7 +1721,7 @@ export function init(context) {
           resendWaitSec: 0,
         }
         renderGate({
-          status: 'Email này đang đăng nhập bằng Google, bạn hãy bấm nút Tiếp tục với Google.',
+          status: 'Tài khoản này chưa có mật khẩu (đang đăng nhập bằng Google). Vui lòng bấm nút Tiếp tục với Google.',
         })
         return
       }

@@ -584,6 +584,8 @@ export function createStorageAdapter(deps = {}) {
     getUserProfile: (uid) => firebase.getUserProfile(uid),
     saveUserProfile: (profile) => firebase.saveUserProfile(profile),
     registerDirectoryEntry: (id, meta) => firebase.registerDirectoryEntry(id, meta),
+    syncAuthHint: (args) =>
+      typeof firebase.syncAuthHint === 'function' ? firebase.syncAuthHint(args) : Promise.resolve(null),
     findAccountByIdentifier: (id) => firebase.findAccountByIdentifier(id),
     listLinksForUser: (uid) => firebase.listLinksForUser(uid),
     createLinkInvite: (args) => firebase.createLinkInvite(args),

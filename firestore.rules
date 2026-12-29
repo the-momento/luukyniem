@@ -88,6 +88,20 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAuthHint(data) {
+      return data.keys().hasAll(['uid', 'hasPassword', 'providers', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'hasPassword', 'providers', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && data.hasPassword is bool
+        && data.providers is list
+        && data.providers.size() >= 1
+        && data.providers.size() <= 2
+        && data.providers[0] in ['google.com', 'password']
+        && (data.providers.size() < 2 || data.providers[1] in ['google.com', 'password'])
+        && data.hasPassword == ('password' in data.providers)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAlbum(data, albumId) {
       return data.keys().hasAll(['id', 'ownerId', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'gallery', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'ownerId', 'ownerDisplay', 'title', 'category', 'shareMode', 'allowedUids', 'allowPhotoReuse', 'date', 'year', 'location', 'people', 'surface', 'color', 'lead', 'story', 'quote', 'coverMedia', 'audioMedia', 'particleType', 'gallery', 'status', 'deletedAt', 'isPaid', 'planName', 'priceVnd', 'paidAt', 'createdAt', 'updatedAt'])
@@ -469,6 +483,24 @@ service cloud.firestore {
         && isAdmin()
         && isValidSiteConfig(incoming())
         && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 11. Sign-in Method Hints for Forgot-Password UX (hashed email ID only; NO list, owner-only write, NO hard delete)
+    match /authHints/{lookupId} {
+      allow get: if isValidId(lookupId) && lookupId.matches('^g_[a-zA-Z0-9_\\-]+$');
+      allow list: if false;
+      allow create: if isValidId(lookupId) && lookupId.matches('^g_[a-zA-Z0-9_\\-]+$')
+        && isSignedIn()
+        && isValidAuthHint(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(lookupId) && lookupId.matches('^g_[a-zA-Z0-9_\\-]+$')
+        && isSignedIn()
+        && existing().uid == request.auth.uid
+        && isValidAuthHint(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['hasPassword', 'providers', 'updatedAt']);
       allow delete: if false;
     }
   }

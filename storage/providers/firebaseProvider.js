@@ -770,6 +770,69 @@ export function createFirebaseProvider() {
       }
     },
 
+    async syncAuthHint({ email, providerIds = [] }) {
+      const { auth, db, fsMod } = await getFirebaseClient()
+      const uid = auth.currentUser?.uid
+      const cleanEmail = normalizeEmail(email)
+      if (!uid || !cleanEmail) return null
+      const lookupId = await buildLookupId(cleanEmail)
+      if (!lookupId || !lookupId.startsWith('g_')) return null
+      const allowedProviders = [
+        ...new Set(
+          (Array.isArray(providerIds) ? providerIds : []).filter(
+            (id) => id === 'google.com' || id === 'password',
+          ),
+        ),
+      ].slice(0, 2)
+      if (!allowedProviders.length) return null
+      const hasPassword = allowedProviders.includes('password')
+      const path = `authHints/${lookupId}`
+      try {
+        const ref = fsMod.doc(db, 'authHints', lookupId)
+        const snap = await fsMod.getDoc(ref)
+        if (!snap.exists()) {
+          await fsMod.setDoc(ref, {
+            uid,
+            hasPassword,
+            providers: allowedProviders,
+            updatedAt: fsMod.serverTimestamp(),
+          })
+          return { lookupId, hasPassword, providers: allowedProviders }
+        }
+        const cur = snap.data() || {}
+        if (cur.uid !== uid) return null
+        const curProviders = Array.isArray(cur.providers) ? [...cur.providers].sort().join(',') : ''
+        const nextProviders = [...allowedProviders].sort().join(',')
+        if (cur.hasPassword === hasPassword && curProviders === nextProviders) {
+          return { lookupId, hasPassword, providers: allowedProviders, unchanged: true }
+        }
+        await fsMod.updateDoc(ref, {
+          hasPassword,
+          providers: allowedProviders,
+          updatedAt: fsMod.serverTimestamp(),
+        })
+        return { lookupId, hasPassword, providers: allowedProviders }
+      } catch {
+        // Non-blocking while authHints rules may not yet be published to Firebase Console
+        return null
+      }
+    },
+
+    async getAuthHint(email) {
+      const cleanEmail = normalizeEmail(email)
+      if (!cleanEmail) return null
+      const lookupId = await buildLookupId(cleanEmail)
+      if (!lookupId || !lookupId.startsWith('g_')) return null
+      try {
+        const { db, fsMod } = await getFirebaseClient()
+        const snap = await fsMod.getDoc(fsMod.doc(db, 'authHints', lookupId))
+        return snap.exists() ? snap.data() : null
+      } catch {
+        // Fall back gracefully when offline or before rules are published
+        return null
+      }
+    },
+
     async saveMediaKey({ id, provider, path, keyBase64, iv, mimeType, allowedUids = [] }) {
       const client = await getFirebaseClient()
       const { auth, db, fsMod } = client
@@ -899,7 +962,21 @@ export function createFirebaseProvider() {
       if (typeof authMod.sendPasswordResetEmail !== 'function') {
         throw new Error('Nhà cung cấp xác thực chưa hỗ trợ gửi email đặt lại mật khẩu.')
       }
-      if (typeof authMod.fetchSignInMethodsForEmail === 'function') {
+      const hint = await this.getAuthHint(cleanEmail)
+      if (
+        hint &&
+        (hint.hasPassword === false ||
+          (Array.isArray(hint.providers) &&
+            hint.providers.includes('google.com') &&
+            !hint.providers.includes('password')))
+      ) {
+        const err = new Error(
+          'Tài khoản này chưa có mật khẩu (đang đăng nhập bằng Google). Vui lòng bấm nút Tiếp tục với Google để đăng nhập.',
+        )
+        err.code = 'auth/google-only-account'
+        throw err
+      }
+      if (!hint && typeof authMod.fetchSignInMethodsForEmail === 'function') {
         try {
           const methods = await authMod.fetchSignInMethodsForEmail(auth, cleanEmail)
           if (
@@ -908,7 +985,7 @@ export function createFirebaseProvider() {
             !methods.includes('password')
           ) {
             const err = new Error(
-              'Email này đang đăng nhập bằng Google, bạn hãy bấm nút Tiếp tục với Google ở màn hình đăng nhập.',
+              'Tài khoản này chưa có mật khẩu (đang đăng nhập bằng Google). Vui lòng bấm nút Tiếp tục với Google để đăng nhập.',
             )
             err.code = 'auth/google-only-account'
             throw err
