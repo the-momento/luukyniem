@@ -165,16 +165,26 @@ const server = createServer(async (req, res) => {
     return
   }
 
+  const rawReqUrl = String(req.url || '/')
+  const normalizedReqUrl = rawReqUrl.replace(/^\/+/, '/')
   let parsedUrl
   try {
-    parsedUrl = new URL(req.url || '/', 'http://localhost')
+    parsedUrl = new URL(normalizedReqUrl, 'http://localhost')
   } catch {
     res.writeHead(400)
     res.end()
     return
   }
   const pathname = parsedUrl.pathname
-  const cleanPath = pathname.toLowerCase().replace(/\/+$/, '') || '/'
+  let decodedPathname = pathname
+  try {
+    decodedPathname = decodeURIComponent(pathname)
+  } catch {
+    res.writeHead(400, { 'Cache-Control': 'no-store' })
+    res.end()
+    return
+  }
+  const cleanPath = decodedPathname.toLowerCase().replace(/\/+/g, '/').replace(/\/+$/, '') || '/'
   if (/^\/(?:admin(?:\.html)?|quantri99)(?:\/|$)/.test(cleanPath)) {
     const body404 = Buffer.from('404 Not Found', 'utf8')
     res.writeHead(404, {

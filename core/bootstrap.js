@@ -200,11 +200,18 @@ function renderMaintenanceGate(message, onAdminSignIn) {
 }
 
 async function startApp() {
-  const rawPathname = String(globalThis.location?.pathname || '')
-  const rawHash = String(globalThis.location?.hash || '')
+  const decodeRoutePart = (val) => {
+    try {
+      return decodeURIComponent(String(val || ''))
+    } catch {
+      return String(val || '')
+    }
+  }
+  const normalizedPathname = decodeRoutePart(globalThis.location?.pathname).replace(/\/+/g, '/')
+  const normalizedHash = decodeRoutePart(globalThis.location?.hash)
   if (
-    /^\/(?:admin(?:\.html)?|quantri99)(?:\/|$)/i.test(rawPathname) ||
-    /^#(?:admin|quantri99)(?:\/|$)/i.test(rawHash)
+    /^\/(?:admin(?:\.html)?|quantri99)(?:\/|$)/i.test(normalizedPathname) ||
+    /^#(?:admin|quantri99)(?:\/|$)/i.test(normalizedHash)
   ) {
     dismissHolidaySplash({ immediate: true })
     document.documentElement.classList.remove('has-active-splash', 'has-auth-gate', 'is-admin-workspace', 'is-maintenance-mode')
@@ -306,9 +313,13 @@ async function startApp() {
         error: null,
       })
       if (redirectRes?.user) {
-        const isServerAdmin = await withTimeout(defaultStorage.admin.checkIsServerAdmin(), 4500, false)
+        const isGoogleRedirect = (redirectRes.user.providerData || []).some((p) => p?.providerId === 'google.com')
+        const isServerAdmin = isGoogleRedirect
+          ? await withTimeout(defaultStorage.admin.checkIsServerAdmin(), 4500, false)
+          : false
         if (isServerAdmin) {
           defaultStorage.setCloudSession?.({ enabled: true, uid: redirectRes.user.uid, isAdmin: true })
+          context.state.isServerAdmin = true
           await mountAdminWorkspace(context, redirectRes.user, { preVerified: true })
           return
         }
@@ -335,9 +346,11 @@ async function startApp() {
           return
         }
         const user = result
-        const isServerAdmin = await defaultStorage.admin.checkIsServerAdmin()
+        const isGooglePopup = (user?.providerData || []).some((p) => p?.providerId === 'google.com')
+        const isServerAdmin = isGooglePopup ? await defaultStorage.admin.checkIsServerAdmin() : false
         if (isServerAdmin) {
           defaultStorage.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: true })
+          context.state.isServerAdmin = true
           await mountAdminWorkspace(context, user, { preVerified: true })
           return
         }

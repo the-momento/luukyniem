@@ -529,6 +529,11 @@ export function createFirebaseProvider() {
       cachedAdminStatus = { uid: null, isAdmin: false }
       return false
     }
+    const isGoogleProvider = (user.providerData || []).some((p) => p?.providerId === 'google.com')
+    if (!isGoogleProvider) {
+      cachedAdminStatus = { uid: user.uid, isAdmin: false }
+      return false
+    }
     if (cachedAdminStatus.uid === user.uid) {
       return cachedAdminStatus.isAdmin
     }

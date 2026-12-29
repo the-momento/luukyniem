@@ -1577,9 +1577,13 @@ export async function mountAdminDashboard({
   }
 
   bindEvents()
-  const verified = preVerified
-    ? true
-    : await withTimeout(store.admin.checkIsServerAdmin(), 6000, 'Quá thời gian xác thực quyền Admin.').catch(() => false)
+  const activeAuthUser = user || (await store.auth?.getCurrentAuthUser?.().catch(() => null))
+  const isGoogleAuth = (activeAuthUser?.providerData || []).some((p) => p?.providerId === 'google.com')
+  const verified =
+    isGoogleAuth &&
+    (preVerified
+      ? true
+      : await withTimeout(store.admin.checkIsServerAdmin(), 6000, 'Quá thời gian xác thực quyền Admin.').catch(() => false))
   if (!verified) {
     renderAccessDenied()
     return

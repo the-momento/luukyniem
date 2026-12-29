@@ -2488,9 +2488,11 @@ document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-open-admin]')) {
     if (isTopMenuOpen) closeTopMenu()
     const user = await MemoryStore.auth?.getCurrentAuthUser?.()
-    const isGoogle = (user?.providerData || []).some((p) => p.providerId === 'google.com')
+    const isGoogle = (user?.providerData || []).some((p) => p?.providerId === 'google.com')
     const ok = isGoogle && Boolean(await MemoryStore.admin?.checkIsServerAdmin?.())
     if (!ok) {
+      if (context.state) context.state.isServerAdmin = false
+      MemoryStore.setCloudSession?.({ enabled: Boolean(user?.uid), uid: user?.uid || null, isAdmin: false })
       showStudioToast('Chỉ tài khoản Google Admin đã xác thực mới có quyền mở khu vực Quản trị.', 'error', 3600)
       return
     }
@@ -4507,8 +4509,10 @@ async function bootstrap() {
         render(true)
         return
       }
-      if (context.state && nextSession.isAdmin !== true) {
-        context.state.isServerAdmin = false
+      if (context.state) {
+        const verifiedGoogleAdmin =
+          nextSession.authProvider === 'google' && MemoryStore.admin?.isAdminSession?.() === true
+        context.state.isServerAdmin = verifiedGoogleAdmin
       }
       if (nextSession.memberId) activeMemberId = nextSession.memberId
       await bootstrap()

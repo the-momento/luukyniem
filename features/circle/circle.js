@@ -416,7 +416,8 @@ function renderTopMenuDrawerContent() {
                 </div>
                 <div class="menu-btn-row">
                   ${
-                    MemoryStore.admin?.isAdminSession?.() === true || context.state?.isServerAdmin === true
+                    authSession()?.authProvider === 'google' &&
+                    (MemoryStore.admin?.isAdminSession?.() === true || context.state?.isServerAdmin === true)
                       ? '<button type="button" class="menu-btn-solid" data-open-admin>Quản trị hệ thống</button>'
                       : ''
                   }

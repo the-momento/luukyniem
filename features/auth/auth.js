@@ -529,7 +529,6 @@ export function init(context) {
         gmailVerified: Boolean(session.gmailVerified),
         authProvider: session.authProvider || 'local',
         isCloud: Boolean(session.isCloud),
-        isAdmin: Boolean(session.isAdmin),
         memberId: session.memberId || '',
       }
       globalThis.localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(safeSnapshot))
@@ -743,6 +742,7 @@ export function init(context) {
       // Keep working smoothly even if Firestore is temporarily unreachable
     }
 
+    const resolvedAdmin = Boolean(isGoogle && extra.isServerAdmin === true)
     const session = {
       uid: user.uid,
       username: profile?.username || username,
@@ -756,8 +756,9 @@ export function init(context) {
         ? profile.defaultPrivacy
         : 'linked',
       isCloud: true,
+      isAdmin: resolvedAdmin,
     }
-    storage.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: false })
+    storage.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: resolvedAdmin })
     try {
       await storage.admin?.ensureQuota?.({
         uid: session.uid,
@@ -809,12 +810,13 @@ export function init(context) {
       }
     }
     const session = await syncFirebaseProfile(user, {
+      isServerAdmin,
       termsAcceptedAt: extra.termsAcceptedAt || new Date().toISOString(),
       termsVersion: extra.termsVersion || CURRENT_TERMS_VERSION,
       ...(extra.username ? { username: extra.username } : {}),
       ...(extra.displayName ? { displayName: extra.displayName } : {}),
     })
-    return { openedAdmin: false, session: session ? { ...session, isAdmin: isServerAdmin } : session }
+    return { openedAdmin: false, session }
   }
 
   async function handleGoogleLogin() {
@@ -1891,6 +1893,7 @@ export function init(context) {
       saved = null
     }
     if (saved) {
+      delete saved.isAdmin
       if (saved.isCloud && saved.uid) {
         let verifiedUser = '__timeout__'
         if (typeof storage.auth?.getCurrentAuthUser === 'function') {
@@ -1899,7 +1902,10 @@ export function init(context) {
         if (verifiedUser && verifiedUser !== '__timeout__' && verifiedUser.uid !== saved.uid) {
           storage.setCloudSession?.({ enabled: false, uid: null })
           currentSession = null
-          if (context?.state) context.state.currentUser = null
+          if (context?.state) {
+            context.state.currentUser = null
+            context.state.isServerAdmin = false
+          }
           await saveSession(null).catch(() => {})
           hideGate()
           return null
@@ -1907,6 +1913,7 @@ export function init(context) {
         if (verifiedUser === null) {
           saved.authExpired = true
           storage.setCloudSession?.({ enabled: false, uid: null })
+          if (context?.state) context.state.isServerAdmin = false
         } else {
           saved.authExpired = false
           storage.setCloudSession?.({ enabled: true, uid: saved.uid })
