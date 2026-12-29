@@ -1,4 +1,5 @@
 /* Chế độ xem album vuốt 2 chiều toàn màn hình (TikTok × Stories) */
+/* Engine kéo vật lý 1:1 bằng GPU translate3d + Album Pill & Bottom Sheet Drawer */
 
 html.has-tiktok-viewer,
 html.has-tiktok-viewer body {
@@ -12,6 +13,7 @@ html.has-tiktok-viewer body {
   --ttv-safe-bottom: env(safe-area-inset-bottom, 0px);
   --ttv-safe-left: env(safe-area-inset-left, 0px);
   --ttv-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ttv-snap-ms: 280ms;
 
   position: fixed;
   inset: 0;
@@ -32,8 +34,8 @@ html.has-tiktok-viewer body {
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 220ms var(--ttv-ease),
-    visibility 220ms var(--ttv-ease);
+    opacity 200ms var(--ttv-ease),
+    visibility 200ms var(--ttv-ease);
 }
 
 .ttv-root.is-open {
@@ -48,62 +50,57 @@ html.has-tiktok-viewer body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* --- Khung vuốt 2 trục (CSS Scroll Snap gốc GPU) --- */
+/* --- Sân khấu vuốt 2 trục điều khiển trực tiếp bằng GPU translate3d --- */
 
-.ttv-album-track {
-  display: flex;
-  flex-direction: row;
+.ttv-stage {
+  position: relative;
   width: 100%;
   height: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
+  overflow: hidden;
+  touch-action: none;
   overscroll-behavior: none;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  touch-action: pan-x pan-y;
 }
 
-.ttv-album-track::-webkit-scrollbar {
-  display: none;
+.ttv-album-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: row;
+  transform: translate3d(var(--ttv-ax, 0px), 0, 0);
+  contain: layout style;
 }
 
-.ttv-album-track.is-lock-y,
-.ttv-album-track.is-zoomed {
-  overflow-x: hidden;
+.ttv-root.is-dragging-x .ttv-album-track {
+  will-change: transform;
+}
+
+.ttv-album-track.is-animating {
+  transition: transform var(--ttv-snap-ms) var(--ttv-ease);
 }
 
 .ttv-album-col {
-  flex: 0 0 100vw;
-  width: 100vw;
+  flex: 0 0 100%;
+  width: 100%;
   height: 100%;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
   position: relative;
   overflow: hidden;
+  contain: layout paint style;
 }
 
 .ttv-photo-track {
+  position: relative;
   width: 100%;
   height: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scroll-snap-type: y mandatory;
-  overscroll-behavior: none;
-  overscroll-behavior-y: contain;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  touch-action: pan-x pan-y;
+  transform: translate3d(0, var(--ttv-py-track, 0px), 0);
 }
 
-.ttv-photo-track::-webkit-scrollbar {
-  display: none;
+.ttv-root.is-dragging-y .ttv-album-col.is-active-col .ttv-photo-track {
+  will-change: transform;
 }
 
-.ttv-photo-track.is-lock-x,
-.ttv-photo-track.is-zoomed {
-  overflow-y: hidden;
+.ttv-photo-track.is-animating {
+  transition: transform var(--ttv-snap-ms) var(--ttv-ease);
 }
 
 .ttv-slide {
@@ -115,48 +112,47 @@ html.has-tiktok-viewer body {
   --ttv-zoom-y: 0px;
   --ttv-zoom-s: 1;
 
-  position: relative;
+  position: absolute;
+  left: 0;
   width: 100%;
-  height: 100vh;
-  height: 100dvh;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
+  height: 100%;
   overflow: hidden;
   background: #07070a;
   display: flex;
   align-items: center;
   justify-content: center;
-  touch-action: pan-x pan-y;
+  contain: layout paint style;
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.ttv-root.is-zoomed .ttv-slide {
-  touch-action: none;
-}
-
-/* --- Xử lý ảnh ngang (Landscape): Lớp nền mờ + Lớp ảnh chính --- */
+/* --- Xử lý ảnh ngang (Landscape): Lớp nền mờ nhẹ GPU + Lớp ảnh chính --- */
 
 .ttv-blur-bg {
   position: absolute;
-  inset: -12%;
-  width: 124%;
-  height: 124%;
+  inset: -8%;
+  width: 116%;
+  height: 116%;
   object-fit: cover;
   object-position: center;
-  filter: blur(28px) brightness(0.54) saturate(1.18);
+  filter: blur(20px) brightness(0.54) saturate(1.16);
   transform: translate3d(var(--ttv-bg-px), var(--ttv-bg-py), 0) scale(1.06);
   transform-origin: center center;
-  will-change: transform;
   pointer-events: none;
   -webkit-user-drag: none;
   opacity: 0;
-  transition: opacity 260ms ease;
+  transition: opacity 160ms ease;
 }
 
 .ttv-blur-bg.is-ready {
   opacity: 1;
+}
+
+.ttv-root.is-gyro-active .ttv-slide.is-active-slide .ttv-blur-bg,
+.ttv-root.is-gyro-active .ttv-slide.is-active-slide .ttv-main-img,
+.ttv-root.is-zoomed .ttv-slide.is-active-slide .ttv-main-img {
+  will-change: transform;
 }
 
 .ttv-main-frame {
@@ -171,10 +167,10 @@ html.has-tiktok-viewer body {
 }
 
 .ttv-main-img {
-  max-width: 100%;
-  max-height: 100%;
   width: 100%;
   height: 100%;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   object-position: center;
   transform: translate3d(
@@ -184,14 +180,13 @@ html.has-tiktok-viewer body {
     )
     scale(var(--ttv-zoom-s));
   transform-origin: center center;
-  will-change: transform;
   pointer-events: none;
   -webkit-user-drag: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   opacity: 0;
-  transition: opacity 220ms ease;
+  transition: opacity 120ms ease;
 }
 
 .ttv-main-img.is-ready {
@@ -201,7 +196,7 @@ html.has-tiktok-viewer body {
 .ttv-slide.is-zoom-animating .ttv-main-img {
   transition:
     transform 240ms var(--ttv-ease),
-    opacity 220ms ease;
+    opacity 120ms ease;
 }
 
 .ttv-slide-fallback {
@@ -215,60 +210,45 @@ html.has-tiktok-viewer body {
   text-align: center;
 }
 
-/* --- Vạch ngang trên cùng định vị Album (kiểu Stories) --- */
+/* --- Nhãn hé lộ tên Album kế tiếp khi vuốt ngang --- */
 
-.ttv-album-bars {
+.ttv-swipe-peek {
   position: fixed;
-  top: calc(var(--ttv-safe-top) + 10px);
-  left: calc(var(--ttv-safe-left) + 14px);
-  right: calc(var(--ttv-safe-right) + 56px);
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 14px;
-  pointer-events: auto;
-  opacity: 0.72;
-  transition: opacity 200ms ease;
-}
-
-.ttv-root.is-story-visible .ttv-album-bars,
-.ttv-root.is-controls-visible .ttv-album-bars {
-  opacity: 1;
-}
-
-.ttv-album-bar {
-  flex: 1 1 0;
-  min-width: 6px;
-  height: 14px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-}
-
-.ttv-album-bar::before {
-  content: '';
-  display: block;
-  width: 100%;
-  height: 2.5px;
+  top: 50%;
+  z-index: 46;
+  max-width: 62vw;
+  padding: 10px 14px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.34);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 12, 18, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(0, -50%, 0) scale(0.94);
   transition:
-    background-color 200ms ease,
-    transform 200ms var(--ttv-ease);
+    opacity 140ms ease,
+    transform 160ms var(--ttv-ease);
 }
 
-.ttv-album-bar.is-passed::before {
-  background: rgba(255, 255, 255, 0.62);
+.ttv-swipe-peek.is-prev {
+  left: calc(var(--ttv-safe-left) + 14px);
 }
 
-.ttv-album-bar.is-active::before {
-  background: #ffffff;
-  transform: scaleY(1.25);
+.ttv-swipe-peek.is-next {
+  right: calc(var(--ttv-safe-right) + 14px);
+}
+
+.ttv-swipe-peek.is-visible {
+  opacity: 1;
+  transform: translate3d(0, -50%, 0) scale(1);
 }
 
 /* --- Chấm tròn cạnh phải định vị Ảnh trong Album --- */
@@ -283,11 +263,11 @@ html.has-tiktok-viewer body {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  max-height: 52vh;
+  max-height: 50vh;
   overflow: hidden;
   padding: 6px 4px;
   pointer-events: auto;
-  opacity: 0.64;
+  opacity: 0.68;
   transition: opacity 200ms ease;
 }
 
@@ -296,9 +276,15 @@ html.has-tiktok-viewer body {
   opacity: 1;
 }
 
+.ttv-root.is-drawer-open .ttv-photo-dots,
+.ttv-root.is-zoomed .ttv-photo-dots {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .ttv-photo-dot {
-  width: 6px;
-  height: 6px;
+  width: 5.5px;
+  height: 5.5px;
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -324,16 +310,16 @@ html.has-tiktok-viewer body {
   z-index: 40;
   padding: 5px 8px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.44);
+  background: rgba(0, 0, 0, 0.46);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(255, 255, 255, 0.92);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
-  opacity: 0.72;
+  opacity: 0.74;
   transition: opacity 200ms ease;
 }
 
@@ -341,12 +327,17 @@ html.has-tiktok-viewer body {
   display: none;
 }
 
+.ttv-root.is-drawer-open .ttv-photo-counter,
+.ttv-root.is-zoomed .ttv-photo-counter {
+  opacity: 0;
+}
+
 /* --- Nút Đóng × luôn hiển thị siêu mờ góc trên phải --- */
 
 .ttv-close-btn {
   position: fixed;
-  top: calc(var(--ttv-safe-top) + 6px);
-  right: calc(var(--ttv-safe-right) + 10px);
+  top: calc(var(--ttv-safe-top) + 10px);
+  right: calc(var(--ttv-safe-right) + 12px);
   z-index: 60;
   width: 36px;
   height: 36px;
@@ -356,12 +347,12 @@ html.has-tiktok-viewer body {
   background: rgba(0, 0, 0, 0.28);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.74);
   font: 500 20px/1 Arial, sans-serif;
   display: grid;
   place-items: center;
   cursor: pointer;
-  opacity: 0.46;
+  opacity: 0.48;
   transition:
     opacity 180ms ease,
     background-color 180ms ease,
@@ -385,8 +376,8 @@ html.has-tiktok-viewer body {
 
 .ttv-controls {
   position: fixed;
-  top: calc(var(--ttv-safe-top) + 50px);
-  right: calc(var(--ttv-safe-right) + 10px);
+  top: calc(var(--ttv-safe-top) + 54px);
+  right: calc(var(--ttv-safe-right) + 12px);
   z-index: 55;
   display: flex;
   flex-direction: column;
@@ -407,10 +398,16 @@ html.has-tiktok-viewer body {
   pointer-events: auto;
 }
 
+.ttv-root.is-drawer-open .ttv-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .ttv-ctrl-btn {
+  position: relative;
   min-width: 36px;
   height: 36px;
-  padding: 0 10px;
+  padding: 0 11px;
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 999px;
   background: rgba(12, 12, 16, 0.58);
@@ -452,10 +449,6 @@ html.has-tiktok-viewer body {
   right: 4px;
 }
 
-.ttv-ctrl-btn {
-  position: relative;
-}
-
 .ttv-ctrl-btn:active {
   transform: scale(0.94);
 }
@@ -464,6 +457,282 @@ html.has-tiktok-viewer body {
   width: 17px;
   height: 17px;
   flex-shrink: 0;
+}
+
+/* --- Nút viên thuốc chọn Album (Album Pill) trong tầm ngón tay cái --- */
+
+.ttv-album-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--ttv-safe-bottom) + 18px);
+  transform: translate3d(-50%, 0, 0);
+  z-index: 48;
+  max-width: min(86vw, 340px);
+  height: 40px;
+  padding: 4px 12px 4px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(14, 14, 20, 0.56);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+  color: #f8f5ef;
+  font: 500 0.82rem/1 'Be Vietnam Pro', sans-serif;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  opacity: 0.86;
+  transition:
+    opacity 190ms var(--ttv-ease),
+    transform 190ms var(--ttv-ease),
+    background-color 180ms ease;
+}
+
+.ttv-album-pill:hover,
+.ttv-album-pill:focus-visible {
+  opacity: 1;
+  background: rgba(18, 18, 26, 0.78);
+}
+
+.ttv-album-pill:active {
+  transform: translate3d(-50%, 0, 0) scale(0.96);
+}
+
+.ttv-root.is-story-visible .ttv-album-pill,
+.ttv-root.is-zoomed .ttv-album-pill,
+.ttv-root.is-drawer-open .ttv-album-pill {
+  opacity: 0;
+  transform: translate3d(-50%, 10px, 0);
+  pointer-events: none;
+}
+
+.ttv-pill-thumb {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 999px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.ttv-pill-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ttv-pill-count {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: rgba(255, 242, 169, 0.9);
+  font-variant-numeric: tabular-nums;
+}
+
+.ttv-pill-chevron {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  color: rgba(255, 255, 255, 0.76);
+  transition: transform 200ms var(--ttv-ease);
+}
+
+/* --- Ngăn kéo danh sách Album (Bottom Sheet / Album Drawer) --- */
+
+.ttv-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(4, 4, 8, 0.56);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 220ms var(--ttv-ease),
+    visibility 220ms var(--ttv-ease);
+}
+
+.ttv-root.is-drawer-open .ttv-drawer-backdrop {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.ttv-drawer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 75;
+  max-height: 66vh;
+  max-height: 66dvh;
+  padding: 0 0 calc(var(--ttv-safe-bottom) + 12px);
+  border-radius: 22px 22px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(16, 16, 22, 0.94);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  transform: translate3d(0, calc(100% + var(--ttv-drawer-drag, 0px)), 0);
+  pointer-events: none;
+  transition: transform 280ms var(--ttv-ease);
+}
+
+.ttv-root.is-drawer-open .ttv-drawer {
+  transform: translate3d(0, var(--ttv-drawer-drag, 0px), 0);
+  pointer-events: auto;
+}
+
+.ttv-drawer.is-dragging {
+  transition: none;
+}
+
+.ttv-drawer-grab {
+  padding: 10px 0 6px;
+  display: flex;
+  justify-content: center;
+  touch-action: none;
+  cursor: grab;
+}
+
+.ttv-drawer-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.ttv-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 18px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ttv-drawer-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.ttv-drawer-close {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.86);
+  font: 500 18px/1 Arial, sans-serif;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.ttv-drawer-close:active {
+  transform: scale(0.92);
+}
+
+.ttv-drawer-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  touch-action: pan-y;
+}
+
+.ttv-drawer-item {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #f8f5ef;
+  font: inherit;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    transform 150ms var(--ttv-ease);
+}
+
+.ttv-drawer-item:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.ttv-drawer-item:active {
+  transform: scale(0.985);
+}
+
+.ttv-drawer-item.is-active {
+  background: rgba(255, 242, 169, 0.12);
+  border-color: rgba(255, 242, 169, 0.48);
+}
+
+.ttv-drawer-thumb {
+  width: 48px;
+  height: 58px;
+  flex: 0 0 48px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ttv-drawer-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ttv-drawer-name {
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ttv-drawer-meta {
+  font-size: 0.76rem;
+  color: rgba(248, 245, 239, 0.66);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ttv-drawer-badge {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 242, 169, 0.2);
+  color: #fff3b0;
+  font-size: 0.68rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* --- Lớp phủ ký ức ẩn/hiện (Invisible Storytelling: Long Press > 250ms) --- */
@@ -476,16 +745,16 @@ html.has-tiktok-viewer body {
   flex-direction: column;
   justify-content: space-between;
   padding:
-    calc(var(--ttv-safe-top) + 34px)
+    calc(var(--ttv-safe-top) + 28px)
     calc(var(--ttv-safe-right) + 56px)
-    calc(var(--ttv-safe-bottom) + 28px)
+    calc(var(--ttv-safe-bottom) + 30px)
     calc(var(--ttv-safe-left) + 18px);
   background: linear-gradient(
     to bottom,
-    rgba(6, 6, 9, 0.72) 0%,
+    rgba(6, 6, 9, 0.74) 0%,
     rgba(6, 6, 9, 0.16) 28%,
     rgba(6, 6, 9, 0.14) 56%,
-    rgba(6, 6, 9, 0.84) 100%
+    rgba(6, 6, 9, 0.86) 100%
   );
   opacity: 0;
   pointer-events: none;
@@ -618,14 +887,14 @@ html.has-tiktok-viewer body {
 .ttv-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--ttv-safe-bottom) + 24px);
+  bottom: calc(var(--ttv-safe-bottom) + 68px);
   transform: translate(-50%, 10px);
   z-index: 65;
   max-width: min(88vw, 360px);
   padding: 9px 14px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(14, 14, 18, 0.78);
+  background: rgba(14, 14, 18, 0.8);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: #f8f5ef;
@@ -674,11 +943,6 @@ html.has-tiktok-viewer body {
 /* --- Desktop / Tablet tinh chỉnh --- */
 
 @media (min-width: 768px) {
-  .ttv-album-bars {
-    left: calc(50% - min(42vw, 340px));
-    right: calc(50% - min(42vw, 340px));
-  }
-
   .ttv-close-btn {
     top: calc(var(--ttv-safe-top) + 14px);
     right: calc(var(--ttv-safe-right) + 20px);
@@ -695,6 +959,17 @@ html.has-tiktok-viewer body {
     right: calc(var(--ttv-safe-right) + 20px);
   }
 
+  .ttv-drawer {
+    left: 50%;
+    right: auto;
+    width: min(92vw, 480px);
+    transform: translate3d(-50%, calc(100% + var(--ttv-drawer-drag, 0px)), 0);
+  }
+
+  .ttv-root.is-drawer-open .ttv-drawer {
+    transform: translate3d(-50%, var(--ttv-drawer-drag, 0px), 0);
+  }
+
   .ttv-story-overlay {
     padding:
       calc(var(--ttv-safe-top) + 46px)
@@ -707,11 +982,16 @@ html.has-tiktok-viewer body {
 
 @media (prefers-reduced-motion: reduce) {
   .ttv-root,
+  .ttv-album-track,
+  .ttv-photo-track,
   .ttv-blur-bg,
   .ttv-main-img,
-  .ttv-album-bar::before,
   .ttv-photo-dot,
   .ttv-controls,
+  .ttv-album-pill,
+  .ttv-swipe-peek,
+  .ttv-drawer-backdrop,
+  .ttv-drawer,
   .ttv-story-overlay,
   .ttv-story-top,
   .ttv-story-bottom,

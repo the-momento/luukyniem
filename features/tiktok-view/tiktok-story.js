@@ -143,7 +143,7 @@ function isInteractiveTarget(target) {
   return Boolean(
     target &&
       typeof target.closest === 'function' &&
-      target.closest('button, a, input, select, textarea, .ttv-album-bars, .ttv-photo-dots, .ttv-controls, .ttv-close-btn'),
+      target.closest('button, a, input, select, textarea, .ttv-album-bars, .ttv-album-pill, .ttv-drawer, .ttv-drawer-backdrop, .ttv-photo-dots, .ttv-controls, .ttv-close-btn'),
   )
 }
 
