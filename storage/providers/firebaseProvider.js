@@ -882,6 +882,12 @@ export function createFirebaseProvider() {
       if (typeof authMod.sendPasswordResetEmail !== 'function') {
         throw new Error('Nhà cung cấp xác thực chưa hỗ trợ gửi email đặt lại mật khẩu.')
       }
+      if (typeof auth.useDeviceLanguage === 'function') {
+        auth.useDeviceLanguage()
+      }
+      if (!auth.languageCode) {
+        auth.languageCode = 'vi'
+      }
       await authMod.sendPasswordResetEmail(auth, cleanEmail)
       return { ok: true, email: cleanEmail }
     },
