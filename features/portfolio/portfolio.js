@@ -32,6 +32,7 @@ export function init(context) {
   const applyThemeToDocument = (...a) => context.callFeature('themes', 'applyThemeToDocument', () => ({ id: 'poster', surface: '#0d0d0d', color: '#f5f5f5', keepDynamicAlbumColors: false }), ...a)
   const applyCustomAppearance = (...a) => context.callFeature('themes', 'applyCustomAppearance', null, ...a)
   const getPresetTracks = () => thm().PRESET_TRACKS || []
+  const getParticleTypes = () => thm().PARTICLE_TYPES || []
   const isPresetAudioUrl = (url) => Boolean(context.callFeature('themes', 'isPresetAudioUrl', false, url))
   const playPresetTrack = (...a) => context.callFeature('themes', 'playPresetTrack', false, ...a)
   const stopPresetTrack = () => context.callFeature('themes', 'stopPresetTrack', null)
@@ -2392,25 +2393,26 @@ document.addEventListener('click', async (e) => {
   const studioParticleBtn = e.target.closest('[data-studio-particle]')
   if (studioParticleBtn) {
     const val = studioParticleBtn.dataset.studioParticle || 'off'
+    const particleList = getParticleTypes()
     if (val === 'off') {
       studioState.particleType = 'off'
-      await saveMemberPrefPatch({ particlesEnabled: false })
-      syncAmbientParticles()
       main.querySelectorAll('[data-studio-particle]').forEach((el) => {
         el.setAttribute('aria-pressed', el.dataset.studioParticle === 'off' ? 'true' : 'false')
       })
-      syncTopMenuUI()
-      showStudioToast('Đã tắt hiệu ứng hạt bay.', 'info', 2000)
-    } else if (PARTICLE_TYPES.some((p) => p.id === val)) {
-      studioState.particleType = val
-      await saveMemberPrefPatch({ particlesEnabled: true, particleType: val })
       syncAmbientParticles()
+      showStudioToast('Đã tắt hiệu ứng hạt bay.', 'info', 2000)
+      await saveMemberPrefPatch({ particlesEnabled: false })
+      syncTopMenuUI()
+    } else if (particleList.some((p) => p.id === val)) {
+      studioState.particleType = val
       main.querySelectorAll('[data-studio-particle]').forEach((el) => {
         el.setAttribute('aria-pressed', el.dataset.studioParticle === val ? 'true' : 'false')
       })
-      syncTopMenuUI()
-      const pName = PARTICLE_TYPES.find((p) => p.id === val)?.name || val
+      syncAmbientParticles()
+      const pName = particleList.find((p) => p.id === val)?.name || val
       showStudioToast(`Đã bật hiệu ứng: ${pName}`, 'success', 2200)
+      await saveMemberPrefPatch({ particlesEnabled: true, particleType: val })
+      syncTopMenuUI()
     }
     return
   }
@@ -2802,7 +2804,7 @@ document.addEventListener('click', async (e) => {
   const pickParticleBtn = e.target.closest('[data-pick-particle]')
   if (pickParticleBtn) {
     const chosen = pickParticleBtn.dataset.pickParticle
-    if (PARTICLE_TYPES.some((p) => p.id === chosen)) {
+    if (getParticleTypes().some((p) => p.id === chosen)) {
       await saveMemberPrefPatch({ particlesEnabled: true, particleType: chosen })
       syncAmbientParticles()
       syncTopMenuUI()
@@ -3972,8 +3974,13 @@ function stopAmbientParticlesLoop() {
 function syncAmbientParticles() {
   if (!particleCanvasEl || !particleCtx) return
   const prefs = getActivePrefs()
-  const hasOverride = guestParticleOverride !== null
-  const overrideVal = String(guestParticleOverride || '')
+  const studioOverride =
+    guestParticleOverride === null && page === 'post' && studioState.particleType
+      ? String(studioState.particleType)
+      : null
+  const activeOverride = guestParticleOverride !== null ? guestParticleOverride : studioOverride
+  const hasOverride = activeOverride !== null
+  const overrideVal = String(activeOverride || '')
   const shouldRun = hasOverride
     ? Boolean(overrideVal && overrideVal !== 'off' && !reduced.matches)
     : prefs.particlesEnabled === true && !reduced.matches
