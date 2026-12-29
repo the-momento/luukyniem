@@ -1170,6 +1170,83 @@ body[data-guest-view='1'] .audio-quick-btn.is-autoplay-blocked {
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
+/* Floating bottom toolbar for unauthenticated guest draft preview */
+body[data-guest-draft='1'] {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
+.guest-draft-dock {
+  position: fixed;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom, 14px));
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(calc(100vw - 24px), 520px);
+  padding: 7px;
+  border-radius: 999px;
+  background: rgba(18, 17, 16, 0.92);
+  color: #fffdf5;
+  border: 1px solid rgba(255, 253, 245, 0.22);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.guest-draft-dock-btn {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 253, 245, 0.32);
+  background: transparent;
+  color: #fffdf5;
+  font: 600 13.5px / 1.2 'Be Vietnam Pro', system-ui, sans-serif;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.12s ease, border-color 0.16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.guest-draft-dock-btn:hover {
+  background: rgba(255, 253, 245, 0.12);
+}
+
+.guest-draft-dock-btn:active {
+  transform: scale(0.98);
+}
+
+.guest-draft-dock-primary {
+  flex: 1.35 1 auto;
+  background: #ffda36;
+  color: #141210;
+  border-color: #ffda36;
+  font-weight: 700;
+}
+
+.guest-draft-dock-primary:hover {
+  background: #ffe35c;
+  border-color: #ffe35c;
+}
+
+@media (max-width: 520px) {
+  .guest-draft-dock {
+    width: calc(100vw - 18px);
+    padding: 6px;
+    gap: 6px;
+  }
+  .guest-draft-dock-btn {
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+}
+
 /* Collapsible Advanced Options in #post / #edit studio */
 .studio-advanced {
   border: 1.5px solid color-mix(in srgb, currentColor 22%, transparent);

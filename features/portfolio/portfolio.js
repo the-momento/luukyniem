@@ -1214,6 +1214,11 @@ function saveMemberPrefPatch(patch) {
 let audioAutoplayBlocked = false
 let guestParticleOverride = null
 let draggingPhotoIdx = null
+let pendingGuestDraftPublish = false
+let guestDraftSnapshot = null
+let guestDraftReturnScroll = 0
+let savedAudioRecBeforeDraft = null
+let savedAudioPlayingBeforeDraft = false
 
 function updateAudioQuickBtn() {
   const hasAudio = Boolean(
@@ -1886,12 +1891,7 @@ history.scrollRestoration = 'manual'
 let navigation = 0
 function changePage() {
   if (ownerPreviewAlbum) {
-    ownerPreviewAlbum = null
-    delete document.body.dataset.guestView
-    const menuBtn = document.querySelector('[data-toggle-top-menu]')
-    if (menuBtn) menuBtn.hidden = false
-    const audioBtn = document.querySelector('[data-audio-toggle]')
-    if (audioBtn) audioBtn.hidden = !Boolean(activeAudioRec && (activeAudioRec.blob || activeAudioRec.dataUrl))
+    cleanupOwnerOrDraftPreview({ restoreAudio: true })
   }
   const id = ++navigation
   document.querySelector('#intro')?.remove()
@@ -2100,178 +2100,356 @@ main.addEventListener('submit', async (e) => {
   if (e.target.matches('[data-studio-form]')) {
     const form = e.target
     const status = form.querySelector('[data-studio-status]')
-    const data = new FormData(form)
-    const dateVal = String(data.get('date') || new Date().toISOString().slice(0, 10))
-    const rawTitle = String(data.get('title') || '').trim()
-    const formattedDate =
-      typeof MemoryStore.formatVietnameseDate === 'function'
-        ? MemoryStore.formatVietnameseDate(dateVal)
-        : dateVal
-    const title =
-      rawTitle || `${CATEGORY_MAP[studioState.category] || 'Kỷ niệm'} · ${formattedDate}`
     if (!studioState.photos.length) {
       const msg = 'Ảnh đang hiển thị chỉ là ảnh mẫu minh họa — vui lòng tải lên hoặc chọn ít nhất 1 bức ảnh thật trước khi lưu.'
       if (status) status.textContent = msg
       showStudioToast(msg, 'error')
       return
     }
+    const snapshot = readStudioFormSnapshot(form)
     if (!context.state?.currentUser) {
-      const msg = 'Đăng ký hoặc đăng nhập để xuất bản album lên Cloud và lấy mã QR. Toàn bộ bản nháp của bạn vẫn được giữ nguyên.'
-      if (status) status.textContent = msg
-      showStudioToast('Hãy đăng ký hoặc đăng nhập để xuất bản album.', 'info', 4000)
-      context.getFeature('auth')?.openAuthModal?.('register', { status: msg })
+      guestDraftSnapshot = snapshot
+      guestDraftReturnScroll = window.scrollY || 0
+      enterGuestDraftPreview(snapshot)
       return
     }
-    const isEdit = studioState.mode === 'edit' && studioState.editingId
-    if (!isEdit) {
-      const roomGuard = await enforceActionGuard('createRoom', { actorKey: activeMemberId })
-      if (!roomGuard.allowed) {
-        if (status) status.textContent = roomGuard.message
-        showStudioToast(roomGuard.message, 'error')
-        return
-      }
-    }
-    const draftPhotos = studioState.photos.filter((ph) => ph?.isLocalDraft && ph?.file)
-    if (draftPhotos.length) {
-      const isEncryptedDraft = studioState.mediaVisibility === 'encrypted' || studioState.category === 'solo'
-      for (let i = 0; i < draftPhotos.length; i++) {
-        const ph = draftPhotos[i]
-        const progressMsg = `Đang tải ảnh bản nháp lên Cloud (${i + 1}/${draftPhotos.length})…`
-        if (status) status.textContent = progressMsg
-        try {
-          const mediaRecord = await MemoryStore.uploadMedia(ph.file, {
-            visibility: isEncryptedDraft ? 'encrypted' : 'public',
-            mimeType: ph.file.type || 'image/webp',
-            skipSanitize: true,
-          })
-          const permanentUrl =
-            mediaRecord.url && !String(mediaRecord.url).startsWith('blob:')
-              ? String(mediaRecord.url)
-              : ''
-          const oldBlob = ph.previewSrc
-          ph.src = permanentUrl
-          ph.remoteSrc = permanentUrl
-          ph.previewSrc = isEncryptedDraft || !permanentUrl
-            ? await MemoryStore.getMediaUrl(mediaRecord)
-            : permanentUrl
-          ph.media = mediaRecord
-          delete ph.file
-          ph.isLocalDraft = false
-          if (oldBlob && oldBlob.startsWith('blob:') && oldBlob !== ph.previewSrc) {
-            try { URL.revokeObjectURL(oldBlob) } catch { /* ignore */ }
-          }
-        } catch (err) {
-          const errMsg = `Không tải được ảnh bản nháp "${ph.caption || 'ảnh'}": ${err?.message || 'lỗi kết nối'}.`
-          if (status) status.textContent = errMsg
-          showStudioToast(errMsg, 'error', 4600)
-          return
-        }
-      }
-    }
-    const palette = PALETTES[studioState.paletteIndex] || PALETTES[0]
-    const year = Number(dateVal.slice(0, 4)) || new Date().getFullYear()
-    const existing = isEdit ? allAlbums.find((p) => p.id === studioState.editingId) : null
-    const id = isEdit
-      ? studioState.editingId
-      : `${MemoryStore.slugify(title)}-${generateSecureId('', 20)}`
-    const nextStoryNo =
-      existing?.storyNo ||
-      allAlbums.reduce((max, a) => Math.max(max, Number(a.storyNo || 0)), 0) + 1
-
-    const isSolo = studioState.category === 'solo'
-    const pickPermanentSrc = (ph) =>
-      (typeof ph?.remoteSrc === 'string' && !ph.remoteSrc.startsWith('blob:') ? ph.remoteSrc : '') ||
-      (typeof ph?.src === 'string' && !ph.src.startsWith('blob:') ? ph.src : '') ||
-      (ph?.media?.url && !String(ph.media.url).startsWith('blob:') ? String(ph.media.url) : '') ||
-      ''
-    const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0]
-    const rawAudioUrl = String(data.get('audioUrl') || '').trim()
-    const rawAudioName = String(data.get('audioName') || '').trim().slice(0, 120)
-    const audioMedia =
-      rawAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl)
-        ? {
-            url: rawAudioUrl,
-            name: rawAudioName || existing?.audioMedia?.name || 'Nhạc nền',
-            ...(isPresetAudioUrl(rawAudioUrl)
-              ? { mimeType: 'audio/preset' }
-              : existing?.audioMedia?.mimeType
-                ? { mimeType: existing.audioMedia.mimeType }
-                : {}),
-          }
-        : null
-    const activePrefsForSave = getActivePrefs()
-    const resolvedParticle = studioState.particleType
-      ? studioState.particleType
-      : activePrefsForSave?.particlesEnabled
-        ? String(activePrefsForSave.particleType || 'petals')
-        : 'off'
-    const ownerDisplayVal = String(
-      existing?.ownerDisplay ||
-        context.state?.currentUser?.displayName ||
-        getMemberDisplay(activeMemberId) ||
-        '',
-    )
-      .trim()
-      .slice(0, 80)
-    const album = {
-      ...(existing || {}),
-      id,
-      storyNo: nextStoryNo,
-      ownerId:
-        existing?.ownerId ||
-        (context.state?.currentUser?.isCloud && context.state?.currentUser?.uid
-          ? context.state.currentUser.uid
-          : activeMemberId),
-      ownerDisplay: ownerDisplayVal,
-      shareMode: isSolo ? 'private' : studioState.shareMode,
-      allowedMembers:
-        !isSolo && studioState.shareMode === 'selected' ? [...studioState.allowedMembers] : [],
-      allowPhotoReuse: isSolo ? false : Boolean(studioState.allowPhotoReuse),
-      title,
-      category: studioState.category,
-      categoryLabel: CATEGORY_MAP[studioState.category] || 'Kỷ niệm',
-      year,
-      date: dateVal,
-      location: String(data.get('location') || 'Việt Nam').trim(),
-      people: String(data.get('people') || getMemberDisplay(activeMemberId)).trim(),
-      surface: palette.surface,
-      color: palette.color,
-      cover: pickPermanentSrc(coverPhoto),
-      coverMedia: coverPhoto.media || null,
-      audioMedia,
-      particleType: ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(resolvedParticle)
-        ? resolvedParticle
-        : 'off',
-      mediaVisibility: isSolo ? 'encrypted' : studioState.mediaVisibility || 'public',
-      alt: coverPhoto.caption || title,
-      lead: String(data.get('lead') || title).trim(),
-      story: String(data.get('story') || '').trim(),
-      quote: String(data.get('quote') || '').trim(),
-      gallery: studioState.photos.map((ph) => ({
-        src: pickPermanentSrc(ph),
-        caption: ph.credit ? `${ph.caption || title} (từ ${ph.credit})` : ph.caption || title,
-        alt: ph.caption || title,
-        credit: ph.credit || '',
-        media: ph.media || null,
-      })),
-    }
-
-    try {
-      setSyncStatus('Đang đồng bộ…')
-      const saved = await MemoryStore.saveAlbum(album)
-      sampleMode = false
-      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
-      syncActiveDataset()
-      refreshProjects()
-      resetStudioCreate(studioState.category)
-      setSyncStatus(saved?.cloudError ? 'Đã lưu tạm' : 'Đã lưu', 2500)
-      history.pushState({}, '', '#case/' + id)
-      changePage()
-    } catch (err) {
-      if (status) status.textContent = err.message || 'Không thể lưu album. Hãy thử giảm số ảnh.'
-    }
+    await publishStudioDraft(snapshot, { statusEl: status })
   }
 })
+
+function readStudioFormSnapshot(form) {
+  const data = new FormData(form)
+  const dateVal = String(data.get('date') || new Date().toISOString().slice(0, 10))
+  const rawTitle = String(data.get('title') || '').trim()
+  const formattedDate =
+    typeof MemoryStore.formatVietnameseDate === 'function'
+      ? MemoryStore.formatVietnameseDate(dateVal)
+      : dateVal
+  const title = rawTitle || `${CATEGORY_MAP[studioState.category] || 'Kỷ niệm'} · ${formattedDate}`
+  const rawAudioUrl = String(data.get('audioUrl') ?? studioState.audioUrl ?? '').trim()
+  const rawAudioName = String(data.get('audioName') ?? studioState.audioName ?? '').trim().slice(0, 120)
+  return {
+    dateVal,
+    title,
+    location: String(data.get('location') ?? studioState.location ?? 'Việt Nam').trim(),
+    people: String(data.get('people') ?? studioState.people ?? '').trim(),
+    lead: String(data.get('lead') ?? studioState.lead ?? '').trim(),
+    story: String(data.get('story') ?? studioState.story ?? '').trim(),
+    quote: String(data.get('quote') ?? studioState.quote ?? '').trim(),
+    audioUrl: rawAudioUrl,
+    audioName: rawAudioName,
+  }
+}
+
+function buildGuestDraftAlbum(snapshot) {
+  const palette = PALETTES[studioState.paletteIndex] || PALETTES[0]
+  const year = Number(snapshot.dateVal.slice(0, 4)) || new Date().getFullYear()
+  const pickDraftSrc = (ph) =>
+    ph?.previewSrc ||
+    (typeof ph?.remoteSrc === 'string' ? ph.remoteSrc : '') ||
+    (typeof ph?.src === 'string' ? ph.src : '') ||
+    ''
+  const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0]
+  const audioMedia =
+    snapshot.audioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(snapshot.audioUrl)
+      ? {
+          url: snapshot.audioUrl,
+          name: snapshot.audioName || 'Nhạc nền',
+          ...(isPresetAudioUrl(snapshot.audioUrl) ? { mimeType: 'audio/preset' } : {}),
+        }
+      : null
+  const activePrefsForDraft = getActivePrefs()
+  const resolvedParticle = studioState.particleType
+    ? studioState.particleType
+    : activePrefsForDraft?.particlesEnabled
+      ? String(activePrefsForDraft.particleType || 'petals')
+      : 'off'
+  const cleanParticle = ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(resolvedParticle)
+    ? resolvedParticle
+    : 'off'
+  return {
+    id: 'guest-draft-preview',
+    storyNo: 1,
+    ownerId: 'guest-trial',
+    ownerDisplay: snapshot.people || 'Bạn',
+    shareMode: 'private',
+    allowedMembers: [],
+    allowPhotoReuse: false,
+    title: snapshot.title,
+    category: studioState.category,
+    categoryLabel: CATEGORY_MAP[studioState.category] || 'Kỷ niệm',
+    year,
+    date: snapshot.dateVal,
+    location: snapshot.location || 'Việt Nam',
+    people: snapshot.people || 'Bạn',
+    surface: palette.surface,
+    color: palette.color,
+    cover: pickDraftSrc(coverPhoto),
+    audioMedia,
+    particleType: cleanParticle,
+    alt: coverPhoto?.caption || snapshot.title,
+    lead: snapshot.lead || snapshot.title,
+    story: snapshot.story || '',
+    quote: snapshot.quote || '',
+    gallery: studioState.photos.map((ph) => ({
+      src: pickDraftSrc(ph),
+      caption: ph.credit ? `${ph.caption || snapshot.title} (từ ${ph.credit})` : ph.caption || snapshot.title,
+      alt: ph.caption || snapshot.title,
+      credit: ph.credit || '',
+    })),
+    __isOwnerPreview: true,
+    __isGuestDraftPreview: true,
+  }
+}
+
+function enterGuestDraftPreview(snapshot) {
+  const draftAlbum = buildGuestDraftAlbum(snapshot)
+  ownerPreviewAlbum = draftAlbum
+  teardownFloatingSubmit()
+  savedAudioRecBeforeDraft = activeAudioRec
+  savedAudioPlayingBeforeDraft = isAudioPlaying
+  const draftAudioUrl = String(draftAlbum.audioMedia?.url || '').trim()
+  const hasAudio = Boolean(draftAudioUrl)
+  if (hasAudio) {
+    activeAudioRec = {
+      url: draftAudioUrl,
+      name: draftAlbum.audioMedia?.name || 'Nhạc nền',
+      mimeType: draftAlbum.audioMedia?.mimeType || '',
+    }
+    syncAudioElement(false)
+  } else {
+    stopPresetTrack()
+    if (bgAudioEl) bgAudioEl.pause()
+    activeAudioRec = null
+    isAudioPlaying = false
+  }
+  audioAutoplayBlocked = false
+  guestParticleOverride = draftAlbum.particleType || 'off'
+
+  document.body.dataset.page = 'case'
+  document.body.dataset.guestView = '1'
+  document.body.dataset.guestDraft = '1'
+  document.documentElement.classList.add('is-public-guest-view')
+  const menuBtn = document.querySelector('[data-toggle-top-menu]')
+  if (menuBtn) menuBtn.hidden = true
+  if (caseFabEl) caseFabEl.hidden = true
+  updateAudioQuickBtn()
+  const audioBtn = document.querySelector('[data-audio-toggle]')
+  if (audioBtn) audioBtn.hidden = !hasAudio
+
+  setPageColors(draftAlbum)
+  syncAmbientParticles()
+  main.innerHTML = study(draftAlbum)
+  photos = [...main.querySelectorAll('.zoom')]
+  chapters = [...main.querySelectorAll('.chapter')]
+  main.querySelectorAll('[data-enter]').forEach((el) => entrances.observe(el))
+  updateChapters()
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  mountGuestUnboxCard(draftAlbum, hasAudio)
+}
+
+function cleanupOwnerOrDraftPreview({ restoreAudio = false } = {}) {
+  const wasDraft = Boolean(ownerPreviewAlbum?.__isGuestDraftPreview)
+  ownerPreviewAlbum = null
+  delete document.body.dataset.guestView
+  delete document.body.dataset.guestDraft
+  if (wasDraft) {
+    document.getElementById('guest-unbox-overlay')?.remove()
+    document.documentElement.classList.remove('has-guest-unbox')
+    document.documentElement.classList.remove('is-public-guest-view')
+    guestParticleOverride = null
+    if (restoreAudio) {
+      stopPresetTrack()
+      if (bgAudioEl) bgAudioEl.pause()
+      isAudioPlaying = false
+      audioAutoplayBlocked = false
+      activeAudioRec = savedAudioRecBeforeDraft
+      savedAudioRecBeforeDraft = null
+      savedAudioPlayingBeforeDraft = false
+      updateAudioQuickBtn()
+    }
+  }
+  const menuBtn = document.querySelector('[data-toggle-top-menu]')
+  if (menuBtn) menuBtn.hidden = false
+  const audioBtn = document.querySelector('[data-audio-toggle]')
+  if (audioBtn) {
+    audioBtn.hidden = !Boolean(
+      activeAudioRec && (activeAudioRec.blob || activeAudioRec.dataUrl || activeAudioRec.url),
+    )
+  }
+  if (wasDraft) {
+    syncAmbientParticles()
+  }
+}
+
+async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = false } = {}) {
+  const status = statusEl || main.querySelector('[data-studio-status]')
+  if (!studioState.photos.length) {
+    const msg = 'Ảnh đang hiển thị chỉ là ảnh mẫu minh họa — vui lòng tải lên hoặc chọn ít nhất 1 bức ảnh thật trước khi lưu.'
+    if (status) status.textContent = msg
+    showStudioToast(msg, 'error')
+    return false
+  }
+  const dateVal = snapshot?.dateVal || new Date().toISOString().slice(0, 10)
+  const title = snapshot?.title || `${CATEGORY_MAP[studioState.category] || 'Kỷ niệm'} · ${dateVal}`
+  const isEdit = !fromGuestDraft && studioState.mode === 'edit' && studioState.editingId
+  if (!isEdit) {
+    const roomGuard = await enforceActionGuard('createRoom', { actorKey: activeMemberId })
+    if (!roomGuard.allowed) {
+      if (status) status.textContent = roomGuard.message
+      showStudioToast(roomGuard.message, 'error')
+      return false
+    }
+  }
+  if (fromGuestDraft) {
+    showStudioToast('Đang lưu kỷ niệm của bạn lên Cloud…', 'info', 4000)
+  }
+  const draftPhotos = studioState.photos.filter((ph) => ph?.isLocalDraft && ph?.file)
+  if (draftPhotos.length) {
+    const isEncryptedDraft = studioState.mediaVisibility === 'encrypted' || studioState.category === 'solo'
+    for (let i = 0; i < draftPhotos.length; i++) {
+      const ph = draftPhotos[i]
+      const progressMsg = `Đang tải ảnh bản nháp lên Cloud (${i + 1}/${draftPhotos.length})…`
+      if (status) status.textContent = progressMsg
+      if (fromGuestDraft) showStudioToast(progressMsg, 'info', 3000)
+      try {
+        const mediaRecord = await MemoryStore.uploadMedia(ph.file, {
+          visibility: isEncryptedDraft ? 'encrypted' : 'public',
+          mimeType: ph.file.type || 'image/webp',
+          skipSanitize: true,
+        })
+        const permanentUrl =
+          mediaRecord.url && !String(mediaRecord.url).startsWith('blob:')
+            ? String(mediaRecord.url)
+            : ''
+        const oldBlob = ph.previewSrc
+        ph.src = permanentUrl
+        ph.remoteSrc = permanentUrl
+        ph.previewSrc = isEncryptedDraft || !permanentUrl
+          ? await MemoryStore.getMediaUrl(mediaRecord)
+          : permanentUrl
+        ph.media = mediaRecord
+        delete ph.file
+        ph.isLocalDraft = false
+        if (oldBlob && oldBlob.startsWith('blob:') && oldBlob !== ph.previewSrc) {
+          try { URL.revokeObjectURL(oldBlob) } catch { /* ignore */ }
+        }
+      } catch (err) {
+        const errMsg = `Không tải được ảnh bản nháp "${ph.caption || 'ảnh'}": ${err?.message || 'lỗi kết nối'}.`
+        if (status) status.textContent = errMsg
+        showStudioToast(errMsg, 'error', 4600)
+        return false
+      }
+    }
+  }
+  const palette = PALETTES[studioState.paletteIndex] || PALETTES[0]
+  const year = Number(dateVal.slice(0, 4)) || new Date().getFullYear()
+  const existing = isEdit ? allAlbums.find((p) => p.id === studioState.editingId) : null
+  const id = isEdit
+    ? studioState.editingId
+    : `${MemoryStore.slugify(title)}-${generateSecureId('', 20)}`
+  const nextStoryNo =
+    existing?.storyNo ||
+    allAlbums.reduce((max, a) => Math.max(max, Number(a.storyNo || 0)), 0) + 1
+
+  const isSolo = studioState.category === 'solo'
+  const pickPermanentSrc = (ph) =>
+    (typeof ph?.remoteSrc === 'string' && !ph.remoteSrc.startsWith('blob:') ? ph.remoteSrc : '') ||
+    (typeof ph?.src === 'string' && !ph.src.startsWith('blob:') ? ph.src : '') ||
+    (ph?.media?.url && !String(ph.media.url).startsWith('blob:') ? String(ph.media.url) : '') ||
+    ''
+  const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0]
+  const rawAudioUrl = String(snapshot?.audioUrl || '').trim()
+  const rawAudioName = String(snapshot?.audioName || '').trim().slice(0, 120)
+  const audioMedia =
+    rawAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl)
+      ? {
+          url: rawAudioUrl,
+          name: rawAudioName || existing?.audioMedia?.name || 'Nhạc nền',
+          ...(isPresetAudioUrl(rawAudioUrl)
+            ? { mimeType: 'audio/preset' }
+            : existing?.audioMedia?.mimeType
+              ? { mimeType: existing.audioMedia.mimeType }
+              : {}),
+        }
+      : null
+  const activePrefsForSave = getActivePrefs()
+  const resolvedParticle = studioState.particleType
+    ? studioState.particleType
+    : activePrefsForSave?.particlesEnabled
+      ? String(activePrefsForSave.particleType || 'petals')
+      : 'off'
+  const ownerDisplayVal = String(
+    existing?.ownerDisplay ||
+      context.state?.currentUser?.displayName ||
+      getMemberDisplay(activeMemberId) ||
+      '',
+  )
+    .trim()
+    .slice(0, 80)
+  const album = {
+    ...(existing || {}),
+    id,
+    storyNo: nextStoryNo,
+    ownerId:
+      existing?.ownerId ||
+      (context.state?.currentUser?.isCloud && context.state?.currentUser?.uid
+        ? context.state.currentUser.uid
+        : activeMemberId),
+    ownerDisplay: ownerDisplayVal,
+    shareMode: isSolo ? 'private' : studioState.shareMode,
+    allowedMembers:
+      !isSolo && studioState.shareMode === 'selected' ? [...studioState.allowedMembers] : [],
+    allowPhotoReuse: isSolo ? false : Boolean(studioState.allowPhotoReuse),
+    title,
+    category: studioState.category,
+    categoryLabel: CATEGORY_MAP[studioState.category] || 'Kỷ niệm',
+    year,
+    date: dateVal,
+    location: String(snapshot?.location || 'Việt Nam').trim(),
+    people: String(snapshot?.people || getMemberDisplay(activeMemberId)).trim(),
+    surface: palette.surface,
+    color: palette.color,
+    cover: pickPermanentSrc(coverPhoto),
+    coverMedia: coverPhoto.media || null,
+    audioMedia,
+    particleType: ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(resolvedParticle)
+      ? resolvedParticle
+      : 'off',
+    mediaVisibility: isSolo ? 'encrypted' : studioState.mediaVisibility || 'public',
+    alt: coverPhoto.caption || title,
+    lead: String(snapshot?.lead || title).trim(),
+    story: String(snapshot?.story || '').trim(),
+    quote: String(snapshot?.quote || '').trim(),
+    gallery: studioState.photos.map((ph) => ({
+      src: pickPermanentSrc(ph),
+      caption: ph.credit ? `${ph.caption || title} (từ ${ph.credit})` : ph.caption || title,
+      alt: ph.caption || title,
+      credit: ph.credit || '',
+      media: ph.media || null,
+    })),
+  }
+
+  try {
+    setSyncStatus('Đang đồng bộ…')
+    const saved = await MemoryStore.saveAlbum(album)
+    sampleMode = false
+    guestDraftSnapshot = null
+    userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
+    syncActiveDataset()
+    refreshProjects()
+    resetStudioCreate(studioState.category)
+    setSyncStatus(saved?.cloudError ? 'Đã lưu tạm' : 'Đã lưu', 2500)
+    history.pushState({}, '', '#case/' + id)
+    changePage()
+    return true
+  } catch (err) {
+    const errText = err.message || 'Không thể lưu album. Hãy thử giảm số ảnh.'
+    if (status) status.textContent = errText
+    if (fromGuestDraft) showStudioToast(errText, 'error', 4600)
+    return false
+  }
+}
 
 // Click handlers
 document.addEventListener('click', async (e) => {
@@ -2905,7 +3083,14 @@ document.addEventListener('click', async (e) => {
     return
   }
   if ('exitGuestPreview' in d) {
+    pendingGuestDraftPublish = false
     exitOwnerGuestPreview()
+    return
+  }
+  if ('draftSaveQr' in d) {
+    pendingGuestDraftPublish = true
+    const msg = 'Đăng ký hoặc đăng nhập để lưu trang kỷ niệm này lên Cloud và nhận mã QR chia sẻ. Toàn bộ ảnh, chữ và hiệu ứng của bạn sẽ được tự động giữ nguyên.'
+    context.getFeature('auth')?.openAuthModal?.('register', { status: msg })
     return
   }
 
@@ -4229,13 +4414,12 @@ async function bootstrap() {
 
   function exitOwnerGuestPreview() {
     if (!ownerPreviewAlbum) return
-    ownerPreviewAlbum = null
-    delete document.body.dataset.guestView
-    const menuBtn = document.querySelector('[data-toggle-top-menu]')
-    if (menuBtn) menuBtn.hidden = false
-    const audioBtn = document.querySelector('[data-audio-toggle]')
-    if (audioBtn) audioBtn.hidden = !Boolean(activeAudioRec && (activeAudioRec.blob || activeAudioRec.dataUrl))
+    const wasDraft = Boolean(ownerPreviewAlbum.__isGuestDraftPreview)
+    cleanupOwnerOrDraftPreview({ restoreAudio: true })
     render(true)
+    if (wasDraft && guestDraftReturnScroll > 0) {
+      window.scrollTo({ top: guestDraftReturnScroll, behavior: 'instant' })
+    }
   }
 
   function resetInMemoryAccountState() {
@@ -4293,8 +4477,15 @@ async function bootstrap() {
     started = true
     context.on('auth:changed', async (evt) => {
       const nextSession = evt?.detail
+      const shouldAutoPublish =
+        pendingGuestDraftPublish && Boolean(nextSession) && Boolean(guestDraftSnapshot) && studioState.photos.length > 0
+      const draftSnapToPublish = shouldAutoPublish ? guestDraftSnapshot : null
+      if (ownerPreviewAlbum?.__isGuestDraftPreview) {
+        cleanupOwnerOrDraftPreview({ restoreAudio: true })
+      }
       resetInMemoryAccountState()
       if (!nextSession) {
+        pendingGuestDraftPublish = false
         activeMemberId = 'guest-trial'
         setPageColors(null)
         renderMilestoneBar()
@@ -4303,6 +4494,10 @@ async function bootstrap() {
       }
       if (nextSession.memberId) activeMemberId = nextSession.memberId
       await bootstrap()
+      if (shouldAutoPublish && draftSnapToPublish) {
+        pendingGuestDraftPublish = false
+        await publishStudioDraft(draftSnapToPublish, { fromGuestDraft: true })
+      }
     })
     context.on('siteconfig:changed', () => {
       if (isTopMenuOpen) syncTopMenuUI()

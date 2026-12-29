@@ -535,7 +535,7 @@ function renderStudioPage() {
         </details>
 
         <div class="studio-submit-bar">
-          <button type="submit" class="studio-submit">${isEdit ? 'Lưu thay đổi album' : st.isLoggedIn ? 'Đăng album kỷ niệm' : 'Xuất bản & lấy mã QR'}</button>
+          <button type="submit" class="studio-submit">${isEdit ? 'Lưu thay đổi album' : st.isLoggedIn ? 'Đăng album kỷ niệm' : 'Xem trang của bạn'}</button>
           ${isEdit ? `<a href="#case/${escapeHtml(studioState.editingId)}" class="action">Hủy chỉnh sửa</a>` : ''}
           <span class="studio-status" role="status" data-studio-status>${escapeHtml(studioState.status)}</span>
         </div>
@@ -576,7 +576,7 @@ function renderStudioPage() {
     </div>
     <p class="studio-status" role="status" data-backup-status></p>
     <div class="studio-toast" data-studio-toast role="status" aria-live="polite" hidden></div>
-    <button type="button" class="studio-floating-submit" data-studio-floating-submit aria-hidden="true" tabindex="-1">${isEdit ? 'Lưu thay đổi album' : isAppend ? 'Thêm vào album đã chọn' : st.isLoggedIn ? 'Đăng album kỷ niệm' : 'Xuất bản & lấy mã QR'}</button>
+    <button type="button" class="studio-floating-submit" data-studio-floating-submit aria-hidden="true" tabindex="-1">${isEdit ? 'Lưu thay đổi album' : isAppend ? 'Thêm vào album đã chọn' : st.isLoggedIn ? 'Đăng album kỷ niệm' : 'Xem trang của bạn'}</button>
   </section><footer><a href="#index">${grid} Toàn bộ mục lục</a><a href="#circle">Quản lý liên kết ${jump}</a></footer>`
 }
 

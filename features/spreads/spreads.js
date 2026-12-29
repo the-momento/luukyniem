@@ -469,12 +469,17 @@ function study(p) {
   return `<article class="study ${escapeHtml(p.id)}">
     ${
       isGuestView
-        ? p.__isOwnerPreview
-          ? `<div class="guest-view-banner">
-              <span><strong>Chế độ xem thử như khách:</strong> Đây là giao diện người nhận link hoặc quét mã QR nhìn thấy.</span>
-              <button type="button" class="guest-exit-preview-btn" data-exit-guest-preview>← Thoát xem thử</button>
-            </div>`
-          : ''
+        ? p.__isGuestDraftPreview
+          ? `<nav class="guest-draft-dock" aria-label="Điều khiển bản xem thử">
+              <button type="button" class="guest-draft-dock-btn" data-exit-guest-preview>← Quay lại chỉnh sửa</button>
+              <button type="button" class="guest-draft-dock-btn guest-draft-dock-primary" data-draft-save-qr>Lưu &amp; Lấy mã QR chia sẻ</button>
+            </nav>`
+          : p.__isOwnerPreview
+            ? `<div class="guest-view-banner">
+                <span><strong>Chế độ xem thử như khách:</strong> Đây là giao diện người nhận link hoặc quét mã QR nhìn thấy.</span>
+                <button type="button" class="guest-exit-preview-btn" data-exit-guest-preview>← Thoát xem thử</button>
+              </div>`
+            : ''
         : `<div class="case-owner-strip">
             <span>${escapeHtml(ownerLabel)} · ${escapeHtml(shareLabel)}</span>
             <div class="case-meta-bar">
