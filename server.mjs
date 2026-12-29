@@ -174,6 +174,19 @@ const server = createServer(async (req, res) => {
     return
   }
   const pathname = parsedUrl.pathname
+  const cleanPath = pathname.toLowerCase().replace(/\/+$/, '') || '/'
+  if (/^\/(?:admin(?:\.html)?|quantri99)(?:\/|$)/.test(cleanPath)) {
+    const body404 = Buffer.from('404 Not Found', 'utf8')
+    res.writeHead(404, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Length': body404.byteLength,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Robots-Tag': 'noindex, nofollow',
+    })
+    res.end(req.method === 'HEAD' ? undefined : body404)
+    return
+  }
 
   const file = pathname === '/' ? 'index.html' : pathname.slice(1)
   if (!allowedFilePattern.test(file)) {

@@ -32,10 +32,13 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        ('admin' in request.auth.token && request.auth.token.admin == true) ||
-        ('email_verified' in request.auth.token && request.auth.token.email_verified == true && 'email' in request.auth.token && request.auth.token.email == 'themomento.vn@gmail.com')
-      );
+      return isSignedIn()
+        && 'firebase' in request.auth.token
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && (
+          ('admin' in request.auth.token && request.auth.token.admin == true) ||
+          ('email_verified' in request.auth.token && request.auth.token.email_verified == true && 'email' in request.auth.token && request.auth.token.email == 'themomento.vn@gmail.com')
+        );
     }
 
 

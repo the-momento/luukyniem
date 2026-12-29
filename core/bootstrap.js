@@ -200,6 +200,25 @@ function renderMaintenanceGate(message, onAdminSignIn) {
 }
 
 async function startApp() {
+  const rawPathname = String(globalThis.location?.pathname || '')
+  const rawHash = String(globalThis.location?.hash || '')
+  if (
+    /^\/(?:admin(?:\.html)?|quantri99)(?:\/|$)/i.test(rawPathname) ||
+    /^#(?:admin|quantri99)(?:\/|$)/i.test(rawHash)
+  ) {
+    dismissHolidaySplash({ immediate: true })
+    document.documentElement.classList.remove('has-active-splash', 'has-auth-gate', 'is-admin-workspace', 'is-maintenance-mode')
+    const main = document.querySelector('main')
+    if (main) {
+      main.innerHTML = `<div class="lost">
+        <h1>404 — Không tìm thấy trang</h1>
+        <p class="copy">Đường dẫn bạn truy cập không tồn tại.</p>
+        <a href="./" class="action">Quay về trang chủ →</a>
+      </div>`
+    }
+    document.title = '404 — Không tìm thấy trang'
+    return
+  }
   const initialParams = new URLSearchParams(globalThis.location?.search || '')
   const initialPublicId = String(initialParams.get('id') || '').trim()
   if (initialPublicId) {
@@ -262,11 +281,17 @@ async function startApp() {
       null,
     )
     if (firebaseUser) {
-      const isServerAdmin = await withTimeout(defaultStorage.admin.checkIsServerAdmin(), 4500, false)
+      const isGoogleProvider = (firebaseUser.providerData || []).some((p) => p.providerId === 'google.com')
+      const isServerAdmin = isGoogleProvider
+        ? await withTimeout(defaultStorage.admin.checkIsServerAdmin(), 4500, false)
+        : false
       if (isServerAdmin) {
         defaultStorage.setCloudSession?.({ enabled: true, uid: firebaseUser.uid, isAdmin: true })
-        await mountAdminWorkspace(context, firebaseUser, { preVerified: true })
-        return
+        context.state.isServerAdmin = true
+        if (siteCfg?.siteLocked === true) {
+          await mountAdminWorkspace(context, firebaseUser, { preVerified: true })
+          return
+        }
       }
     }
   }

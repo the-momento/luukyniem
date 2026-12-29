@@ -415,6 +415,11 @@ function renderTopMenuDrawerContent() {
                   </div>
                 </div>
                 <div class="menu-btn-row">
+                  ${
+                    MemoryStore.admin?.isAdminSession?.() === true || context.state?.isServerAdmin === true
+                      ? '<button type="button" class="menu-btn-solid" data-open-admin>Quản trị hệ thống</button>'
+                      : ''
+                  }
                   <button type="button" class="menu-btn-solid" data-open-account>Thông tin &amp; Cài đặt</button>
                   ${authSession()?.gmailVerified ? '' : '<button type="button" class="menu-btn-outline" data-auth-open-link>Liên kết Gmail</button>'}
                   <button type="button" class="menu-btn-outline" data-auth-signout>Đăng xuất</button>

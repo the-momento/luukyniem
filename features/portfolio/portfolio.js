@@ -2485,6 +2485,20 @@ document.addEventListener('click', async (e) => {
     context.getFeature('auth')?.openLinkGmailModal?.()
     return
   }
+  if (e.target.closest('[data-open-admin]')) {
+    if (isTopMenuOpen) closeTopMenu()
+    const user = await MemoryStore.auth?.getCurrentAuthUser?.()
+    const isGoogle = (user?.providerData || []).some((p) => p.providerId === 'google.com')
+    const ok = isGoogle && Boolean(await MemoryStore.admin?.checkIsServerAdmin?.())
+    if (!ok) {
+      showStudioToast('Chỉ tài khoản Google Admin đã xác thực mới có quyền mở khu vực Quản trị.', 'error', 3600)
+      return
+    }
+    MemoryStore.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: true })
+    if (context.state) context.state.isServerAdmin = true
+    await context.getService('adminPortal')?.open?.(user, { preVerified: true })
+    return
+  }
   if (e.target.closest('[data-open-account]')) {
     if (isTopMenuOpen) closeTopMenu()
     context.getFeature('auth')?.openAccountModal?.()
@@ -4486,11 +4500,15 @@ async function bootstrap() {
       resetInMemoryAccountState()
       if (!nextSession) {
         pendingGuestDraftPublish = false
+        if (context.state) context.state.isServerAdmin = false
         activeMemberId = 'guest-trial'
         setPageColors(null)
         renderMilestoneBar()
         render(true)
         return
+      }
+      if (context.state && nextSession.isAdmin !== true) {
+        context.state.isServerAdmin = false
       }
       if (nextSession.memberId) activeMemberId = nextSession.memberId
       await bootstrap()

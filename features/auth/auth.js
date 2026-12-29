@@ -796,17 +796,16 @@ export function init(context) {
   }
 
   async function finalizeGoogleUser(user, extra = {}) {
-    // Xác thực quyền Quản trị trực tiếp từ máy chủ Firestore (không lưu email Admin ở client)
+    // Xác thực quyền Quản trị trực tiếp từ máy chủ Firestore (chỉ tài khoản Google)
+    let isServerAdmin = false
     if (extra.action !== 'link') {
-      const isServerAdmin = Boolean(await storage.admin?.checkIsServerAdmin?.())
+      const isGoogleProvider = (user?.providerData || []).some((p) => p.providerId === 'google.com')
+      if (isGoogleProvider) {
+        isServerAdmin = Boolean(await storage.admin?.checkIsServerAdmin?.())
+      }
       if (isServerAdmin) {
         storage.setCloudSession?.({ enabled: true, uid: user.uid, isAdmin: true })
-        hideGate()
-        const portal = context?.getService?.('adminPortal')
-        if (portal && typeof portal.open === 'function') {
-          await portal.open(user, { preVerified: true })
-          return { openedAdmin: true, session: null }
-        }
+        if (context?.state) context.state.isServerAdmin = true
       }
     }
     const session = await syncFirebaseProfile(user, {
@@ -815,7 +814,7 @@ export function init(context) {
       ...(extra.username ? { username: extra.username } : {}),
       ...(extra.displayName ? { displayName: extra.displayName } : {}),
     })
-    return { openedAdmin: false, session }
+    return { openedAdmin: false, session: session ? { ...session, isAdmin: isServerAdmin } : session }
   }
 
   async function handleGoogleLogin() {
@@ -1163,7 +1162,10 @@ export function init(context) {
     storage.setCloudSession?.({ enabled: false, uid: null })
     storage.setAccountNamespace?.(null)
     currentSession = null
-    if (context?.state) context.state.currentUser = null
+    if (context?.state) {
+      context.state.currentUser = null
+      context.state.isServerAdmin = false
+    }
     writeSessionFallback(null)
     const writer = storage?.setGlobalMeta || storage?.setMeta
     if (writer) await withTimeout(writer(LOCAL_SESSION_KEY, null), 1500, null)
