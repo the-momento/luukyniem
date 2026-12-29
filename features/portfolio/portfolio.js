@@ -100,6 +100,7 @@ export function init(context) {
   const syncStudioUploadList = () => context.callFeature('studio', 'syncStudioUploadList', null)
   const syncSharedPicker = () => context.callFeature('studio', 'syncSharedPicker', null)
   const handleStudioFiles = (...a) => context.callFeature('studio', 'handleStudioFiles', null, ...a)
+  const showStudioToast = (...a) => context.callFeature('studio', 'showStudioToast', null, ...a)
   const bindFloatingSubmit = () => context.callFeature('studio', 'bindFloatingSubmit', null)
   const syncFloatingSubmit = () => context.callFeature('studio', 'syncFloatingSubmit', null)
   const teardownFloatingSubmit = () => context.callFeature('studio', 'teardownFloatingSubmit', null)
@@ -226,7 +227,7 @@ function renderSampleBanner() {
     <div class="sample-bar-actions">
       ${
         isGuest
-          ? '<button type="button" class="sample-bar-btn is-cta" data-open-auth="register">Tạo trang của riêng bạn</button>'
+          ? '<button type="button" class="sample-bar-btn is-cta" data-try-create-post>Tạo trang của riêng bạn</button>'
           : ''
       }
       <button type="button" class="sample-bar-btn is-exit" data-exit-sample>Thoát trang mẫu</button>
@@ -613,7 +614,7 @@ function work() {
           <div class="welcome-inner">
             <h1>LƯU GIỮ TRỌN VẸN TỪNG KHOẢNH KHẮC</h1>
             <div class="welcome-actions">
-              <button type="button" class="empty-book-cta" data-open-auth="login">Đăng nhập / Tạo trang</button>
+              <a href="#post" class="empty-book-cta">Tạo trang của riêng bạn</a>
               <button type="button" class="welcome-sample-btn" data-enter-sample>Xem trang mẫu</button>
             </div>
           </div>
@@ -2067,7 +2068,16 @@ main.addEventListener('submit', async (e) => {
     const title =
       rawTitle || `${CATEGORY_MAP[studioState.category] || 'Kỷ niệm'} · ${formattedDate}`
     if (!studioState.photos.length) {
-      if (status) status.textContent = 'Ảnh đang hiển thị chỉ là ảnh mẫu minh họa — vui lòng tải lên hoặc chọn ít nhất 1 bức ảnh thật trước khi lưu.'
+      const msg = 'Ảnh đang hiển thị chỉ là ảnh mẫu minh họa — vui lòng tải lên hoặc chọn ít nhất 1 bức ảnh thật trước khi lưu.'
+      if (status) status.textContent = msg
+      showStudioToast(msg, 'error')
+      return
+    }
+    if (!context.state?.currentUser) {
+      const msg = 'Đăng ký hoặc đăng nhập để xuất bản album lên Cloud và lấy mã QR. Toàn bộ bản nháp của bạn vẫn được giữ nguyên.'
+      if (status) status.textContent = msg
+      showStudioToast('Hãy đăng ký hoặc đăng nhập để xuất bản album.', 'info', 4000)
+      context.getFeature('auth')?.openAuthModal?.('register', { status: msg })
       return
     }
     const isEdit = studioState.mode === 'edit' && studioState.editingId
@@ -2075,7 +2085,45 @@ main.addEventListener('submit', async (e) => {
       const roomGuard = await enforceActionGuard('createRoom', { actorKey: activeMemberId })
       if (!roomGuard.allowed) {
         if (status) status.textContent = roomGuard.message
+        showStudioToast(roomGuard.message, 'error')
         return
+      }
+    }
+    const draftPhotos = studioState.photos.filter((ph) => ph?.isLocalDraft && ph?.file)
+    if (draftPhotos.length) {
+      const isEncryptedDraft = studioState.mediaVisibility === 'encrypted' || studioState.category === 'solo'
+      for (let i = 0; i < draftPhotos.length; i++) {
+        const ph = draftPhotos[i]
+        const progressMsg = `Đang tải ảnh bản nháp lên Cloud (${i + 1}/${draftPhotos.length})…`
+        if (status) status.textContent = progressMsg
+        try {
+          const mediaRecord = await MemoryStore.uploadMedia(ph.file, {
+            visibility: isEncryptedDraft ? 'encrypted' : 'public',
+            mimeType: ph.file.type || 'image/webp',
+            skipSanitize: true,
+          })
+          const permanentUrl =
+            mediaRecord.url && !String(mediaRecord.url).startsWith('blob:')
+              ? String(mediaRecord.url)
+              : ''
+          const oldBlob = ph.previewSrc
+          ph.src = permanentUrl
+          ph.remoteSrc = permanentUrl
+          ph.previewSrc = isEncryptedDraft || !permanentUrl
+            ? await MemoryStore.getMediaUrl(mediaRecord)
+            : permanentUrl
+          ph.media = mediaRecord
+          delete ph.file
+          ph.isLocalDraft = false
+          if (oldBlob && oldBlob.startsWith('blob:') && oldBlob !== ph.previewSrc) {
+            try { URL.revokeObjectURL(oldBlob) } catch { /* ignore */ }
+          }
+        } catch (err) {
+          const errMsg = `Không tải được ảnh bản nháp "${ph.caption || 'ảnh'}": ${err?.message || 'lỗi kết nối'}.`
+          if (status) status.textContent = errMsg
+          showStudioToast(errMsg, 'error', 4600)
+          return
+        }
       }
     }
     const palette = PALETTES[studioState.paletteIndex] || PALETTES[0]
@@ -2221,12 +2269,114 @@ document.addEventListener('click', async (e) => {
     openTopMenu('[aria-label="Sửa giao diện"]')
     return
   }
+  const tryCreateBtn = e.target.closest('[data-try-create-post]')
+  if (tryCreateBtn) {
+    if (sampleMode) {
+      sampleMode = false
+      current = 0
+      document.body?.classList.remove('is-sample-preview')
+      syncActiveDataset()
+      refreshProjects()
+    }
+    if (isTopMenuOpen) closeTopMenu()
+    history.pushState({}, '', '#post')
+    changePage()
+    return
+  }
+
   const visBtn = e.target.closest('[data-studio-visibility]')
   if (visBtn) {
     const advEl = main.querySelector('[data-studio-advanced]')
     if (advEl) studioState.advancedOpen = advEl.open
     studioState.mediaVisibility = visBtn.dataset.studioVisibility === 'encrypted' ? 'encrypted' : 'public'
     render(true, true)
+    return
+  }
+
+  const studioPaletteBtn = e.target.closest('[data-studio-palette]')
+  if (studioPaletteBtn) {
+    const idx = Number(studioPaletteBtn.dataset.studioPalette)
+    if (Number.isInteger(idx) && PALETTES[idx]) {
+      studioState.paletteIndex = idx
+      main.querySelectorAll('[data-studio-palette]').forEach((el) => {
+        el.setAttribute('aria-pressed', Number(el.dataset.studioPalette) === idx ? 'true' : 'false')
+      })
+      syncStudioPreview()
+      showStudioToast(`Đã đổi bảng màu: ${PALETTES[idx].name}`, 'success', 2200)
+    }
+    return
+  }
+
+  const studioParticleBtn = e.target.closest('[data-studio-particle]')
+  if (studioParticleBtn) {
+    const val = studioParticleBtn.dataset.studioParticle || 'off'
+    if (val === 'off') {
+      await saveMemberPrefPatch({ particlesEnabled: false })
+      syncAmbientParticles()
+      main.querySelectorAll('[data-studio-particle]').forEach((el) => {
+        el.setAttribute('aria-pressed', el.dataset.studioParticle === 'off' ? 'true' : 'false')
+      })
+      syncTopMenuUI()
+      showStudioToast('Đã tắt hiệu ứng hạt bay.', 'info', 2000)
+    } else if (PARTICLE_TYPES.some((p) => p.id === val)) {
+      await saveMemberPrefPatch({ particlesEnabled: true, particleType: val })
+      syncAmbientParticles()
+      main.querySelectorAll('[data-studio-particle]').forEach((el) => {
+        el.setAttribute('aria-pressed', el.dataset.studioParticle === val ? 'true' : 'false')
+      })
+      syncTopMenuUI()
+      const pName = PARTICLE_TYPES.find((p) => p.id === val)?.name || val
+      showStudioToast(`Đã bật hiệu ứng: ${pName}`, 'success', 2200)
+    }
+    return
+  }
+
+  const studioViewBtn = e.target.closest('[data-studio-view]')
+  if (studioViewBtn) {
+    const nextView = studioViewBtn.dataset.studioView === 'preview' ? 'preview' : 'edit'
+    studioState.mobileView = nextView
+    const gridEl = main.querySelector('.studio-grid')
+    if (gridEl) gridEl.dataset.mobileView = nextView
+    main.querySelectorAll('[data-studio-view]').forEach((el) => {
+      const active = el.dataset.studioView === nextView
+      el.setAttribute('aria-selected', active ? 'true' : 'false')
+      el.setAttribute('aria-pressed', active ? 'true' : 'false')
+    })
+    if (nextView === 'preview') syncStudioPreview()
+    return
+  }
+
+  const studioAudioPreviewBtn = e.target.closest('[data-studio-audio-preview]')
+  if (studioAudioPreviewBtn) {
+    const url = String(studioState.audioUrl || '').trim()
+    if (!url || !/^(https:\/\/|\.\/)/i.test(url)) {
+      showStudioToast('Nhập link nhạc hợp lệ bắt đầu bằng https:// trước khi nghe thử.', 'error')
+      return
+    }
+    if (!bgAudioEl) return
+    const currentSrc = bgAudioEl.getAttribute('src') || ''
+    if (!bgAudioEl.paused && currentSrc === url) {
+      bgAudioEl.pause()
+      studioAudioPreviewBtn.textContent = 'Nghe thử nhạc'
+      return
+    }
+    if (currentSrc !== url) {
+      bgAudioEl.src = url
+    }
+    bgAudioEl.loop = true
+    bgAudioEl
+      .play()
+      .then(() => {
+        isAudioPlaying = true
+        audioAutoplayBlocked = false
+        updateAudioQuickBtn()
+        studioAudioPreviewBtn.textContent = 'Dừng nghe thử'
+        showStudioToast(`Đang phát thử: ${studioState.audioName.trim() || 'Nhạc nền'}`, 'success', 2600)
+      })
+      .catch(() => {
+        studioAudioPreviewBtn.textContent = 'Nghe thử nhạc'
+        showStudioToast('Không phát được link nhạc này. Hãy kiểm tra URL trực tiếp .mp3/.m4a.', 'error', 3800)
+      })
     return
   }
 
@@ -2867,7 +3017,10 @@ document.addEventListener('click', async (e) => {
   }
   if (d.delUpload !== undefined) {
     const idx = Number(d.delUpload)
-    studioState.photos.splice(idx, 1)
+    const [removed] = studioState.photos.splice(idx, 1)
+    if (removed?.isLocalDraft && typeof removed.previewSrc === 'string' && removed.previewSrc.startsWith('blob:')) {
+      try { URL.revokeObjectURL(removed.previewSrc) } catch { /* ignore */ }
+    }
     if (studioState.coverIndex >= studioState.photos.length) {
       studioState.coverIndex = Math.max(0, studioState.photos.length - 1)
     }

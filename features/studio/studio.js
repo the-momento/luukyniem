@@ -48,6 +48,7 @@ let studioState = {
   targetAlbumId: '',
   status: '',
   advancedOpen: false,
+  mobileView: 'edit',
 }
 
 function resetStudioCreate(defaultCat = 'couple') {
@@ -79,6 +80,7 @@ function resetStudioCreate(defaultCat = 'couple') {
     targetAlbumId: myOwned[0]?.id || '',
     status: '',
     advancedOpen: false,
+    mobileView: 'edit',
   }
 }
 
@@ -156,6 +158,7 @@ function loadAlbumIntoStudio(album) {
     targetAlbumId: album.id,
     status: '',
     advancedOpen: true,
+    mobileView: 'edit',
   }
 }
 
@@ -209,6 +212,12 @@ function renderSharedPicker() {
 }
 
 function studioPreviewHtml() {
+  const palette = PALETTES[studioState.paletteIndex] || PALETTES[0] || {
+    id: 'paper',
+    name: 'Giấy ấm',
+    surface: '#141210',
+    color: '#fffdf4',
+  }
   const hasRealPhoto = Boolean(
     studioState.photos[studioState.coverIndex]?.previewSrc || studioState.photos[studioState.coverIndex]?.src,
   )
@@ -226,11 +235,13 @@ function studioPreviewHtml() {
       : studioState.shareMode === 'selected'
         ? `Chọn vài người (${catLabel})`
         : `Mọi người trong ${catLabel}`
-  return `<div class="preview-label"><span>Xem trước bìa album</span><span>${escapeHtml(shareLabel)}</span></div>
-    <div class="live-preview">
+  const audioLabel = String(studioState.audioName || '').trim() || (String(studioState.audioUrl || '').trim() ? 'Nhạc nền' : '')
+  return `<div class="preview-label"><span>Xem trước bìa album · ${escapeHtml(palette.name || 'Mặc định')}</span><span>${escapeHtml(shareLabel)}</span></div>
+    <div class="live-preview" data-preview-palette="${escapeHtml(palette.id || '')}" style="--pv-surface: ${escapeHtml(palette.surface)}; --pv-color: ${escapeHtml(palette.color)}">
       <div class="preview-img-wrap">
         <img src="${escapeHtml(coverSrc)}" loading="eager" decoding="async" data-preview-cover-img alt="${hasRealPhoto ? 'Xem trước ảnh bìa' : 'Ảnh mẫu minh họa xem trước'}" />
         ${!hasRealPhoto ? '<span class="preview-sample-badge">Ảnh mẫu minh họa · Chưa lưu vào album</span>' : ''}
+        ${audioLabel ? `<span class="preview-audio-badge">♪ ${escapeHtml(audioLabel)}</span>` : ''}
       </div>
       <div class="preview-title">${escapeHtml(titleText)}</div>
       <div class="preview-meta">
@@ -306,7 +317,11 @@ function renderStudioPage() {
       : `<p class="copy">${escapeHtml(active.name)} chưa sở hữu album nào. Hãy chuyển sang mục "Tạo album mới" nhé.</p>`
     : `<form class="studio-form" data-studio-form>
         <div class="studio-owner-note">
-          Chủ sở hữu album: <strong>${escapeHtml(active.name)}</strong> · <a href="#circle">Đổi người đăng</a>
+          ${
+            st.isLoggedIn
+              ? `Chủ sở hữu album: <strong>${escapeHtml(active.name)}</strong> · <a href="#circle">Đổi người đăng</a>`
+              : `Chế độ dùng thử: thoải mái tải ảnh, chọn màu &amp; nhạc nền. <strong>Đăng ký khi bấm xuất bản</strong> để lưu Cloud &amp; lấy mã QR.`
+          }
         </div>
 
         <label class="dropzone" data-dropzone>
@@ -383,6 +398,64 @@ function renderStudioPage() {
           <textarea name="story" rows="4" maxlength="1800" placeholder="Kể lại đôi điều bạn muốn nhớ mãi về ngày hôm ấy…">${escapeHtml(studioState.story)}</textarea>
         </label>
 
+        ${(() => {
+          const particleTypes = Array.isArray(get('themes').PARTICLE_TYPES) ? get('themes').PARTICLE_TYPES : []
+          const prefs = typeof st.getActivePrefs === 'function' ? st.getActivePrefs() : {}
+          const activeParticle = prefs?.particlesEnabled ? String(prefs.particleType || 'petals') : 'off'
+          const palettesList = Array.isArray(get('projects').PALETTES) ? get('projects').PALETTES : []
+          return `<fieldset class="studio-customize-box">
+            <legend>Giao diện, Nhạc nền &amp; Hiệu ứng</legend>
+
+            <div class="studio-field">
+              <span>Bảng màu / Skin bìa album</span>
+              <div class="palette-picker" role="group" aria-label="Chọn bảng màu bìa album">
+                ${palettesList
+                  .map(
+                    (pl, idx) => `<button type="button" class="palette-swatch" data-studio-palette="${idx}" aria-pressed="${studioState.paletteIndex === idx}" title="${escapeHtml(pl.name)}" aria-label="Chọn bảng màu ${escapeHtml(pl.name)}">
+                      <span class="palette-swatch-dot" style="background: ${escapeHtml(pl.surface)}; border-color: ${escapeHtml(pl.color)}" aria-hidden="true"></span>
+                      <span class="palette-swatch-name">${escapeHtml(pl.name)}</span>
+                    </button>`,
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="studio-field">
+              <span>Nhạc nền công khai (không bắt buộc)</span>
+              <div class="field-row">
+                <label class="studio-field">
+                  <span>Link nhạc (https://…mp3/m4a)</span>
+                  <input name="audioUrl" type="url" maxlength="512" value="${escapeHtml(studioState.audioUrl)}" placeholder="https://media.luukyniem.com/nhac-nen.mp3" />
+                </label>
+                <label class="studio-field">
+                  <span>Tên bản nhạc hiển thị</span>
+                  <input name="audioName" maxlength="120" value="${escapeHtml(studioState.audioName)}" placeholder="Ví dụ: Piano buổi sáng" />
+                </label>
+              </div>
+              <div class="studio-audio-preview-row">
+                <button type="button" class="action-outline studio-audio-preview-btn" data-studio-audio-preview>Nghe thử nhạc</button>
+                <small class="circle-sub">Người nhận chạm nút “Mở kỷ niệm” để phát nhạc mượt mà trên cả iOS/Safari.</small>
+              </div>
+            </div>
+
+            ${
+              particleTypes.length
+                ? `<div class="studio-field">
+                    <span>Hiệu ứng hạt bay</span>
+                    <div class="cat-picker" role="group" aria-label="Chọn hiệu ứng hạt bay">
+                      <button type="button" data-studio-particle="off" aria-pressed="${activeParticle === 'off'}">Tắt</button>
+                      ${particleTypes
+                        .map(
+                          (pt) => `<button type="button" data-studio-particle="${escapeHtml(pt.id)}" aria-pressed="${activeParticle === pt.id}">${escapeHtml(pt.name)}</button>`,
+                        )
+                        .join('')}
+                    </div>
+                  </div>`
+                : ''
+            }
+          </fieldset>`
+        })()}
+
         <details class="studio-advanced" data-studio-advanced ${studioState.advancedOpen ? 'open' : ''}>
           <summary>Tùy chọn nâng cao (mã hóa riêng tư, địa điểm, trích dẫn…)</summary>
           <div class="studio-advanced-body">
@@ -424,28 +497,17 @@ function renderStudioPage() {
               <span>Một câu trích dẫn ngắn (không bắt buộc)</span>
               <input name="quote" maxlength="200" value="${escapeHtml(studioState.quote)}" placeholder="Ví dụ: Đi đâu cũng được, miễn là đi cùng nhau." />
             </label>
-
-            <div class="field-row">
-              <label class="studio-field">
-                <span>Link nhạc nền công khai (không bắt buộc, https://…mp3/m4a)</span>
-                <input name="audioUrl" type="url" maxlength="512" value="${escapeHtml(studioState.audioUrl)}" placeholder="https://media.luukyniem.com/nhac-nen.mp3" />
-              </label>
-              <label class="studio-field">
-                <span>Tên bản nhạc hiển thị cho người nhận</span>
-                <input name="audioName" maxlength="120" value="${escapeHtml(studioState.audioName)}" placeholder="Ví dụ: Piano buổi sáng" />
-              </label>
-            </div>
-            <small class="circle-sub">Khi mở link quà tặng, người nhận chạm nút “Mở kỷ niệm” để phát nhạc mượt mà trên cả iOS/Safari.</small>
           </div>
         </details>
 
         <div class="studio-submit-bar">
-          <button type="submit" class="studio-submit">${isEdit ? 'Lưu thay đổi album' : 'Đăng album kỷ niệm'}</button>
+          <button type="submit" class="studio-submit">${isEdit ? 'Lưu thay đổi album' : st.isLoggedIn ? 'Đăng album kỷ niệm' : 'Xuất bản & lấy mã QR'}</button>
           ${isEdit ? `<a href="#case/${escapeHtml(studioState.editingId)}" class="action">Hủy chỉnh sửa</a>` : ''}
           <span class="studio-status" role="status" data-studio-status>${escapeHtml(studioState.status)}</span>
         </div>
       </form>`
 
+  const mobileView = studioState.mobileView === 'preview' ? 'preview' : 'edit'
   return `<section class="studio">
     <div class="studio-head">
       <h1>${lettering(heading)}</h1>
@@ -457,9 +519,13 @@ function renderStudioPage() {
       </div>
       <a href="#work" class="action">Xem trang chủ ${jump}</a>
     </div>
-    <div class="studio-grid">
-      <div>${formBody}</div>
-      <aside class="preview-sticky" data-studio-preview>${studioPreviewHtml()}</aside>
+    <div class="studio-mobile-view-bar" role="tablist" aria-label="Chuyển đổi chỉnh sửa và xem trước">
+      <button type="button" role="tab" data-studio-view="edit" aria-selected="${mobileView === 'edit'}" aria-pressed="${mobileView === 'edit'}">Chỉnh sửa</button>
+      <button type="button" role="tab" data-studio-view="preview" aria-selected="${mobileView === 'preview'}" aria-pressed="${mobileView === 'preview'}">Xem trước</button>
+    </div>
+    <div class="studio-grid" data-mobile-view="${mobileView}">
+      <div class="studio-editor-col">${formBody}</div>
+      <aside class="preview-sticky studio-preview-col" data-studio-preview>${studioPreviewHtml()}</aside>
     </div>
     <div class="backup-box">
       <div>
@@ -475,7 +541,8 @@ function renderStudioPage() {
       </div>
     </div>
     <p class="studio-status" role="status" data-backup-status></p>
-    <button type="button" class="studio-floating-submit" data-studio-floating-submit aria-hidden="true" tabindex="-1">${isEdit ? 'Lưu thay đổi album' : isAppend ? 'Thêm vào album đã chọn' : 'Đăng album kỷ niệm'}</button>
+    <div class="studio-toast" data-studio-toast role="status" aria-live="polite" hidden></div>
+    <button type="button" class="studio-floating-submit" data-studio-floating-submit aria-hidden="true" tabindex="-1">${isEdit ? 'Lưu thay đổi album' : isAppend ? 'Thêm vào album đã chọn' : st.isLoggedIn ? 'Đăng album kỷ niệm' : 'Xuất bản & lấy mã QR'}</button>
   </section><footer><a href="#index">${grid} Toàn bộ mục lục</a><a href="#circle">Quản lý liên kết ${jump}</a></footer>`
 }
 
@@ -578,15 +645,41 @@ function syncSharedPicker() {
   if (box) box.innerHTML = renderSharedPicker()
 }
 
+let studioToastTimer = null
+
+function showStudioToast(message, kind = 'info', durationMs = 3400) {
+  const el = st.main?.querySelector('[data-studio-toast]')
+  if (!el || !message) return
+  el.textContent = String(message)
+  el.dataset.kind = kind
+  el.hidden = false
+  el.classList.add('is-visible')
+  if (studioToastTimer) {
+    clearTimeout(studioToastTimer)
+    studioToastTimer = null
+  }
+  studioToastTimer = setTimeout(() => {
+    studioToastTimer = null
+    el.classList.remove('is-visible')
+    setTimeout(() => {
+      if (!el.classList.contains('is-visible')) el.hidden = true
+    }, 240)
+  }, Math.max(1200, durationMs))
+}
+
 async function handleStudioFiles(fileList) {
   const files = [...(fileList || [])].filter((f) => f.type.startsWith('image/'))
   if (!files.length) return
   const statusEl = st.main.querySelector('[data-studio-status]')
-  const actorKey = typeof MemoryStore.getActiveMemberId === 'function' ? await MemoryStore.getActiveMemberId() : 'anon'
-  const guard = await enforceActionGuard('upload', { actorKey })
-  if (!guard.allowed) {
-    if (statusEl) statusEl.textContent = guard.message
-    return
+  const isGuestDraft = !st.isLoggedIn
+  if (!isGuestDraft) {
+    const actorKey = typeof MemoryStore.getActiveMemberId === 'function' ? await MemoryStore.getActiveMemberId() : 'anon'
+    const guard = await enforceActionGuard('upload', { actorKey })
+    if (!guard.allowed) {
+      if (statusEl) statusEl.textContent = guard.message
+      showStudioToast(guard.message, 'error')
+      return
+    }
   }
 
   const dropzone = st.main.querySelector('[data-dropzone]')
@@ -608,12 +701,13 @@ async function handleStudioFiles(fileList) {
 
   const isEncrypted = studioState.mediaVisibility === 'encrypted' || studioState.category === 'solo'
   let added = 0
+  const failedFiles = []
   try {
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
       setUploadingUi(true, `Đang xử lý & tải ảnh ${i + 1}/${files.length}…`)
       try {
-        // Khử sạch 100% tọa độ GPS & EXIF qua <canvas> -> .webp trước khi gửi lên Cloudflare R2
+        // Khử sạch 100% tọa độ GPS & EXIF qua <canvas> -> .webp trước khi dùng hoặc gửi lên Cloudflare R2
         let cleanFile = file
         try {
           const sanitized = await sanitizeImage(file, { maxDim: 1440, quality: 0.84 })
@@ -621,41 +715,71 @@ async function handleStudioFiles(fileList) {
         } catch {
           cleanFile = file
         }
-        const mediaRecord = await MemoryStore.uploadMedia(cleanFile, {
-          visibility: isEncrypted ? 'encrypted' : 'public',
-          mimeType: cleanFile.type || 'image/webp',
-          skipSanitize: true,
-        })
-        const permanentUrl =
-          mediaRecord.url && !String(mediaRecord.url).startsWith('blob:')
-            ? String(mediaRecord.url)
-            : ''
-        const previewSrc =
-          isEncrypted || !permanentUrl
-            ? await MemoryStore.getMediaUrl(mediaRecord)
-            : permanentUrl
         const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
-        studioState.photos.push({
-          src: permanentUrl,
-          remoteSrc: permanentUrl,
-          previewSrc,
-          caption: baseName || `Ảnh ${studioState.photos.length + 1}`,
-          alt: baseName || 'Ảnh kỷ niệm',
-          credit: '',
-          media: mediaRecord,
-        })
-        added++
+        if (isGuestDraft) {
+          const previewSrc = URL.createObjectURL(cleanFile)
+          studioState.photos.push({
+            src: '',
+            remoteSrc: '',
+            previewSrc,
+            caption: baseName || `Ảnh ${studioState.photos.length + 1}`,
+            alt: baseName || 'Ảnh kỷ niệm',
+            credit: '',
+            media: null,
+            file: cleanFile,
+            isLocalDraft: true,
+          })
+          added++
+        } else {
+          const mediaRecord = await MemoryStore.uploadMedia(cleanFile, {
+            visibility: isEncrypted ? 'encrypted' : 'public',
+            mimeType: cleanFile.type || 'image/webp',
+            skipSanitize: true,
+          })
+          const permanentUrl =
+            mediaRecord.url && !String(mediaRecord.url).startsWith('blob:')
+              ? String(mediaRecord.url)
+              : ''
+          const previewSrc =
+            isEncrypted || !permanentUrl
+              ? await MemoryStore.getMediaUrl(mediaRecord)
+              : permanentUrl
+          studioState.photos.push({
+            src: permanentUrl,
+            remoteSrc: permanentUrl,
+            previewSrc,
+            caption: baseName || `Ảnh ${studioState.photos.length + 1}`,
+            alt: baseName || 'Ảnh kỷ niệm',
+            credit: '',
+            media: mediaRecord,
+          })
+          added++
+        }
       } catch (err) {
-        if (statusEl) statusEl.textContent = err.message || 'Không thể tải ảnh lên Cloudflare R2.'
+        const reason = err?.message || 'lỗi tải ảnh'
+        failedFiles.push(`${file.name} (${reason})`)
       }
     }
   } finally {
     setUploadingUi(false)
   }
 
-  studioState.status = added
-    ? `Đã tải xong ${added} ảnh, sẵn sàng lưu album.`
-    : 'Không tải lên được ảnh nào.'
+  if (failedFiles.length) {
+    const failedSummary = failedFiles.slice(0, 3).join(', ')
+    const extraCount = failedFiles.length > 3 ? ` và ${failedFiles.length - 3} ảnh khác` : ''
+    studioState.status = added
+      ? `Đã tải ${added}/${files.length} ảnh. Lỗi: ${failedSummary}${extraCount}.`
+      : `Không tải được ảnh nào. Lỗi: ${failedSummary}${extraCount}.`
+    showStudioToast(studioState.status, 'error', 4800)
+  } else if (added) {
+    studioState.status = isGuestDraft
+      ? `Đã thêm ${added}/${files.length} ảnh xem thử trên máy. Đăng ký khi xuất bản để lưu lên Cloud.`
+      : `Đã tải xong ${added}/${files.length} ảnh, sẵn sàng lưu album.`
+    showStudioToast(studioState.status, 'success')
+  } else {
+    studioState.status = 'Không tải lên được ảnh nào.'
+    showStudioToast(studioState.status, 'error')
+  }
   syncStudioUploadList()
   if (statusEl) statusEl.textContent = studioState.status
 }
@@ -675,6 +799,7 @@ async function handleStudioFiles(fileList) {
     syncStudioUploadList,
     syncSharedPicker,
     handleStudioFiles,
+    showStudioToast,
     bindFloatingSubmit,
     syncFloatingSubmit,
     teardownFloatingSubmit,
