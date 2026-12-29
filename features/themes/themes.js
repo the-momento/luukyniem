@@ -81,6 +81,205 @@ export function getParticleTypeDef(typeId) {
   return PARTICLE_TYPES.find((p) => p.id === typeId) || PARTICLE_TYPES[0]
 }
 
+export const PRESET_TRACKS = [
+  { id: 'piano-morning', name: 'Piano buổi sáng', url: 'preset://piano-morning', desc: 'Ấm áp, chậm rãi' },
+  { id: 'acoustic-breeze', name: 'Acoustic dịu nhẹ', url: 'preset://acoustic-breeze', desc: 'Mộc mạc, trong trẻo' },
+  { id: 'lofi-rain', name: 'Lofi chiều mưa', url: 'preset://lofi-rain', desc: 'Êm ái, thư giãn' },
+  { id: 'musicbox-dream', name: 'Hộp nhạc giấc mơ', url: 'preset://musicbox-dream', desc: 'Lấp lánh, ngọt ngào' },
+  { id: 'ambient-warm', name: 'Hòa âm ấm áp', url: 'preset://ambient-warm', desc: 'Mênh mang, lắng đọng' },
+]
+
+export function getPresetTrackId(url) {
+  const m = /^preset:\/\/([a-z0-9-]+)$/i.exec(String(url || '').trim())
+  if (!m) return ''
+  const id = m[1].toLowerCase()
+  return PRESET_TRACKS.some((t) => t.id === id) ? id : ''
+}
+
+export function isPresetAudioUrl(url) {
+  return Boolean(getPresetTrackId(url))
+}
+
+let presetAudioCtx = null
+let presetMasterGain = null
+let presetTimerId = null
+let presetActiveTrackId = ''
+let presetCurrentVolume = 0.6
+
+const TRACK_PROGRESSIONS = {
+  'piano-morning': {
+    bpm: 72,
+    wave: 'triangle',
+    cutoff: 1250,
+    attack: 0.04,
+    release: 1.9,
+    gain: 0.14,
+    chords: [
+      [261.63, 329.63, 392.0, 523.25], // C
+      [246.94, 293.66, 392.0, 493.88], // G/B
+      [220.0, 261.63, 329.63, 392.0],  // Am7
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+    ],
+  },
+  'acoustic-breeze': {
+    bpm: 84,
+    wave: 'triangle',
+    cutoff: 1500,
+    attack: 0.025,
+    release: 1.35,
+    gain: 0.13,
+    chords: [
+      [196.0, 246.94, 293.66, 392.0],  // G
+      [146.83, 220.0, 293.66, 369.99], // D
+      [164.81, 246.94, 293.66, 392.0], // Em7
+      [130.81, 196.0, 246.94, 329.63], // Cadd9/maj7
+    ],
+  },
+  'lofi-rain': {
+    bpm: 64,
+    wave: 'sine',
+    cutoff: 760,
+    attack: 0.08,
+    release: 2.3,
+    gain: 0.18,
+    chords: [
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [164.81, 196.0, 246.94, 293.66], // Em7
+      [146.83, 174.61, 220.0, 261.63], // Dm7
+      [130.81, 164.81, 196.0, 246.94], // Cmaj7
+    ],
+  },
+  'musicbox-dream': {
+    bpm: 92,
+    wave: 'sine',
+    cutoff: 2400,
+    attack: 0.015,
+    release: 1.6,
+    gain: 0.11,
+    chords: [
+      [523.25, 659.25, 783.99, 1046.5], // C high
+      [493.88, 587.33, 783.99, 987.77], // G/B
+      [440.0, 523.25, 659.25, 783.99],  // Am7
+      [349.23, 440.0, 523.25, 659.25],  // Fmaj7
+    ],
+  },
+  'ambient-warm': {
+    bpm: 42,
+    wave: 'sine',
+    cutoff: 680,
+    attack: 0.85,
+    release: 3.4,
+    gain: 0.15,
+    pad: true,
+    chords: [
+      [130.81, 196.0, 246.94, 329.63],
+      [146.83, 220.0, 261.63, 329.63],
+      [164.81, 246.94, 293.66, 392.0],
+      [174.61, 261.63, 329.63, 392.0],
+    ],
+  },
+}
+
+function stopPresetTrack() {
+  if (presetTimerId) {
+    clearInterval(presetTimerId)
+    presetTimerId = null
+  }
+  presetActiveTrackId = ''
+  if (presetMasterGain && presetAudioCtx) {
+    try {
+      const now = presetAudioCtx.currentTime
+      presetMasterGain.gain.cancelScheduledValues(now)
+      presetMasterGain.gain.setTargetAtTime(0.0001, now, 0.12)
+    } catch { /* ignore */ }
+  }
+}
+
+function setPresetTrackVolume(vol = 0.6) {
+  presetCurrentVolume = Math.max(0, Math.min(1, Number(vol) || 0))
+  if (presetMasterGain && presetAudioCtx && presetActiveTrackId) {
+    try {
+      presetMasterGain.gain.setTargetAtTime(presetCurrentVolume * 0.85, presetAudioCtx.currentTime, 0.08)
+    } catch { /* ignore */ }
+  }
+}
+
+async function playPresetTrack(trackIdOrUrl, { volume = 0.6 } = {}) {
+  const id = getPresetTrackId(trackIdOrUrl) || (TRACK_PROGRESSIONS[trackIdOrUrl] ? trackIdOrUrl : '')
+  if (!id || typeof window === 'undefined') return false
+  const AudioCtx = window.AudioContext || window.webkitAudioContext
+  if (!AudioCtx) return false
+
+  if (!presetAudioCtx) {
+    presetAudioCtx = new AudioCtx()
+    presetMasterGain = presetAudioCtx.createGain()
+    presetMasterGain.gain.value = 0.0001
+    presetMasterGain.connect(presetAudioCtx.destination)
+  }
+  if (presetAudioCtx.state === 'suspended') {
+    await presetAudioCtx.resume()
+  }
+
+  stopPresetTrack()
+  presetActiveTrackId = id
+  presetCurrentVolume = Math.max(0, Math.min(1, Number(volume) || 0.6))
+  const cfg = TRACK_PROGRESSIONS[id]
+  const now = presetAudioCtx.currentTime
+  presetMasterGain.gain.cancelScheduledValues(now)
+  presetMasterGain.gain.setTargetAtTime(presetCurrentVolume * 0.85, now, 0.12)
+
+  let chordIdx = 0
+  let stepIdx = 0
+  const beatMs = Math.round((60 / cfg.bpm) * 1000)
+
+  const triggerNote = (freq, startOffset, duration, noteGain = cfg.gain) => {
+    if (!presetAudioCtx || !presetMasterGain || presetActiveTrackId !== id) return
+    const osc = presetAudioCtx.createOscillator()
+    const filter = presetAudioCtx.createBiquadFilter()
+    const env = presetAudioCtx.createGain()
+    osc.type = cfg.wave
+    osc.frequency.value = freq
+    filter.type = 'lowpass'
+    filter.frequency.value = cfg.cutoff
+    filter.Q.value = 0.7
+    const t0 = presetAudioCtx.currentTime + startOffset
+    env.gain.setValueAtTime(0.0001, t0)
+    env.gain.linearRampToValueAtTime(noteGain, t0 + cfg.attack)
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + cfg.attack + duration)
+    osc.connect(filter)
+    filter.connect(env)
+    env.connect(presetMasterGain)
+    osc.start(t0)
+    osc.stop(t0 + cfg.attack + duration + 0.08)
+  }
+
+  const tick = () => {
+    if (presetActiveTrackId !== id || !presetAudioCtx) return
+    const chord = cfg.chords[chordIdx % cfg.chords.length]
+    if (cfg.pad) {
+      chord.forEach((f, i) => triggerNote(f, i * 0.06, cfg.release, cfg.gain * 0.45))
+      chordIdx++
+    } else {
+      const freq = chord[stepIdx % chord.length]
+      triggerNote(freq, 0, cfg.release, stepIdx === 0 ? cfg.gain : cfg.gain * 0.72)
+      if (stepIdx === 0) triggerNote(chord[0] / 2, 0.01, cfg.release * 1.2, cfg.gain * 0.42)
+      stepIdx++
+      if (stepIdx >= chord.length) {
+        stepIdx = 0
+        chordIdx++
+      }
+    }
+  }
+
+  tick()
+  presetTimerId = setInterval(tick, cfg.pad ? beatMs * 2 : beatMs)
+  return true
+}
+
+function getActivePresetTrackId() {
+  return presetActiveTrackId
+}
+
 export function getDefaultAppearancePrefs() {
   return {
     bgOverlay: 0.48,
@@ -402,6 +601,13 @@ export function init() {
     getTimerStyleDef,
     PARTICLE_TYPES,
     getParticleTypeDef,
+    PRESET_TRACKS,
+    getPresetTrackId,
+    isPresetAudioUrl,
+    playPresetTrack,
+    stopPresetTrack,
+    setPresetTrackVolume,
+    getActivePresetTrackId,
     getDefaultAppearancePrefs,
     getMemberAppearance,
     toLocalDatetimeInput,

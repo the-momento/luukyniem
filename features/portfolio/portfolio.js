@@ -31,6 +31,12 @@ export function init(context) {
   const renderClockUnits = (...a) => context.callFeature('themes', 'renderClockUnits', '', ...a)
   const applyThemeToDocument = (...a) => context.callFeature('themes', 'applyThemeToDocument', () => ({ id: 'poster', surface: '#0d0d0d', color: '#f5f5f5', keepDynamicAlbumColors: false }), ...a)
   const applyCustomAppearance = (...a) => context.callFeature('themes', 'applyCustomAppearance', null, ...a)
+  const getPresetTracks = () => thm().PRESET_TRACKS || []
+  const isPresetAudioUrl = (url) => Boolean(context.callFeature('themes', 'isPresetAudioUrl', false, url))
+  const playPresetTrack = (...a) => context.callFeature('themes', 'playPresetTrack', false, ...a)
+  const stopPresetTrack = () => context.callFeature('themes', 'stopPresetTrack', null)
+  const setPresetTrackVolume = (v) => context.callFeature('themes', 'setPresetTrackVolume', null, v)
+  const getActivePresetTrackId = () => context.callFeature('themes', 'getActivePresetTrackId', '')
   const getColorSchemePref = () => context.callFeature('themes', 'getColorSchemePref', () => {
     try {
       const s = globalThis.localStorage?.getItem('lkn_color_scheme')
@@ -1205,6 +1211,8 @@ function saveMemberPrefPatch(patch) {
 }
 
 let audioAutoplayBlocked = false
+let guestParticleOverride = null
+let draggingPhotoIdx = null
 
 function updateAudioQuickBtn() {
   const hasAudio = Boolean(
@@ -1250,23 +1258,56 @@ function updateAudioQuickBtn() {
 }
 
 function syncAudioElement(autoplay = false) {
+  const prefs = getActivePrefs()
+  const targetVol = Math.max(0, Math.min(1, Number(prefs.audioVolume ?? 0.6)))
+  audioAutoplayBlocked = false
+  const recUrl = String(activeAudioRec?.url || '').trim()
+
+  if (recUrl && isPresetAudioUrl(recUrl)) {
+    if (bgAudioEl) {
+      bgAudioEl.pause()
+      bgAudioEl.removeAttribute('src')
+    }
+    if (activeAudioUrl) {
+      URL.revokeObjectURL(activeAudioUrl)
+      activeAudioUrl = ''
+    }
+    setPresetTrackVolume(targetVol)
+    if (autoplay) {
+      Promise.resolve(playPresetTrack(recUrl, { volume: targetVol }))
+        .then((ok) => {
+          audioAutoplayBlocked = !ok
+          isAudioPlaying = Boolean(ok)
+          updateAudioQuickBtn()
+        })
+        .catch(() => {
+          audioAutoplayBlocked = true
+          isAudioPlaying = false
+          updateAudioQuickBtn()
+        })
+    } else {
+      isAudioPlaying = Boolean(getActivePresetTrackId())
+      updateAudioQuickBtn()
+    }
+    return
+  }
+
+  stopPresetTrack()
   if (!bgAudioEl) return
   if (activeAudioUrl) {
     URL.revokeObjectURL(activeAudioUrl)
     activeAudioUrl = ''
   }
-  const prefs = getActivePrefs()
-  bgAudioEl.volume = Math.max(0, Math.min(1, Number(prefs.audioVolume ?? 0.6)))
+  bgAudioEl.volume = targetVol
   bgAudioEl.loop = prefs.audioLoop !== false
-  audioAutoplayBlocked = false
 
   if (activeAudioRec?.blob instanceof Blob) {
     activeAudioUrl = URL.createObjectURL(activeAudioRec.blob)
     bgAudioEl.src = activeAudioUrl
   } else if (activeAudioRec?.dataUrl) {
     bgAudioEl.src = activeAudioRec.dataUrl
-  } else if (activeAudioRec?.url && /^(https:\/\/|\.\/)/i.test(String(activeAudioRec.url).trim())) {
-    bgAudioEl.src = String(activeAudioRec.url).trim()
+  } else if (recUrl && /^(https:\/\/|\.\/)/i.test(recUrl)) {
+    bgAudioEl.src = recUrl
   } else {
     bgAudioEl.pause()
     bgAudioEl.removeAttribute('src')
@@ -2146,13 +2187,23 @@ main.addEventListener('submit', async (e) => {
     const rawAudioUrl = String(data.get('audioUrl') || '').trim()
     const rawAudioName = String(data.get('audioName') || '').trim().slice(0, 120)
     const audioMedia =
-      rawAudioUrl && /^(https:\/\/|\.\/)/i.test(rawAudioUrl)
+      rawAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl)
         ? {
             url: rawAudioUrl,
             name: rawAudioName || existing?.audioMedia?.name || 'Nhạc nền',
-            ...(existing?.audioMedia?.mimeType ? { mimeType: existing.audioMedia.mimeType } : {}),
+            ...(isPresetAudioUrl(rawAudioUrl)
+              ? { mimeType: 'audio/preset' }
+              : existing?.audioMedia?.mimeType
+                ? { mimeType: existing.audioMedia.mimeType }
+                : {}),
           }
         : null
+    const activePrefsForSave = getActivePrefs()
+    const resolvedParticle = studioState.particleType
+      ? studioState.particleType
+      : activePrefsForSave?.particlesEnabled
+        ? String(activePrefsForSave.particleType || 'petals')
+        : 'off'
     const ownerDisplayVal = String(
       existing?.ownerDisplay ||
         context.state?.currentUser?.displayName ||
@@ -2187,6 +2238,9 @@ main.addEventListener('submit', async (e) => {
       cover: pickPermanentSrc(coverPhoto),
       coverMedia: coverPhoto.media || null,
       audioMedia,
+      particleType: ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(resolvedParticle)
+        ? resolvedParticle
+        : 'off',
       mediaVisibility: isSolo ? 'encrypted' : studioState.mediaVisibility || 'public',
       alt: coverPhoto.caption || title,
       lead: String(data.get('lead') || title).trim(),
@@ -2307,10 +2361,39 @@ document.addEventListener('click', async (e) => {
     return
   }
 
+  const studioPresetTrackBtn = e.target.closest('[data-studio-preset-track]')
+  if (studioPresetTrackBtn) {
+    const pickedId = studioPresetTrackBtn.dataset.studioPresetTrack || 'off'
+    const track = getPresetTracks().find((t) => t.id === pickedId) || null
+    studioState.audioUrl = track ? track.url : ''
+    studioState.audioName = track ? track.name : ''
+    const urlInput = main.querySelector('[data-studio-form] input[name="audioUrl"]')
+    const nameInput = main.querySelector('[data-studio-form] input[name="audioName"]')
+    if (urlInput) urlInput.value = studioState.audioUrl
+    if (nameInput) nameInput.value = studioState.audioName
+    main.querySelectorAll('[data-studio-preset-track]').forEach((el) => {
+      const active = el.dataset.studioPresetTrack === pickedId
+      el.setAttribute('aria-pressed', active ? 'true' : 'false')
+    })
+    const previewBtn = main.querySelector('[data-studio-audio-preview]')
+    if (previewBtn) previewBtn.textContent = 'Nghe thử nhạc'
+    stopPresetTrack()
+    if (bgAudioEl) bgAudioEl.pause()
+    isAudioPlaying = false
+    syncStudioPreview()
+    showStudioToast(
+      track ? `Đã chọn nhạc: ${track.name}. Bấm “Nghe thử nhạc” để phát.` : 'Đã tắt nhạc nền cho album.',
+      track ? 'success' : 'info',
+      2600,
+    )
+    return
+  }
+
   const studioParticleBtn = e.target.closest('[data-studio-particle]')
   if (studioParticleBtn) {
     const val = studioParticleBtn.dataset.studioParticle || 'off'
     if (val === 'off') {
+      studioState.particleType = 'off'
       await saveMemberPrefPatch({ particlesEnabled: false })
       syncAmbientParticles()
       main.querySelectorAll('[data-studio-particle]').forEach((el) => {
@@ -2319,6 +2402,7 @@ document.addEventListener('click', async (e) => {
       syncTopMenuUI()
       showStudioToast('Đã tắt hiệu ứng hạt bay.', 'info', 2000)
     } else if (PARTICLE_TYPES.some((p) => p.id === val)) {
+      studioState.particleType = val
       await saveMemberPrefPatch({ particlesEnabled: true, particleType: val })
       syncAmbientParticles()
       main.querySelectorAll('[data-studio-particle]').forEach((el) => {
@@ -2349,10 +2433,42 @@ document.addEventListener('click', async (e) => {
   const studioAudioPreviewBtn = e.target.closest('[data-studio-audio-preview]')
   if (studioAudioPreviewBtn) {
     const url = String(studioState.audioUrl || '').trim()
-    if (!url || !/^(https:\/\/|\.\/)/i.test(url)) {
-      showStudioToast('Nhập link nhạc hợp lệ bắt đầu bằng https:// trước khi nghe thử.', 'error')
+    if (!url || !/^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(url)) {
+      showStudioToast('Hãy chọn 1 bản nhạc có sẵn hoặc nhập link https:// hợp lệ.', 'error')
       return
     }
+    if (isPresetAudioUrl(url)) {
+      if (bgAudioEl) bgAudioEl.pause()
+      const activeId = getActivePresetTrackId()
+      const targetId = url.replace(/^preset:\/\//i, '').toLowerCase()
+      if (activeId === targetId) {
+        stopPresetTrack()
+        isAudioPlaying = false
+        updateAudioQuickBtn()
+        studioAudioPreviewBtn.textContent = 'Nghe thử nhạc'
+        return
+      }
+      const vol = Math.max(0, Math.min(1, Number(getActivePrefs().audioVolume ?? 0.6)))
+      playPresetTrack(url, { volume: vol })
+        .then((ok) => {
+          if (ok) {
+            isAudioPlaying = true
+            audioAutoplayBlocked = false
+            updateAudioQuickBtn()
+            studioAudioPreviewBtn.textContent = 'Dừng nghe thử'
+            showStudioToast(`Đang phát thử: ${studioState.audioName.trim() || 'Nhạc nền'}`, 'success', 2600)
+          } else {
+            studioAudioPreviewBtn.textContent = 'Nghe thử nhạc'
+            showStudioToast('Trình duyệt không hỗ trợ phát nhạc tổng hợp.', 'error')
+          }
+        })
+        .catch(() => {
+          studioAudioPreviewBtn.textContent = 'Nghe thử nhạc'
+          showStudioToast('Không thể phát thử nhạc lúc này.', 'error')
+        })
+      return
+    }
+    stopPresetTrack()
     if (!bgAudioEl) return
     const currentSrc = bgAudioEl.getAttribute('src') || ''
     if (!bgAudioEl.paused && currentSrc === url) {
@@ -2569,6 +2685,28 @@ document.addEventListener('click', async (e) => {
 
   // Background music play/pause & clear
   if (e.target.closest('[data-audio-toggle]')) {
+    const recUrl = String(activeAudioRec?.url || '').trim()
+    if (recUrl && isPresetAudioUrl(recUrl)) {
+      if (getActivePresetTrackId()) {
+        stopPresetTrack()
+        isAudioPlaying = false
+        updateAudioQuickBtn()
+      } else {
+        const vol = Math.max(0, Math.min(1, Number(getActivePrefs().audioVolume ?? 0.6)))
+        playPresetTrack(recUrl, { volume: vol })
+          .then((ok) => {
+            audioAutoplayBlocked = !ok
+            isAudioPlaying = Boolean(ok)
+            updateAudioQuickBtn()
+          })
+          .catch(() => {
+            audioAutoplayBlocked = true
+            isAudioPlaying = false
+            updateAudioQuickBtn()
+          })
+      }
+      return
+    }
     if (!bgAudioEl || (!bgAudioEl.src && !activeAudioRec)) return
     if (!bgAudioEl.src) syncAudioElement(false)
     if (bgAudioEl.paused) {
@@ -3011,6 +3149,19 @@ document.addEventListener('click', async (e) => {
       if (statusEl) statusEl.textContent = studioState.status
     }
   }
+  if (d.movePhoto !== undefined) {
+    const fromIdx = Number(d.photoIdx)
+    const toIdx = fromIdx + Number(d.movePhoto)
+    if (Number.isInteger(fromIdx) && Number.isInteger(toIdx) && fromIdx >= 0 && toIdx >= 0 && fromIdx < studioState.photos.length && toIdx < studioState.photos.length) {
+      const coverItem = studioState.photos[studioState.coverIndex]
+      const [moved] = studioState.photos.splice(fromIdx, 1)
+      studioState.photos.splice(toIdx, 0, moved)
+      const nextCover = studioState.photos.indexOf(coverItem)
+      if (nextCover >= 0) studioState.coverIndex = nextCover
+      syncStudioUploadList()
+    }
+    return
+  }
   if (d.setCover !== undefined) {
     studioState.coverIndex = Number(d.setCover)
     syncStudioUploadList()
@@ -3277,6 +3428,7 @@ document.addEventListener('input', (e) => {
       const vol = Math.max(0, Math.min(1, raw / 100))
       if (valEl) valEl.textContent = `${Math.round(vol * 100)}%`
       if (bgAudioEl) bgAudioEl.volume = vol
+      setPresetTrackVolume(vol)
       saveMemberPrefPatch({ audioVolume: vol })
     } else if (key === 'bgOverlay') {
       const alpha = Math.max(0, Math.min(0.85, raw / 100))
@@ -3429,8 +3581,33 @@ document.addEventListener('change', async (e) => {
   }
 })
 
-// Drag & Drop for Studio
+// Drag & Drop for Studio (both file upload dropzone & photo reorder cards)
+main.addEventListener('dragstart', (e) => {
+  const card = e.target.closest('.upload-item[data-photo-idx]')
+  if (!card) return
+  draggingPhotoIdx = Number(card.dataset.photoIdx)
+  card.classList.add('is-dragging')
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', String(draggingPhotoIdx))
+  }
+})
+main.addEventListener('dragend', () => {
+  draggingPhotoIdx = null
+  main.querySelectorAll('.upload-item.is-dragging, .upload-item.is-drag-over').forEach((el) => {
+    el.classList.remove('is-dragging', 'is-drag-over')
+  })
+})
 main.addEventListener('dragover', (e) => {
+  const card = draggingPhotoIdx !== null ? e.target.closest('.upload-item[data-photo-idx]') : null
+  if (card) {
+    e.preventDefault()
+    main.querySelectorAll('.upload-item.is-drag-over').forEach((el) => el.classList.remove('is-drag-over'))
+    if (Number(card.dataset.photoIdx) !== draggingPhotoIdx) {
+      card.classList.add('is-drag-over')
+    }
+    return
+  }
   const zone = e.target.closest('[data-dropzone]')
   if (zone) {
     e.preventDefault()
@@ -3438,10 +3615,31 @@ main.addEventListener('dragover', (e) => {
   }
 })
 main.addEventListener('dragleave', (e) => {
+  const card = e.target.closest('.upload-item[data-photo-idx]')
+  if (card) card.classList.remove('is-drag-over')
   const zone = e.target.closest('[data-dropzone]')
   if (zone) zone.classList.remove('dragover')
 })
 main.addEventListener('drop', async (e) => {
+  if (draggingPhotoIdx !== null) {
+    const card = e.target.closest('.upload-item[data-photo-idx]')
+    if (card) {
+      e.preventDefault()
+      const fromIdx = draggingPhotoIdx
+      const toIdx = Number(card.dataset.photoIdx)
+      draggingPhotoIdx = null
+      if (Number.isInteger(fromIdx) && Number.isInteger(toIdx) && fromIdx !== toIdx && fromIdx >= 0 && toIdx >= 0 && fromIdx < studioState.photos.length && toIdx < studioState.photos.length) {
+        const coverItem = studioState.photos[studioState.coverIndex]
+        const [moved] = studioState.photos.splice(fromIdx, 1)
+        studioState.photos.splice(toIdx, 0, moved)
+        const nextCover = studioState.photos.indexOf(coverItem)
+        if (nextCover >= 0) studioState.coverIndex = nextCover
+        syncStudioUploadList()
+      }
+      return
+    }
+    draggingPhotoIdx = null
+  }
   const zone = e.target.closest('[data-dropzone]')
   if (!zone) return
   e.preventDefault()
@@ -3774,7 +3972,11 @@ function stopAmbientParticlesLoop() {
 function syncAmbientParticles() {
   if (!particleCanvasEl || !particleCtx) return
   const prefs = getActivePrefs()
-  const shouldRun = prefs.particlesEnabled === true && !reduced.matches
+  const hasOverride = guestParticleOverride !== null
+  const overrideVal = String(guestParticleOverride || '')
+  const shouldRun = hasOverride
+    ? Boolean(overrideVal && overrideVal !== 'off' && !reduced.matches)
+    : prefs.particlesEnabled === true && !reduced.matches
   particleState.enabled = shouldRun
   particleCanvasEl.classList.toggle('is-active', shouldRun)
 
@@ -3785,7 +3987,7 @@ function syncAmbientParticles() {
   }
 
   resizeParticleCanvas()
-  const nextType = prefs.particleType || 'petals'
+  const nextType = hasOverride ? overrideVal : prefs.particleType || 'petals'
   const nextDensity = Math.round(Math.max(15, Math.min(100, Number(prefs.particleDensity ?? 45))))
   const target = getParticleTargetCount(nextType, nextDensity, particleState.width, particleState.height)
   particleState.targetCount = target
@@ -4140,20 +4342,36 @@ async function bootstrap() {
     const handleOpen = () => {
       if (opened) return
       opened = true
-      if (hasAudio && bgAudioEl) {
-        if (!bgAudioEl.src) syncAudioElement(false)
-        bgAudioEl
-          .play()
-          .then(() => {
-            audioAutoplayBlocked = false
-            isAudioPlaying = true
-            updateAudioQuickBtn()
-          })
-          .catch(() => {
-            audioAutoplayBlocked = true
-            isAudioPlaying = false
-            updateAudioQuickBtn()
-          })
+      if (hasAudio) {
+        const recUrl = String(album.audioMedia?.url || '').trim()
+        if (recUrl && isPresetAudioUrl(recUrl)) {
+          const vol = Math.max(0, Math.min(1, Number(getActivePrefs().audioVolume ?? 0.6)))
+          Promise.resolve(playPresetTrack(recUrl, { volume: vol }))
+            .then((ok) => {
+              audioAutoplayBlocked = !ok
+              isAudioPlaying = Boolean(ok)
+              updateAudioQuickBtn()
+            })
+            .catch(() => {
+              audioAutoplayBlocked = true
+              isAudioPlaying = false
+              updateAudioQuickBtn()
+            })
+        } else if (bgAudioEl) {
+          if (!bgAudioEl.src) syncAudioElement(false)
+          bgAudioEl
+            .play()
+            .then(() => {
+              audioAutoplayBlocked = false
+              isAudioPlaying = true
+              updateAudioQuickBtn()
+            })
+            .catch(() => {
+              audioAutoplayBlocked = true
+              isAudioPlaying = false
+              updateAudioQuickBtn()
+            })
+        }
       }
       overlay.classList.add('is-opening')
       document.documentElement.classList.remove('has-guest-unbox')
@@ -4176,7 +4394,11 @@ async function bootstrap() {
       publicAlbum.audioMedia && typeof publicAlbum.audioMedia.url === 'string'
         ? publicAlbum.audioMedia.url.trim()
         : ''
-    const hasPublicAudio = Boolean(rawAudioUrl && /^(https:\/\/|\.\/)/i.test(rawAudioUrl))
+    const hasPublicAudio = Boolean(rawAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl))
+    const rawParticle = String(publicAlbum.particleType || '').trim().toLowerCase()
+    const cleanParticle = ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(rawParticle)
+      ? rawParticle
+      : 'off'
     const normalized = {
       ...publicAlbum,
       ownerDisplay: String(publicAlbum.ownerDisplay || '').trim(),
@@ -4194,13 +4416,15 @@ async function bootstrap() {
               : {}),
           }
         : null,
+      particleType: cleanParticle,
       allowPhotoReuse: false,
     }
+    guestParticleOverride = cleanParticle
     if (hasPublicAudio) {
       activeAudioRec = {
         url: normalized.audioMedia.url,
         name: normalized.audioMedia.name,
-        type: normalized.audioMedia.mimeType || 'audio/mpeg',
+        type: normalized.audioMedia.mimeType || (isPresetAudioUrl(rawAudioUrl) ? 'audio/preset' : 'audio/mpeg'),
       }
       syncAudioElement(false)
     } else {
@@ -4210,6 +4434,7 @@ async function bootstrap() {
     allAlbums = [normalized]
     projects = [normalized]
     setPageColors(normalized)
+    syncAmbientParticles()
     main.innerHTML = study(normalized)
     document.title = `${normalized.title || 'Kỷ niệm'} — LuuKyNiem.com`
     photos = [...main.querySelectorAll('.zoom')]

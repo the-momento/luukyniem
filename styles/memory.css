@@ -805,6 +805,48 @@ body[data-page='edit'] .brand img {
 .upload-item.is-cover {
   border: 2px solid #141210;
 }
+.upload-item.is-dragging {
+  opacity: 0.5;
+  transform: scale(0.97);
+}
+.upload-item.is-drag-over {
+  border-color: #f7d046;
+  box-shadow: 0 0 0 3px rgba(247, 208, 70, 0.55);
+}
+.upload-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.upload-drag-handle {
+  font: 600 12px / 1 'Be Vietnam Pro', system-ui, sans-serif;
+  color: rgba(20, 18, 16, 0.62);
+  cursor: grab;
+  user-select: none;
+  padding: 4px 2px;
+}
+.upload-drag-handle:active {
+  cursor: grabbing;
+}
+.upload-reorder-bar {
+  display: inline-flex;
+  gap: 4px;
+}
+.upload-move-btn {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 18, 16, 0.22);
+  background: rgba(20, 18, 16, 0.05);
+  color: #141210;
+  font: 700 14px / 1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.upload-move-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
 .upload-item img {
   width: 100%;
   aspect-ratio: 4 / 3;
@@ -1188,6 +1230,44 @@ body[data-page='about'] .bio h2 {
   border-radius: 999px;
   font: 600 13px / 1.2 'Be Vietnam Pro', system-ui, sans-serif;
 }
+.preset-track-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  padding-top: 0.25em;
+}
+.preset-track-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.42em 0.92em;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 18, 16, 0.24);
+  background: rgba(255, 253, 244, 0.8);
+  color: #141210;
+  font: 600 13px / 1.2 'Be Vietnam Pro', system-ui, sans-serif;
+  text-transform: none;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.preset-track-btn:hover:not([aria-pressed='true']) {
+  border-color: rgba(20, 18, 16, 0.55);
+}
+.preset-track-btn[aria-pressed='true'] {
+  background: #141210;
+  color: #fff2a9;
+  border-color: #141210;
+}
+html[data-color-scheme='dark'] .preset-track-btn {
+  border-color: rgba(255, 253, 244, 0.24);
+  background: rgba(255, 253, 244, 0.08);
+  color: #fffdf4;
+}
+html[data-color-scheme='dark'] .preset-track-btn[aria-pressed='true'] {
+  border-color: #f7d046;
+  background: #fffdf4;
+  color: #141210;
+}
 
 /* Mobile Edit/Preview sticky bar (hidden on desktop) */
 .studio-mobile-view-bar {
@@ -1376,6 +1456,10 @@ html[data-color-scheme='dark'] .studio-mobile-view-bar button[aria-selected='tru
   .upload-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+  }
+  .upload-move-btn {
+    min-width: 44px;
+    min-height: 44px;
   }
   .studio-submit {
     width: 100%;

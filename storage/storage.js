@@ -1682,7 +1682,7 @@ export function createStorageAdapter(deps = {}) {
       ''
     const rawAudio = album.audioMedia && typeof album.audioMedia === 'object' ? album.audioMedia : null
     const rawAudioUrl = sanitizePersistedSrc(rawAudio?.url)
-    const isSafeAudioUrl = /^(https:\/\/|\.\/)/i.test(rawAudioUrl)
+    const isSafeAudioUrl = /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl)
     const cleanAudioMedia = isSafeAudioUrl
       ? {
           url: rawAudioUrl,
@@ -1693,10 +1693,15 @@ export function createStorageAdapter(deps = {}) {
             : {}),
         }
       : null
+    const rawParticleType = String(album.particleType || '').trim().toLowerCase()
+    const cleanParticleType = ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(rawParticleType)
+      ? rawParticleType
+      : ''
     const clean = {
       ...album,
       cover: permanentCover,
       audioMedia: cleanAudioMedia,
+      particleType: cleanParticleType,
       gallery: cleanGallery,
       ownerId: album.ownerId || (useCloudAuth && activeUid ? activeUid : defaultOwner),
       ownerDisplay: String(album.ownerDisplay || '').trim().slice(0, 80),
@@ -2223,7 +2228,7 @@ export function createStorageAdapter(deps = {}) {
         ? album.audioMedia.url.trim()
         : ''
     const audioMedia =
-      rawAudioUrl && /^(https:\/\/|\.\/)/i.test(rawAudioUrl)
+      rawAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl)
         ? {
             url: rawAudioUrl,
             name: String(album.audioMedia?.name || 'Nhạc nền').trim().slice(0, 120) || 'Nhạc nền',
@@ -2232,11 +2237,15 @@ export function createStorageAdapter(deps = {}) {
               : {}),
           }
         : null
+    const rawParticle = String(album.particleType || '').trim().toLowerCase()
+    const particleType = ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(rawParticle)
+      ? rawParticle
+      : ''
     const hasEncryptedMedia = Boolean(
       album.coverMedia?.isEncrypted === true ||
         gallery.some((ph) => ph?.media?.isEncrypted === true),
     )
-    return { ...album, cover, audioMedia, gallery, hasEncryptedMedia }
+    return { ...album, cover, audioMedia, particleType, gallery, hasEncryptedMedia }
   }
 
   async function getPublicAlbum(albumId) {

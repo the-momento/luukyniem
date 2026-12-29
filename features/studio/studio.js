@@ -45,6 +45,7 @@ let studioState = {
   quote: '',
   audioUrl: '',
   audioName: '',
+  particleType: '',
   targetAlbumId: '',
   status: '',
   advancedOpen: false,
@@ -77,6 +78,7 @@ function resetStudioCreate(defaultCat = 'couple') {
     quote: '',
     audioUrl: '',
     audioName: '',
+    particleType: '',
     targetAlbumId: myOwned[0]?.id || '',
     status: '',
     advancedOpen: false,
@@ -155,6 +157,7 @@ function loadAlbumIntoStudio(album) {
     quote: album.quote || '',
     audioUrl: String(album.audioMedia?.url || ''),
     audioName: String(album.audioMedia?.name || ''),
+    particleType: String(album.particleType || ''),
     targetAlbumId: album.id,
     status: '',
     advancedOpen: true,
@@ -253,11 +256,23 @@ function studioPreviewHtml() {
 
 function renderUploadPhotosGrid() {
   if (!studioState.photos.length) return ''
-  return `<div class="upload-grid">
+  const total = studioState.photos.length
+  return `<div class="upload-grid" data-upload-grid>
     ${studioState.photos
       .map(
-        (ph, idx) => `<div class="upload-item${idx === studioState.coverIndex ? ' is-cover' : ''}">
-          <img src="${escapeHtml(ph.previewSrc || ph.src)}" alt="${escapeHtml(ph.caption || `Ảnh ${idx + 1}`)}" />
+        (ph, idx) => `<div class="upload-item${idx === studioState.coverIndex ? ' is-cover' : ''}" draggable="true" data-photo-idx="${idx}">
+          <div class="upload-item-head">
+            <span class="upload-drag-handle" title="Kéo thả để đổi thứ tự" aria-hidden="true">⋮⋮ #${idx + 1}</span>
+            ${
+              total > 1
+                ? `<div class="upload-reorder-bar">
+                    <button type="button" class="upload-move-btn" data-move-photo="-1" data-photo-idx="${idx}" aria-label="Đưa ảnh ${idx + 1} lên trước" ${idx === 0 ? 'disabled' : ''}>←</button>
+                    <button type="button" class="upload-move-btn" data-move-photo="1" data-photo-idx="${idx}" aria-label="Đưa ảnh ${idx + 1} ra sau" ${idx === total - 1 ? 'disabled' : ''}>→</button>
+                  </div>`
+                : ''
+            }
+          </div>
+          <img src="${escapeHtml(ph.previewSrc || ph.src)}" alt="${escapeHtml(ph.caption || `Ảnh ${idx + 1}`)}" draggable="false" />
           <input type="text" data-photo-cap="${idx}" value="${escapeHtml(ph.caption)}" placeholder="Chú thích ảnh…" maxlength="140" />
           ${ph.credit ? `<small class="photo-credit">Từ ${escapeHtml(ph.credit)}</small>` : ''}
           <div class="upload-item-btns">
@@ -399,9 +414,16 @@ function renderStudioPage() {
         </label>
 
         ${(() => {
-          const particleTypes = Array.isArray(get('themes').PARTICLE_TYPES) ? get('themes').PARTICLE_TYPES : []
+          const themesMod = get('themes')
+          const particleTypes = Array.isArray(themesMod.PARTICLE_TYPES) ? themesMod.PARTICLE_TYPES : []
+          const presetTracks = Array.isArray(themesMod.PRESET_TRACKS) ? themesMod.PRESET_TRACKS : []
           const prefs = typeof st.getActivePrefs === 'function' ? st.getActivePrefs() : {}
-          const activeParticle = prefs?.particlesEnabled ? String(prefs.particleType || 'petals') : 'off'
+          const activeParticle = studioState.particleType
+            ? studioState.particleType
+            : prefs?.particlesEnabled
+              ? String(prefs.particleType || 'petals')
+              : 'off'
+          const activeAudioUrl = String(studioState.audioUrl || '').trim()
           const palettesList = Array.isArray(get('projects').PALETTES) ? get('projects').PALETTES : []
           return `<fieldset class="studio-customize-box">
             <legend>Giao diện, Nhạc nền &amp; Hiệu ứng</legend>
@@ -421,11 +443,23 @@ function renderStudioPage() {
             </div>
 
             <div class="studio-field">
-              <span>Nhạc nền công khai (không bắt buộc)</span>
-              <div class="field-row">
+              <span>Nhạc nền tuyển chọn sẵn (chạm 1 lần để chọn)</span>
+              ${
+                presetTracks.length
+                  ? `<div class="preset-track-picker" role="group" aria-label="Chọn nhạc nền không lời có sẵn">
+                      <button type="button" class="preset-track-btn" data-studio-preset-track="off" aria-pressed="${!activeAudioUrl}">Không nhạc</button>
+                      ${presetTracks
+                        .map(
+                          (tr) => `<button type="button" class="preset-track-btn" data-studio-preset-track="${escapeHtml(tr.id)}" aria-pressed="${activeAudioUrl === tr.url}" title="${escapeHtml(tr.desc)}">♪ ${escapeHtml(tr.name)}</button>`,
+                        )
+                        .join('')}
+                    </div>`
+                  : ''
+              }
+              <div class="field-row" style="margin-top:0.45em">
                 <label class="studio-field">
-                  <span>Link nhạc (https://…mp3/m4a)</span>
-                  <input name="audioUrl" type="url" maxlength="512" value="${escapeHtml(studioState.audioUrl)}" placeholder="https://media.luukyniem.com/nhac-nen.mp3" />
+                  <span>Hoặc link nhạc riêng (https://…mp3/m4a)</span>
+                  <input name="audioUrl" type="text" inputmode="url" maxlength="512" value="${escapeHtml(studioState.audioUrl)}" placeholder="https://media.luukyniem.com/nhac-nen.mp3" />
                 </label>
                 <label class="studio-field">
                   <span>Tên bản nhạc hiển thị</span>
@@ -441,7 +475,7 @@ function renderStudioPage() {
             ${
               particleTypes.length
                 ? `<div class="studio-field">
-                    <span>Hiệu ứng hạt bay</span>
+                    <span>Hiệu ứng hạt bay (đồng bộ sang link ?id=…)</span>
                     <div class="cat-picker" role="group" aria-label="Chọn hiệu ứng hạt bay">
                       <button type="button" data-studio-particle="off" aria-pressed="${activeParticle === 'off'}">Tắt</button>
                       ${particleTypes

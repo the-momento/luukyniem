@@ -364,6 +364,12 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
     if (s.startsWith('data:') && s.length > 2000) return ''
     return s.slice(0, 1200)
   }
+  const sanitizeAudioSrc = (raw) => {
+    const s = String(raw || '').trim()
+    if (!s || s.startsWith('blob:')) return ''
+    if (!/^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(s)) return ''
+    return s.slice(0, 512)
+  }
   const toNullableNumber = (val) => {
     if (val === null || val === undefined || val === '') return null
     if (typeof val?.toMillis === 'function') return val.toMillis()
@@ -401,7 +407,7 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
     album?.audioMedia && typeof album.audioMedia === 'object'
       ? stripUndefinedDeep(album.audioMedia)
       : null
-  const safeAudioUrl = sanitizeRemoteSrc(rawAudioMedia?.url)
+  const safeAudioUrl = sanitizeAudioSrc(rawAudioMedia?.url)
   const audioMedia = safeAudioUrl
     ? {
         url: safeAudioUrl,
@@ -414,6 +420,9 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
           : {}),
       }
     : null
+  const allowedParticles = ['', 'off', 'petals', 'snow', 'leaves', 'dust', 'fireflies']
+  const rawParticle = String(album?.particleType || '').trim().toLowerCase()
+  const particleType = allowedParticles.includes(rawParticle) ? rawParticle : ''
   const rawAllowed = Array.isArray(album?.allowedUids)
     ? album.allowedUids
     : Array.isArray(album?.allowedMembers)
@@ -442,6 +451,7 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
     quote: String(album?.quote || '').slice(0, 300),
     coverMedia,
     audioMedia,
+    particleType,
     gallery: cleanGallery,
     status: album?.status === 'trash' ? 'trash' : 'active',
     deletedAt: toNullableNumber(album?.deletedAt),
