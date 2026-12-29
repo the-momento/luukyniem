@@ -1130,14 +1130,7 @@ export function createStorageAdapter(deps = {}) {
       return { ok: true, email: cleanEmail, expiresAt, simulated: false }
     }
 
-    // Chưa gắn Mail Worker -> chạy chế độ mô phỏng an toàn để kiểm thử đầy đủ 4 bước
-    return {
-      ok: true,
-      email: cleanEmail,
-      expiresAt,
-      simulated: true,
-      debugOtp: otp,
-    }
+    throw new Error('Dịch vụ gửi mã OTP chưa được cấu hình. Vui lòng dùng tính năng gửi liên kết đặt lại mật khẩu qua Firebase.')
   }
 
   async function verifyPasswordResetOtp(gmailInput, otpInput, options = {}) {
@@ -1238,14 +1231,7 @@ export function createStorageAdapter(deps = {}) {
       return { ok: true, email: cleanEmail, simulated: false, updatedLocal }
     }
 
-    // Chưa gắn Mail Worker -> trả mật khẩu mô phỏng chỉ trong phiên kiểm thử local
-    return {
-      ok: true,
-      email: cleanEmail,
-      simulated: true,
-      updatedLocal,
-      debugPassword: newPassword,
-    }
+    throw new Error('Dịch vụ gửi mật khẩu qua email chưa được cấu hình. Vui lòng dùng tính năng gửi liên kết đặt lại mật khẩu qua Firebase.')
   }
 
   const recoveryApi = {

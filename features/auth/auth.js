@@ -94,86 +94,42 @@ function buildStepperMarkup(step) {
 }
 
 function buildForgotPasswordMarkup({
-  step = 1,
+  sent = false,
   email = '',
-  otpSim = '',
-  passwordSim = '',
-  otpRemainLabel = '05:00',
   resendWaitSec = 0,
   status = '',
   isError = false,
 }) {
-  let body = ''
-  if (step === 1) {
-    body = `<form class="auth-form" data-auth-forgot-email>
-      <label class="auth-field">
-        <span>Gmail đã liên kết với tài khoản *</span>
-        <input type="email" name="gmail" required autocomplete="email" value="${escapeHtml(email)}" placeholder="tenban@gmail.com" />
-        <small>Hệ thống sẽ gửi mã OTP 6 chữ số (hiệu lực 5 phút) để xác minh chính chủ.</small>
-      </label>
-      <button type="submit" class="auth-submit-btn">Gửi mã xác thực OTP</button>
-    </form>`
-  } else if (step === 2) {
-    body = `${
-      otpSim
-        ? `<div class="auth-sim-box" data-sim-otp-box>
-            <strong>Chế độ kiểm thử cục bộ (chưa gắn Mail Worker):</strong>
-            <span>Mã OTP 6 số mô phỏng gửi tới <strong>${escapeHtml(email)}</strong> là:</span>
-            <code class="auth-sim-code" data-sim-otp-code>${escapeHtml(otpSim)}</code>
-          </div>`
-        : ''
-    }
-    <form class="auth-form" data-auth-forgot-otp>
-      <label class="auth-field">
-        <span>Nhập mã OTP 6 chữ số *</span>
-        <input type="text" name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required class="auth-otp-input" placeholder="000000" autocomplete="one-time-code" />
-      </label>
-      <div class="auth-otp-meta">
-        <span data-otp-countdown>Hiệu lực còn: <strong>${escapeHtml(otpRemainLabel)}</strong></span>
-        <button type="button" class="auth-text-link" data-auth-resend-otp ${resendWaitSec > 0 ? 'disabled' : ''}>
-          ${resendWaitSec > 0 ? `Gửi lại (${resendWaitSec}s)` : 'Gửi lại mã'}
+  const body = sent
+    ? `<div class="auth-reset-done">
+        <strong>Đã gửi yêu cầu đặt lại mật khẩu!</strong>
+        <span>Nếu email <strong>${escapeHtml(email)}</strong> đã đăng ký bằng mật khẩu trên Lưu Kỷ Niệm, một liên kết đặt lại mật khẩu từ Firebase đã được gửi vào hộp thư của bạn.</span>
+        <span>Vui lòng kiểm tra cả thư mục <strong>Rác (Spam)</strong> hoặc <strong>Quảng cáo</strong> và bấm vào liên kết để tự đặt mật khẩu mới.</span>
+        <small style="opacity:0.82">Nếu bạn thường đăng nhập bằng Google, tài khoản không có mật khẩu riêng — hãy quay lại và chọn “Tiếp tục với Google”.</small>
+      </div>
+      <div class="auth-otp-meta" style="margin-top:12px">
+        <span>Chưa nhận được email?</span>
+        <button type="button" class="auth-text-link" data-auth-resend-reset ${resendWaitSec > 0 ? 'disabled' : ''}>
+          ${resendWaitSec > 0 ? `Gửi lại (${resendWaitSec}s)` : 'Gửi lại liên kết'}
         </button>
       </div>
-      <button type="submit" class="auth-submit-btn">Xác nhận OTP &amp; Tiếp tục</button>
-    </form>`
-  } else if (step === 3) {
-    body = `<div class="auth-form">
-      <p class="auth-card-sub" style="margin-bottom:8px">
-        Xác minh OTP thành công cho <strong>${escapeHtml(email)}</strong>. Nhấn nút dưới đây để hệ thống tự động sinh mật khẩu mạnh ngẫu nhiên 12 ký tự (đủ chữ hoa, chữ thường, số và ký tự đặc biệt), cập nhật trực tiếp bản băm PBKDF2 an toàn và gửi về Gmail của bạn.
-      </p>
-      <button type="button" class="auth-submit-btn" data-auth-generate-pw>
-        Tạo mật khẩu mạnh &amp; Gửi về Gmail
-      </button>
-    </div>`
-  } else {
-    body = `<div class="auth-reset-done">
-      <strong>Đã cấp lại mật khẩu thành công!</strong>
-      <span>Mật khẩu mới mạnh 12 ký tự đã được cập nhật dưới dạng bản băm an toàn (không lưu mật khẩu thô trong cơ sở dữ liệu) cho <strong>${escapeHtml(email)}</strong>.</span>
-      ${
-        passwordSim
-          ? `<div class="auth-sim-box" style="margin:6px 0 0" data-sim-pw-box>
-              <strong>Mật khẩu mô phỏng (chỉ hiển thị khi chưa gắn Mail Worker):</strong>
-              <code class="auth-sim-code" data-sim-pw-code>${escapeHtml(passwordSim)}</code>
-              <small>Hãy sao chép để thử đăng nhập lại ngay ở bước sau.</small>
-            </div>`
-          : '<span>Vui lòng kiểm tra hộp thư Gmail của bạn (kể cả thư mục Rác / Quảng cáo) để lấy mật khẩu mới.</span>'
-      }
-    </div>
-    <button type="button" class="auth-submit-btn" style="margin-top:16px" data-auth-back-login>
-      Quay lại Đăng nhập
-    </button>`
-  }
+      <button type="button" class="auth-submit-btn" style="margin-top:12px" data-auth-back-login>
+        Quay lại Đăng nhập
+      </button>`
+    : `<form class="auth-form" data-auth-forgot-email>
+        <label class="auth-field">
+          <span>Email đã đăng ký tài khoản *</span>
+          <input type="email" name="gmail" required autocomplete="email" value="${escapeHtml(email)}" placeholder="tenban@gmail.com" />
+          <small>Hệ thống sẽ gửi liên kết đặt lại mật khẩu trực tiếp qua email (hệ thống bảo mật Firebase). Tài khoản đăng nhập bằng Google không cần đặt lại mật khẩu tại đây.</small>
+        </label>
+        <button type="submit" class="auth-submit-btn">Gửi liên kết đặt lại mật khẩu</button>
+      </form>
+      <button type="button" class="auth-secondary-btn" style="margin-top:12px" data-auth-back-login>← Quay lại đăng nhập</button>`
 
   return `<div class="auth-card">
     <p class="auth-card-eyebrow">Khôi phục tài khoản</p>
     <h2>Quên mật khẩu</h2>
-    ${buildStepperMarkup(step)}
     ${body}
-    ${
-      step < 4
-        ? '<button type="button" class="auth-secondary-btn" style="margin-top:12px" data-auth-back-login>← Quay lại đăng nhập</button>'
-        : ''
-    }
     <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
   </div>`
 }
@@ -388,13 +344,9 @@ export function init(context) {
   let resolveGatePromise = null
   let otpIntervalId = null
   let resetState = {
-    step: 1,
+    sent: false,
     email: '',
-    otpSim: '',
-    passwordSim: '',
-    expiresAt: 0,
     resendAvailableAt: 0,
-    otpRemainLabel: '05:00',
     resendWaitSec: 0,
   }
 
@@ -408,29 +360,20 @@ export function init(context) {
   function startOtpTimer() {
     stopOtpTimer()
     otpIntervalId = setInterval(() => {
-      if (currentMode !== 'forgot' || resetState.step !== 2) {
+      if (currentMode !== 'forgot' || !resetState.sent) {
         stopOtpTimer()
         return
       }
       const now = Date.now()
-      const remMs = Math.max(0, resetState.expiresAt - now)
-      const mm = Math.floor(remMs / 60000)
-      const ss = Math.floor((remMs % 60000) / 1000)
-      resetState.otpRemainLabel = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`
       resetState.resendWaitSec = Math.max(0, Math.ceil((resetState.resendAvailableAt - now) / 1000))
-
-      const cdEl = authGateEl?.querySelector('[data-otp-countdown]')
-      if (cdEl) {
-        cdEl.innerHTML =
-          remMs > 0
-            ? `Hiệu lực còn: <strong>${escapeHtml(resetState.otpRemainLabel)}</strong>`
-            : '<strong style="color:#ff8b70">Mã OTP đã hết hạn</strong>'
-      }
-      const resendBtn = authGateEl?.querySelector('[data-auth-resend-otp]')
+      const resendBtn = authGateEl?.querySelector('[data-auth-resend-reset]')
       if (resendBtn) {
         resendBtn.disabled = resetState.resendWaitSec > 0
         resendBtn.textContent =
-          resetState.resendWaitSec > 0 ? `Gửi lại (${resetState.resendWaitSec}s)` : 'Gửi lại mã'
+          resetState.resendWaitSec > 0 ? `Gửi lại (${resetState.resendWaitSec}s)` : 'Gửi lại liên kết'
+      }
+      if (resetState.resendWaitSec <= 0) {
+        stopOtpTimer()
       }
     }, 1000)
   }
@@ -1527,65 +1470,58 @@ export function init(context) {
       : null
   }
 
-  async function handleForgotSendOtp(gmailInput) {
-    const email = normalizeEmail(gmailInput)
-    if (!isGmailAddress(email)) {
-      renderGate({ status: 'Vui lòng nhập đúng địa chỉ @gmail.com đã liên kết.', isError: true })
+  async function handleForgotSendResetEmail(emailInput) {
+    const email = normalizeEmail(emailInput)
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      renderGate({ status: 'Vui lòng nhập đúng địa chỉ email đã đăng ký.', isError: true })
       return
     }
-    renderGate({ status: 'Đang gửi mã OTP 6 chữ số…' })
+    const guard = await enforceActionGuard('otpSend', { actorKey: email })
+    if (!guard.allowed) {
+      renderGate({ status: guard.message, isError: true })
+      return
+    }
+    if (typeof storage?.auth?.sendPasswordResetEmail !== 'function') {
+      renderGate({
+        status: 'Hệ thống email đặt lại mật khẩu tạm thời chưa sẵn sàng. Vui lòng thử lại sau.',
+        isError: true,
+      })
+      return
+    }
+    renderGate({ status: 'Đang gửi liên kết đặt lại mật khẩu qua Firebase…' })
     try {
-      const res = await storage.recovery.requestPasswordResetOtp(email)
+      await storage.auth.sendPasswordResetEmail(email)
       resetState = {
-        ...resetState,
-        step: 2,
-        email: res.email,
-        otpSim: res.simulated ? res.debugOtp : '',
-        passwordSim: '',
-        expiresAt: res.expiresAt,
+        sent: true,
+        email,
         resendAvailableAt: Date.now() + 30000,
-        otpRemainLabel: '05:00',
         resendWaitSec: 30,
       }
       renderGate({
-        status: res.simulated
-          ? 'Đã tạo mã OTP mô phỏng (5 phút) để kiểm thử đầy đủ 4 bước.'
-          : 'Đã gửi mã OTP 6 số tới Gmail của bạn. Mã có hiệu lực 5 phút.',
+        status: 'Đã gửi yêu cầu. Vui lòng kiểm tra hộp thư email (cả mục Rác/Quảng cáo).',
       })
       startOtpTimer()
     } catch (err) {
-      renderGate({ status: err?.message || 'Không thể gửi mã OTP lúc này.', isError: true })
-    }
-  }
-
-  async function handleForgotVerifyOtp(otpInput) {
-    renderGate({ status: 'Đang xác minh mã OTP…' })
-    try {
-      await storage.recovery.verifyPasswordResetOtp(resetState.email, otpInput)
-      stopOtpTimer()
-      resetState = { ...resetState, step: 3, otpSim: '' }
-      renderGate({ status: 'OTP chính xác! Nhấn nút bên dưới để tạo mật khẩu mạnh mới.' })
-    } catch (err) {
-      renderGate({ status: err?.message || 'Mã OTP không đúng.', isError: true })
-    }
-  }
-
-  async function handleForgotGeneratePassword() {
-    renderGate({ status: 'Đang sinh mật khẩu mạnh 12 ký tự và cập nhật bản băm…' })
-    try {
-      const res = await storage.recovery.completePasswordReset(resetState.email)
-      resetState = {
-        ...resetState,
-        step: 4,
-        passwordSim: res.simulated ? res.debugPassword : '',
+      const code = String(err?.code || '')
+      // Keep neutral response for user-not-found to prevent email enumeration
+      if (code === 'auth/user-not-found') {
+        resetState = {
+          sent: true,
+          email,
+          resendAvailableAt: Date.now() + 30000,
+          resendWaitSec: 30,
+        }
+        renderGate({
+          status: 'Nếu email đã đăng ký bằng mật khẩu, liên kết đặt lại sẽ sớm gửi tới hộp thư của bạn.',
+        })
+        startOtpTimer()
+        return
       }
-      renderGate({
-        status: res.simulated
-          ? 'Hoàn tất cấp lại mật khẩu (chế độ kiểm thử cục bộ).'
-          : 'Đã cập nhật mật khẩu mới và gửi về Gmail của bạn.',
-      })
-    } catch (err) {
-      renderGate({ status: err?.message || 'Không thể cấp mật khẩu mới lúc này.', isError: true })
+      let msg = err?.message || 'Không thể gửi email đặt lại mật khẩu lúc này.'
+      if (code === 'auth/invalid-email') msg = 'Địa chỉ email không hợp lệ.'
+      else if (code === 'auth/too-many-requests') msg = 'Bạn đã gửi yêu cầu quá nhiều lần. Vui lòng thử lại sau ít phút.'
+      else if (code === 'auth/network-request-failed') msg = 'Không có kết nối mạng. Vui lòng kiểm tra Internet và thử lại.'
+      renderGate({ status: msg, isError: true })
     }
   }
 
@@ -1625,13 +1561,9 @@ export function init(context) {
         currentMode = 'forgot'
         showAuthForm = false
         resetState = {
-          step: 1,
+          sent: false,
           email: '',
-          otpSim: '',
-          passwordSim: '',
-          expiresAt: 0,
           resendAvailableAt: 0,
-          otpRemainLabel: '05:00',
           resendWaitSec: 0,
         }
         renderGate()
@@ -1644,12 +1576,8 @@ export function init(context) {
         renderGate()
         return
       }
-      if (e.target.closest('[data-auth-resend-otp]')) {
-        if (resetState.email) handleForgotSendOtp(resetState.email)
-        return
-      }
-      if (e.target.closest('[data-auth-generate-pw]')) {
-        handleForgotGeneratePassword()
+      if (e.target.closest('[data-auth-resend-reset]')) {
+        if (resetState.email) handleForgotSendResetEmail(resetState.email)
         return
       }
       if (e.target.closest('[data-auth-google]')) {
@@ -1676,12 +1604,7 @@ export function init(context) {
       }
       if (e.target.matches('[data-auth-forgot-email]')) {
         e.preventDefault()
-        handleForgotSendOtp(new FormData(e.target).get('gmail'))
-        return
-      }
-      if (e.target.matches('[data-auth-forgot-otp]')) {
-        e.preventDefault()
-        handleForgotVerifyOtp(new FormData(e.target).get('otp'))
+        handleForgotSendResetEmail(new FormData(e.target).get('gmail'))
         return
       }
       if (e.target.matches('[data-auth-link-form]')) {
