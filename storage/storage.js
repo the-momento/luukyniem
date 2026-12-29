@@ -572,7 +572,13 @@ export function createStorageAdapter(deps = {}) {
     registerWithPassword: (args) => firebase.registerWithPassword(args),
     signInWithPassword: (args) => firebase.signInWithPassword(args),
     linkGoogleAccount: (meta) => firebase.linkGoogleAccount(meta),
+    getSignInMethodsForEmail: (email) =>
+      typeof firebase.getSignInMethodsForEmail === 'function'
+        ? firebase.getSignInMethodsForEmail(email)
+        : Promise.resolve([]),
     sendPasswordResetEmail: (email) => firebase.sendPasswordResetEmail(email),
+    verifyPasswordResetCode: (oobCode) => firebase.verifyPasswordResetCode(oobCode),
+    confirmPasswordReset: (oobCode, newPassword) => firebase.confirmPasswordReset(oobCode, newPassword),
     changePassword: (cur, next) => firebase.changePassword(cur, next),
     signOut: () => firebase.signOut(),
     getUserProfile: (uid) => firebase.getUserProfile(uid),

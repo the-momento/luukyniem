@@ -95,40 +95,108 @@ function buildStepperMarkup(step) {
 
 function buildForgotPasswordMarkup({
   sent = false,
+  googleOnly = false,
   email = '',
   resendWaitSec = 0,
   status = '',
   isError = false,
 }) {
-  const body = sent
+  const googleHintBtn = `<button type="button" class="auth-f8-btn is-google" style="margin-top:10px" data-auth-google>
+    ${googleIconSvg()}
+    <span>Tiếp tục với Google</span>
+  </button>`
+  const body = googleOnly
     ? `<div class="auth-reset-done">
-        <strong>Đã gửi yêu cầu đặt lại mật khẩu!</strong>
-        <span>Nếu email <strong>${escapeHtml(email)}</strong> đã đăng ký bằng mật khẩu trên Lưu Kỷ Niệm, một liên kết đặt lại mật khẩu từ Firebase đã được gửi vào hộp thư của bạn.</span>
-        <span>Vui lòng kiểm tra cả thư mục <strong>Rác (Spam)</strong> hoặc <strong>Quảng cáo</strong> và bấm vào liên kết để tự đặt mật khẩu mới.</span>
-        <small style="opacity:0.82">Nếu bạn thường đăng nhập bằng Google, tài khoản không có mật khẩu riêng — hãy quay lại và chọn “Tiếp tục với Google”.</small>
+        <strong>Email này đang đăng nhập bằng Google</strong>
+        <span>Tài khoản <strong>${escapeHtml(email)}</strong> không dùng mật khẩu riêng. Bạn hãy bấm nút bên dưới để đăng nhập ngay bằng Google.</span>
+        <small style="opacity:0.84">Sau khi đăng nhập Google, nếu muốn bạn có thể vào phần Tài khoản để kiểm tra thông tin bảo mật.</small>
       </div>
-      <div class="auth-otp-meta" style="margin-top:12px">
-        <span>Chưa nhận được email?</span>
-        <button type="button" class="auth-text-link" data-auth-resend-reset ${resendWaitSec > 0 ? 'disabled' : ''}>
-          ${resendWaitSec > 0 ? `Gửi lại (${resendWaitSec}s)` : 'Gửi lại liên kết'}
-        </button>
-      </div>
-      <button type="button" class="auth-submit-btn" style="margin-top:12px" data-auth-back-login>
-        Quay lại Đăng nhập
-      </button>`
-    : `<form class="auth-form" data-auth-forgot-email>
-        <label class="auth-field">
-          <span>Email đã đăng ký tài khoản *</span>
-          <input type="email" name="gmail" required autocomplete="email" value="${escapeHtml(email)}" placeholder="tenban@gmail.com" />
-          <small>Hệ thống sẽ gửi liên kết đặt lại mật khẩu trực tiếp qua email (hệ thống bảo mật Firebase). Tài khoản đăng nhập bằng Google không cần đặt lại mật khẩu tại đây.</small>
-        </label>
-        <button type="submit" class="auth-submit-btn">Gửi liên kết đặt lại mật khẩu</button>
-      </form>
+      ${googleHintBtn}
       <button type="button" class="auth-secondary-btn" style="margin-top:12px" data-auth-back-login>← Quay lại đăng nhập</button>`
+    : sent
+      ? `<div class="auth-reset-done">
+          <strong>Đã gửi yêu cầu đặt lại mật khẩu!</strong>
+          <span>Nếu email <strong>${escapeHtml(email)}</strong> đã đăng ký bằng mật khẩu trên Lưu Kỷ Niệm, một liên kết đặt lại mật khẩu từ Firebase đã được gửi vào hộp thư của bạn.</span>
+          <span>Vui lòng kiểm tra cả thư mục <strong>Rác (Spam)</strong> hoặc <strong>Quảng cáo</strong> và bấm vào liên kết để tự đặt mật khẩu mới.</span>
+          <small style="opacity:0.82">Nếu trước đó bạn đăng ký bằng nút Google, tài khoản sẽ không có mật khẩu riêng — hãy bấm nút bên dưới để vào bằng Google.</small>
+        </div>
+        ${googleHintBtn}
+        <div class="auth-otp-meta" style="margin-top:12px">
+          <span>Chưa nhận được email?</span>
+          <button type="button" class="auth-text-link" data-auth-resend-reset ${resendWaitSec > 0 ? 'disabled' : ''}>
+            ${resendWaitSec > 0 ? `Gửi lại (${resendWaitSec}s)` : 'Gửi lại liên kết'}
+          </button>
+        </div>
+        <button type="button" class="auth-secondary-btn" style="margin-top:12px" data-auth-back-login>
+          ← Quay lại Đăng nhập
+        </button>`
+      : `<form class="auth-form" data-auth-forgot-email>
+          <label class="auth-field">
+            <span>Email đã đăng ký tài khoản *</span>
+            <input type="email" name="gmail" required autocomplete="email" value="${escapeHtml(email)}" placeholder="tenban@gmail.com" />
+            <small>Hệ thống sẽ gửi liên kết đặt lại mật khẩu qua email (Firebase). Nếu bạn đăng nhập bằng Google, hãy dùng nút “Tiếp tục với Google”.</small>
+          </label>
+          <button type="submit" class="auth-submit-btn">Gửi liên kết đặt lại mật khẩu</button>
+        </form>
+        ${googleHintBtn}
+        <button type="button" class="auth-secondary-btn" style="margin-top:12px" data-auth-back-login>← Quay lại đăng nhập</button>`
 
   return `<div class="auth-card">
     <p class="auth-card-eyebrow">Khôi phục tài khoản</p>
     <h2>Quên mật khẩu</h2>
+    ${body}
+    <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
+  </div>`
+}
+
+function buildResetConfirmMarkup({
+  phase = 'verifying',
+  email = '',
+  status = '',
+  isError = false,
+}) {
+  let body = ''
+  if (phase === 'verifying') {
+    body = `<p class="auth-card-sub">Đang xác minh liên kết đặt lại mật khẩu của bạn…</p>`
+  } else if (phase === 'ready') {
+    body = `<form class="auth-form" data-auth-reset-confirm>
+      <p class="auth-card-sub" style="margin-bottom:4px">
+        Đặt mật khẩu mới cho tài khoản <strong>${escapeHtml(email)}</strong>.
+      </p>
+      <label class="auth-field">
+        <span>Mật khẩu mới *</span>
+        <input type="password" name="newPassword" required minlength="6" autocomplete="new-password" placeholder="Tối thiểu 6 ký tự" />
+      </label>
+      <label class="auth-field">
+        <span>Nhập lại mật khẩu mới *</span>
+        <input type="password" name="confirmPassword" required minlength="6" autocomplete="new-password" placeholder="Nhập lại mật khẩu mới" />
+      </label>
+      <button type="submit" class="auth-submit-btn">Lưu mật khẩu mới</button>
+    </form>`
+  } else if (phase === 'done') {
+    body = `<div class="auth-reset-done">
+      <strong>Đổi mật khẩu thành công!</strong>
+      <span>Bạn đã có thể đăng nhập bằng mật khẩu mới cho tài khoản <strong>${escapeHtml(email)}</strong>.</span>
+    </div>
+    <button type="button" class="auth-submit-btn" style="margin-top:14px" data-auth-back-login>
+      Đăng nhập ngay
+    </button>`
+  } else {
+    body = `<div class="auth-reset-done">
+      <strong>Liên kết đã hết hạn hoặc đã được sử dụng</strong>
+      <span>Một số ứng dụng email hoặc trình duyệt có thể tự quét trước đường dẫn. Bạn hãy bấm gửi lại liên kết mới và mở trực tiếp trên trình duyệt.</span>
+    </div>
+    <button type="button" class="auth-submit-btn" style="margin-top:14px" data-auth-forgot-open>
+      Gửi lại liên kết đặt lại mật khẩu
+    </button>
+    <button type="button" class="auth-secondary-btn" style="margin-top:10px" data-auth-back-login>
+      ← Quay lại đăng nhập
+    </button>`
+  }
+
+  return `<div class="auth-card">
+    <p class="auth-card-eyebrow">Bảo mật tài khoản</p>
+    <h2>Đặt lại mật khẩu</h2>
     ${body}
     <p class="auth-status${isError ? ' is-error' : ''}" role="status" data-auth-status>${escapeHtml(status)}</p>
   </div>`
@@ -190,6 +258,17 @@ function buildAuthMarkup({
         <span>Lưu Kỷ Niệm</span>
       </div>
       ${buildForgotPasswordMarkup({ ...(resetState || {}), status, isError })}
+    </div>`
+  }
+
+  if (mode === 'resetConfirm') {
+    return `<div class="auth-modal-card">
+      ${closeBtn}
+      <div class="auth-modal-brand">
+        ${renderBrandLogoSvg({ size: 36, color: '#fff2a9' })}
+        <span>Lưu Kỷ Niệm</span>
+      </div>
+      ${buildResetConfirmMarkup({ ...(resetState || {}), status, isError })}
     </div>`
   }
 
@@ -343,8 +422,12 @@ export function init(context) {
   let globalEventsBound = false
   let resolveGatePromise = null
   let otpIntervalId = null
+  let resetUrlHandled = false
   let resetState = {
     sent: false,
+    googleOnly: false,
+    phase: 'verifying',
+    oobCode: '',
     email: '',
     resendAvailableAt: 0,
     resendWaitSec: 0,
@@ -580,7 +663,14 @@ export function init(context) {
   function openAuthModal(mode = 'login', { status = '', isError = false, form = false } = {}) {
     bindEvents()
     stopOtpTimer()
-    currentMode = mode === 'register' ? 'register' : mode === 'forgot' ? 'forgot' : 'login'
+    currentMode =
+      mode === 'register'
+        ? 'register'
+        : mode === 'forgot'
+          ? 'forgot'
+          : mode === 'resetConfirm'
+            ? 'resetConfirm'
+            : 'login'
     showAuthForm = Boolean(form)
     renderGate({ status, isError })
   }
@@ -1470,6 +1560,99 @@ export function init(context) {
       : null
   }
 
+  function clearResetParamsFromUrl() {
+    try {
+      const url = new URL(window.location.href)
+      let changed = false
+      for (const key of ['mode', 'oobCode', 'apiKey', 'lang', 'continueUrl']) {
+        if (url.searchParams.has(key)) {
+          url.searchParams.delete(key)
+          changed = true
+        }
+      }
+      if (changed) {
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`
+        window.history.replaceState(window.history.state, '', nextUrl || '/')
+      }
+    } catch {
+      // ignore URL rewrite errors
+    }
+  }
+
+  async function checkResetPasswordActionUrl() {
+    if (resetUrlHandled || typeof window === 'undefined') return
+    let modeParam = ''
+    let oobCode = ''
+    try {
+      const params = new URLSearchParams(window.location.search || '')
+      modeParam = params.get('mode') || ''
+      oobCode = (params.get('oobCode') || '').trim()
+    } catch {
+      return
+    }
+    if (modeParam !== 'resetPassword' || !oobCode) return
+    resetUrlHandled = true
+    resetState = {
+      sent: false,
+      googleOnly: false,
+      phase: 'verifying',
+      oobCode,
+      email: '',
+      resendAvailableAt: 0,
+      resendWaitSec: 0,
+    }
+    openAuthModal('resetConfirm', { status: 'Đang kiểm tra liên kết…' })
+    try {
+      const email = await storage.auth.verifyPasswordResetCode(oobCode)
+      resetState = { ...resetState, phase: 'ready', email: String(email || '') }
+      renderGate({ status: '' })
+    } catch {
+      clearResetParamsFromUrl()
+      resetState = { ...resetState, phase: 'invalid', oobCode: '' }
+      renderGate({
+        status: 'Liên kết đã hết hạn hoặc đã được sử dụng. Vui lòng yêu cầu liên kết mới.',
+        isError: true,
+      })
+    }
+  }
+
+  async function handleConfirmNewPassword(form) {
+    const fd = new FormData(form)
+    const newPassword = String(fd.get('newPassword') || '')
+    const confirmPassword = String(fd.get('confirmPassword') || '')
+    if (newPassword.length < 6) {
+      renderGate({ status: 'Mật khẩu mới cần ít nhất 6 ký tự.', isError: true })
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      renderGate({ status: 'Hai ô mật khẩu mới chưa khớp nhau.', isError: true })
+      return
+    }
+    renderGate({ status: 'Đang lưu mật khẩu mới…' })
+    try {
+      await storage.auth.confirmPasswordReset(resetState.oobCode, newPassword)
+      clearResetParamsFromUrl()
+      resetState = { ...resetState, phase: 'done', oobCode: '' }
+      renderGate({ status: 'Đã cập nhật mật khẩu mới thành công.' })
+    } catch (err) {
+      const code = String(err?.code || '')
+      if (code === 'auth/expired-action-code' || code === 'auth/invalid-action-code') {
+        clearResetParamsFromUrl()
+        resetState = { ...resetState, phase: 'invalid', oobCode: '' }
+        renderGate({
+          status: 'Liên kết đã hết hạn hoặc đã được sử dụng. Vui lòng gửi lại liên kết mới.',
+          isError: true,
+        })
+        return
+      }
+      if (code === 'auth/weak-password') {
+        renderGate({ status: 'Mật khẩu mới quá yếu. Hãy chọn mật khẩu tối thiểu 6 ký tự khó đoán hơn.', isError: true })
+        return
+      }
+      renderGate({ status: err?.message || 'Không thể lưu mật khẩu mới lúc này.', isError: true })
+    }
+  }
+
   async function handleForgotSendResetEmail(emailInput) {
     const email = normalizeEmail(emailInput)
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -1488,11 +1671,14 @@ export function init(context) {
       })
       return
     }
-    renderGate({ status: 'Đang gửi liên kết đặt lại mật khẩu qua Firebase…' })
+    renderGate({ status: 'Đang kiểm tra phương thức đăng nhập & gửi liên kết…' })
     try {
       await storage.auth.sendPasswordResetEmail(email)
       resetState = {
         sent: true,
+        googleOnly: false,
+        phase: 'verifying',
+        oobCode: '',
         email,
         resendAvailableAt: Date.now() + 30000,
         resendWaitSec: 30,
@@ -1503,10 +1689,27 @@ export function init(context) {
       startOtpTimer()
     } catch (err) {
       const code = String(err?.code || '')
-      // Keep neutral response for user-not-found to prevent email enumeration
+      if (code === 'auth/google-only-account') {
+        resetState = {
+          sent: false,
+          googleOnly: true,
+          phase: 'verifying',
+          oobCode: '',
+          email,
+          resendAvailableAt: 0,
+          resendWaitSec: 0,
+        }
+        renderGate({
+          status: 'Email này đang đăng nhập bằng Google, bạn hãy bấm nút Tiếp tục với Google.',
+        })
+        return
+      }
       if (code === 'auth/user-not-found') {
         resetState = {
           sent: true,
+          googleOnly: false,
+          phase: 'verifying',
+          oobCode: '',
           email,
           resendAvailableAt: Date.now() + 30000,
           resendWaitSec: 30,
@@ -1562,6 +1765,9 @@ export function init(context) {
         showAuthForm = false
         resetState = {
           sent: false,
+          googleOnly: false,
+          phase: 'verifying',
+          oobCode: '',
           email: '',
           resendAvailableAt: 0,
           resendWaitSec: 0,
@@ -1605,6 +1811,11 @@ export function init(context) {
       if (e.target.matches('[data-auth-forgot-email]')) {
         e.preventDefault()
         handleForgotSendResetEmail(new FormData(e.target).get('gmail'))
+        return
+      }
+      if (e.target.matches('[data-auth-reset-confirm]')) {
+        e.preventDefault()
+        handleConfirmNewPassword(e.target)
         return
       }
       if (e.target.matches('[data-auth-link-form]')) {
@@ -1737,6 +1948,7 @@ export function init(context) {
 
   if (typeof document !== 'undefined') {
     bindEvents()
+    checkResetPasswordActionUrl()
   }
 
   return {

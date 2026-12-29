@@ -2,14 +2,18 @@
 ;(function () {
   var root = document.documentElement
   var isPublicGiftLink = false
+  var isAuthResetLink = false
   try {
     var searchParams = new URLSearchParams(window.location.search || '')
     isPublicGiftLink = Boolean((searchParams.get('id') || '').trim())
+    isAuthResetLink =
+      searchParams.get('mode') === 'resetPassword' && Boolean((searchParams.get('oobCode') || '').trim())
   } catch (e) {
     isPublicGiftLink = false
+    isAuthResetLink = false
   }
-  if (isPublicGiftLink) {
-    root.classList.add('is-public-guest-view')
+  if (isPublicGiftLink || isAuthResetLink) {
+    if (isPublicGiftLink) root.classList.add('is-public-guest-view')
     var dropSplash = function () {
       var el = document.getElementById('vn-holiday-splash')
       if (el) el.remove()

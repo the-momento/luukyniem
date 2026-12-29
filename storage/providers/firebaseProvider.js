@@ -875,6 +875,18 @@ export function createFirebaseProvider() {
       }
     },
 
+    async getSignInMethodsForEmail(email) {
+      const { auth, authMod } = await getFirebaseClient()
+      const cleanEmail = normalizeEmail(email)
+      if (!cleanEmail || typeof authMod.fetchSignInMethodsForEmail !== 'function') return []
+      try {
+        const methods = await authMod.fetchSignInMethodsForEmail(auth, cleanEmail)
+        return Array.isArray(methods) ? methods : []
+      } catch {
+        return []
+      }
+    },
+
     async sendPasswordResetEmail(email) {
       const { auth, authMod } = await getFirebaseClient()
       const cleanEmail = normalizeEmail(email)
@@ -882,14 +894,81 @@ export function createFirebaseProvider() {
       if (typeof authMod.sendPasswordResetEmail !== 'function') {
         throw new Error('Nhà cung cấp xác thực chưa hỗ trợ gửi email đặt lại mật khẩu.')
       }
+      if (typeof authMod.fetchSignInMethodsForEmail === 'function') {
+        try {
+          const methods = await authMod.fetchSignInMethodsForEmail(auth, cleanEmail)
+          if (
+            Array.isArray(methods) &&
+            methods.includes('google.com') &&
+            !methods.includes('password')
+          ) {
+            const err = new Error(
+              'Email này đang đăng nhập bằng Google, bạn hãy bấm nút Tiếp tục với Google ở màn hình đăng nhập.',
+            )
+            err.code = 'auth/google-only-account'
+            throw err
+          }
+        } catch (err) {
+          if (err?.code === 'auth/google-only-account') throw err
+        }
+      }
       if (typeof auth.useDeviceLanguage === 'function') {
         auth.useDeviceLanguage()
       }
       if (!auth.languageCode) {
         auth.languageCode = 'vi'
       }
+      const origin = typeof globalThis.location?.origin === 'string' ? globalThis.location.origin : ''
+      const actionCodeSettings =
+        origin && /^https?:\/\//i.test(origin)
+          ? { url: `${origin}/?mode=resetPassword`, handleCodeInApp: false }
+          : null
+      if (actionCodeSettings) {
+        try {
+          await authMod.sendPasswordResetEmail(auth, cleanEmail, actionCodeSettings)
+          return { ok: true, email: cleanEmail }
+        } catch (err) {
+          const code = String(err?.code || '')
+          if (code !== 'auth/unauthorized-continue-uri' && code !== 'auth/invalid-continue-uri') {
+            throw err
+          }
+        }
+      }
       await authMod.sendPasswordResetEmail(auth, cleanEmail)
       return { ok: true, email: cleanEmail }
+    },
+
+    async verifyPasswordResetCode(oobCode) {
+      const { auth, authMod } = await getFirebaseClient()
+      const cleanCode = String(oobCode || '').trim()
+      if (!cleanCode) {
+        const err = new Error('Liên kết đặt lại mật khẩu thiếu mã xác thực.')
+        err.code = 'auth/invalid-action-code'
+        throw err
+      }
+      if (typeof authMod.verifyPasswordResetCode !== 'function') {
+        throw new Error('Nhà cung cấp xác thực chưa hỗ trợ xác minh mã đặt lại mật khẩu.')
+      }
+      return authMod.verifyPasswordResetCode(auth, cleanCode)
+    },
+
+    async confirmPasswordReset(oobCode, newPassword) {
+      const { auth, authMod } = await getFirebaseClient()
+      const cleanCode = String(oobCode || '').trim()
+      const cleanPw = String(newPassword || '')
+      if (!cleanCode) {
+        const err = new Error('Liên kết đặt lại mật khẩu thiếu mã xác thực.')
+        err.code = 'auth/invalid-action-code'
+        throw err
+      }
+      if (cleanPw.length < 6) {
+        throw new Error('Mật khẩu mới cần ít nhất 6 ký tự.')
+      }
+      if (typeof authMod.confirmPasswordReset !== 'function') {
+        throw new Error('Nhà cung cấp xác thực chưa hỗ trợ đặt lại mật khẩu trực tiếp.')
+      }
+      await authMod.confirmPasswordReset(auth, cleanCode, cleanPw)
+      return { ok: true }
     },
 
     async changePassword(currentPassword, newPassword) {
