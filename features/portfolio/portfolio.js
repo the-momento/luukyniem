@@ -423,7 +423,7 @@ const arr =
   '<svg class="arr" viewBox="0 0 42 27" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M0 13.5H39M26 1l13 12.5L26 26"/></svg>'
 const grid =
   '<svg width="17" height="17" viewBox="0 0 17 17" fill="currentColor" aria-hidden="true"><path d="M0 0h7v7H0zM10 0h7v7h-7zM0 10h7v7H0zM10 10h7v7h-7z"/></svg>'
-const footer = `<footer><a href="#index">${grid} Mục lục</a><a href="#about">Câu chuyện</a><a href="#post">+ Tạo mới <span class="up"></span></a></footer>`
+const footer = `<footer><a href="#work">Về trang chủ</a><a href="#post">+ Tạo mới <span class="up"></span></a></footer>`
 
 let current = 0
 let homeFilter = 'all'
@@ -697,7 +697,6 @@ function work() {
     <a class="slide"></a>
     <div class="controls">
       <div class="left-controls">
-        <a class="index-link" href="#index">${grid} Mục lục</a>
         <button type="button" data-more>Khám phá ↓</button>
       </div>
       <div class="film">
@@ -1778,6 +1777,7 @@ function openTopMenu(scrollTargetSelector) {
   isTopMenuOpen = true
   document.body.classList.add('is-top-menu-open')
   if (scrollTargetSelector && scrollTargetSelector.includes('Đồng hồ')) {
+    openMenuSections.add('appearanceGroup')
     openMenuSections.add('timers')
   }
   if (topMenuCloseTimer) {
@@ -1800,7 +1800,9 @@ function openTopMenu(scrollTargetSelector) {
     topMenuBackdrop?.classList.add('is-open')
   })
   if (scrollTargetSelector) {
-    topMenuDrawer?.querySelector(scrollTargetSelector)?.scrollIntoView({ block: 'start' })
+    requestAnimationFrame(() => {
+      topMenuDrawer?.querySelector(scrollTargetSelector)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    })
   } else {
     topMenuDrawer?.querySelector('[data-close-top-menu]')?.focus({ preventScroll: true })
   }
@@ -3905,7 +3907,7 @@ document.addEventListener('click', async (e) => {
 
   // Backup export & restore seeds
   if ('exportBackup' in d) {
-    const status = main.querySelector('[data-backup-status]')
+    const status = topMenuDrawer?.querySelector('[data-backup-status]') || document.querySelector('[data-backup-status]')
     try {
       const json = await MemoryStore.exportBackup()
       const blob = new Blob([json], { type: 'application/json' })
@@ -3922,7 +3924,7 @@ document.addEventListener('click', async (e) => {
   }
   if ('restoreSeeds' in d) {
     enterSampleMode()
-    const status = main.querySelector('[data-backup-status]')
+    const status = topMenuDrawer?.querySelector('[data-backup-status]') || document.querySelector('[data-backup-status]')
     if (status) status.textContent = 'Đang mở chế độ xem Trang Mẫu (chỉ đọc).'
     history.pushState({}, '', '#work')
     changePage()
@@ -4122,32 +4124,6 @@ main.addEventListener('change', async (e) => {
     return
   }
 
-  if (e.target.matches('[data-import-backup]')) {
-    const file = e.target.files?.[0]
-    const status = main.querySelector('[data-backup-status]')
-    if (!file) return
-    try {
-      const text = await file.text()
-      await MemoryStore.importBackup(text)
-      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
-      members = await MemoryStore.getMembers()
-      memberLinks = await MemoryStore.getLinks()
-      hiddenMap = await MemoryStore.getHiddenMap()
-      themesMap = await MemoryStore.getThemesMap()
-      memberPrefsMap = await MemoryStore.getMemberPrefsMap()
-      userGuestbookNotes = await MemoryStore.getGuestbook()
-      sampleMode = false
-      syncActiveDataset()
-      await loadMemberMedia(activeMemberId)
-      refreshProjects()
-      setPageColors(getCurrentColorAlbum())
-      syncTopMenuUI()
-      if (status) status.textContent = 'Khôi phục bản sao lưu thành công!'
-    } catch (err) {
-      if (status) status.textContent = err.message || 'Tệp sao lưu không hợp lệ.'
-    }
-    e.target.value = ''
-  }
 })
 
 // Top-corner Menu Drawer live inputs (ranges & color pickers)
@@ -4244,6 +4220,35 @@ document.addEventListener('submit', async (e) => {
 // Top-corner Menu Drawer uploads & checkboxes
 document.addEventListener('change', async (e) => {
   if (!e.target.closest('[data-top-menu-drawer]')) return
+
+  if (e.target.matches('[data-import-backup]')) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    try {
+      const text = await file.text()
+      await MemoryStore.importBackup(text)
+      userAlbums = await hydrateLoadedAlbums(await MemoryStore.getAllAlbums())
+      members = await MemoryStore.getMembers()
+      memberLinks = await MemoryStore.getLinks()
+      hiddenMap = await MemoryStore.getHiddenMap()
+      themesMap = await MemoryStore.getThemesMap()
+      memberPrefsMap = await MemoryStore.getMemberPrefsMap()
+      userGuestbookNotes = await MemoryStore.getGuestbook()
+      sampleMode = false
+      syncActiveDataset()
+      await loadMemberMedia(activeMemberId)
+      refreshProjects()
+      setPageColors(getCurrentColorAlbum())
+      syncTopMenuUI()
+      const nextStatus = topMenuDrawer?.querySelector('[data-backup-status]') || document.querySelector('[data-backup-status]')
+      if (nextStatus) nextStatus.textContent = 'Khôi phục bản sao lưu thành công!'
+    } catch (err) {
+      const errStatus = topMenuDrawer?.querySelector('[data-backup-status]') || document.querySelector('[data-backup-status]')
+      if (errStatus) errStatus.textContent = err.message || 'Tệp sao lưu không hợp lệ.'
+    }
+    e.target.value = ''
+    return
+  }
 
   if (e.target.matches('[data-timers-visible-toggle]')) {
     await saveMemberPrefPatch({ timersVisible: e.target.checked })

@@ -59,8 +59,6 @@ function getScopeLabel(scope) {
 function renderTopMenuDrawerContent() {
   const active = getMemberById(st.activeMemberId)
   const accessible = getAccessibleAlbums()
-  const mineCount = accessible.filter((a) => a.ownerId === active.id).length
-  const sharedCount = accessible.filter((a) => a.ownerId !== active.id).length
   const hiddenCount = accessible.filter((a) =>
     MemoryStore.isAlbumHiddenForMember(a.id, active.id, st.hiddenMap),
   ).length
@@ -85,16 +83,6 @@ function renderTopMenuDrawerContent() {
   const colorPicker = normalizeHex(prefs.customColor, activeTheme.color || '#ffffff')
 
   const quickBgChoices = accessible.filter((a) => a.cover).slice(0, 4)
-  const activeCat = st.page === 'index' ? st.indexFilter : st.homeFilter
-  const catNames = {
-    all: 'Tất cả',
-    solo: 'Bản thân',
-    family: 'Gia đình',
-    friends: 'Bạn bè',
-    couple: 'Cặp đôi',
-    pets: 'Thú cưng',
-  }
-  const activeCatLabel = `${catNames[activeCat] || 'Tất cả'} · ${st.projects.length}`
   const timers = Array.isArray(prefs.timers) ? prefs.timers : []
   const activeTimerCount = timers.filter((t) => t && t.enabled !== false).length
   const audioSummary = st.isAudioPlaying ? 'Đang phát' : hasAudio ? 'Tạm dừng' : 'Chưa có'
@@ -117,9 +105,10 @@ function renderTopMenuDrawerContent() {
           ? new Set([st.openMenuSection])
           : new Set()
 
-  const accordion = (key, title, summary, ariaLabel, bodyHtml) => {
+  const accordion = (key, title, summary, ariaLabel, bodyHtml, extraClass = '') => {
     const isOpen = openSet.has(key)
-    return `<section class="menu-acc${isOpen ? ' is-open' : ''}" aria-label="${escapeHtml(ariaLabel)}" data-menu-acc="${escapeHtml(key)}">
+    const cls = extraClass ? ` ${extraClass}` : ''
+    return `<section class="menu-acc${cls}${isOpen ? ' is-open' : ''}" aria-label="${escapeHtml(ariaLabel)}" data-menu-acc="${escapeHtml(key)}">
       <button type="button" class="menu-acc-trigger" data-menu-accordion="${escapeHtml(key)}" aria-expanded="${isOpen}" aria-controls="menu-panel-${escapeHtml(key)}">
         <span class="menu-acc-title">${escapeHtml(title)}</span>
         <span class="menu-acc-meta">
@@ -134,44 +123,6 @@ function renderTopMenuDrawerContent() {
       </div>
     </section>`
   }
-
-  const categoriesBody = `<div class="menu-member-grid" role="group" aria-label="Chọn mục kỷ niệm">
-      ${[
-        ['all', 'Tất cả'],
-        ['solo', 'Bản thân'],
-        ['family', 'Gia đình'],
-        ['friends', 'Bạn bè'],
-        ['couple', 'Cặp đôi'],
-        ['pets', 'Thú cưng'],
-      ]
-        .map(([catKey, catLabel]) => {
-          const cnt =
-            catKey === 'all'
-              ? st.projects.length
-              : st.projects.filter((p) => p.category === catKey).length
-          const isSelected = activeCat === catKey
-          return `<button type="button" class="menu-member-btn" data-menu-cat="${catKey}" aria-pressed="${isSelected}">
-            <span>${catLabel}</span>
-            <span class="menu-cat-count">${cnt}</span>
-          </button>`
-        })
-        .join('')}
-    </div>
-    <div class="menu-sort-row" role="group" aria-label="Sắp xếp theo thời gian">
-      <span>Sắp xếp:</span>
-      <div class="menu-sort-btns">
-        <button type="button" data-set-sort="newest" aria-pressed="${getActiveSortOrder() === 'newest'}">Mới → Cũ</button>
-        <button type="button" data-set-sort="oldest" aria-pressed="${getActiveSortOrder() === 'oldest'}">Cũ → Mới</button>
-      </div>
-    </div>
-    ${
-      hiddenCount > 0
-        ? `<div class="menu-member-stats">
-            <button type="button" class="menu-link-btn" data-toggle-hidden-panel>${hiddenCount} bài đang ẩn</button>
-          </div>`
-        : ''
-    }
-    <a href="#circle" class="menu-link-btn">Vòng tròn liên kết &amp; quyền chia sẻ →</a>`
 
   const timerStyle = prefs.timerStyle || 'flip'
   const editingTimer = st.editingTimerId
@@ -369,31 +320,41 @@ function renderTopMenuDrawerContent() {
     </div>
     <p class="menu-hint">Thiết lập được lưu riêng cho trang ${escapeHtml(active.name)}.</p>`
 
+  const schemePref = st.colorSchemePref || 'dark'
+  const schemeSummary =
+    schemePref === 'light' ? 'Sáng' : schemePref === 'system' ? 'Theo trình duyệt' : 'Tối'
+  const schemeBody = `<div class="menu-scheme-grid" role="group" aria-label="Chọn giao diện hiển thị">
+      <button type="button" class="menu-scheme-btn" data-color-scheme-pick="dark" aria-pressed="${schemePref === 'dark'}">
+        <strong>Tối</strong>
+        <small>Mặc định</small>
+      </button>
+      <button type="button" class="menu-scheme-btn" data-color-scheme-pick="light" aria-pressed="${schemePref === 'light'}">
+        <strong>Sáng</strong>
+        <small>Thanh lịch</small>
+      </button>
+      <button type="button" class="menu-scheme-btn" data-color-scheme-pick="system" aria-pressed="${schemePref === 'system'}">
+        <strong>Theo trình duyệt</strong>
+        <small>Tự động</small>
+      </button>
+    </div>
+    <p class="menu-hint">Đồng bộ xuyên suốt mọi trang (Trang chủ, Mục lục, Đăng ảnh, Liên kết) và lưu lại cho lần truy cập sau.</p>`
+
+  const appearanceGroupBody = `<div class="menu-acc-nested-group">
+      ${accordion('colorScheme', 'Chế độ Sáng / Tối', schemeSummary, 'Chọn giao diện hiển thị', schemeBody, 'menu-acc-nested')}
+      ${accordion('timers', 'Đồng hồ mốc thời gian', activeTimerCount > 0 ? 'Đang hiện 1 mốc' : 'Chưa chọn', 'Đồng hồ mốc thời gian', timersBody, 'menu-acc-nested')}
+      ${accordion('audio', 'Nhạc nền mặc định', audioSummary, 'Nhạc nền', audioBody, 'menu-acc-nested')}
+      ${accordion('particles', 'Hiệu ứng hạt bay', particleSummary, 'Hiệu ứng hạt bay', particlesBody, 'menu-acc-nested')}
+      ${accordion('background', 'Ảnh nền & Độ tối / mờ', bgSummary, 'Thay ảnh nền', bgBody, 'menu-acc-nested')}
+      ${accordion('appearance', 'Màu sắc & Cỡ tiêu đề', appearanceSummary, 'Sửa giao diện', appearanceBody, 'menu-acc-nested')}
+    </div>`
+
+  const appearanceGroupSummary = `${schemeSummary}${activeTimerCount > 0 ? ' · 1 đồng hồ' : ''}`
+
   return `<div class="top-menu-head">
       <h2>Menu</h2>
       <button type="button" class="top-menu-close" data-close-top-menu aria-label="Đóng menu" title="Đóng"><span class="menu-close-x" aria-hidden="true"><i></i><i></i></span></button>
     </div>
     <div class="top-menu-body">
-      <section class="menu-section menu-section-nav" aria-label="Lối tắt khác">
-        <div class="menu-section-head">
-          <h3>Lối tắt</h3>
-          <span>${escapeHtml(active.name)}</span>
-        </div>
-        <div class="menu-nav-grid" role="navigation" aria-label="Lối tắt khác">
-          <a href="#circle" class="menu-nav-link"${st.page === 'circle' ? ' aria-current="page"' : ''}>Vòng tròn liên kết</a>
-          <a href="#index" class="menu-nav-link"${st.page === 'index' ? ' aria-current="page"' : ''}>Mục lục &amp; Tìm kiếm</a>
-          <a href="#about" class="menu-nav-link"${st.page === 'about' ? ' aria-current="page"' : ''}>Câu chuyện Lưu Kỷ Niệm</a>
-          <a href="#contact" class="menu-nav-link"${st.page === 'contact' ? ' aria-current="page"' : ''}>Lưu bút</a>
-          ${
-            st.sampleMode
-              ? '<button type="button" class="menu-nav-link" data-exit-sample aria-pressed="true">Thoát trang mẫu</button>'
-              : st.hasUserAlbums
-                ? '<button type="button" class="menu-nav-link" data-enter-sample aria-pressed="false">Xem trang mẫu</button>'
-                : ''
-          }
-        </div>
-      </section>
-
       <section class="menu-section menu-section-account" aria-label="Tài khoản">
         <div class="menu-section-head">
           <h3>Tài khoản</h3>
@@ -440,6 +401,10 @@ function renderTopMenuDrawerContent() {
                 </div>
               </div>`
         }
+        <a href="#about" class="menu-account-about-link"${st.page === 'about' ? ' aria-current="page"' : ''}>
+          <span>Câu chuyện Lưu Kỷ Niệm</span>
+          <span aria-hidden="true">→</span>
+        </a>
       </section>
       ${
         context.getFeature('legal')?.isBillingEnabled?.() === true
@@ -452,35 +417,46 @@ function renderTopMenuDrawerContent() {
             </button>`
           : ''
       }
-      ${(() => {
-        const schemePref = st.colorSchemePref || 'dark'
-        const schemeSummary =
-          schemePref === 'light' ? 'Sáng' : schemePref === 'system' ? 'Theo trình duyệt' : 'Tối'
-        const schemeBody = `<div class="menu-scheme-grid" role="group" aria-label="Chọn giao diện hiển thị">
-            <button type="button" class="menu-scheme-btn" data-color-scheme-pick="dark" aria-pressed="${schemePref === 'dark'}">
-              <strong>Tối</strong>
-              <small>Mặc định</small>
-            </button>
-            <button type="button" class="menu-scheme-btn" data-color-scheme-pick="light" aria-pressed="${schemePref === 'light'}">
-              <strong>Sáng</strong>
-              <small>Thanh lịch</small>
-            </button>
-            <button type="button" class="menu-scheme-btn" data-color-scheme-pick="system" aria-pressed="${schemePref === 'system'}">
-              <strong>Theo trình duyệt</strong>
-              <small>Tự động</small>
-            </button>
+      <section class="menu-section menu-section-nav" aria-label="Điều hướng và dữ liệu">
+        <div class="menu-section-head">
+          <h3>Điều hướng &amp; Dữ liệu</h3>
+          <span>${escapeHtml(active.name)}</span>
+        </div>
+        <div class="menu-nav-grid" role="navigation" aria-label="Điều hướng nhanh">
+          <a href="#index" class="menu-nav-link"${st.page === 'index' ? ' aria-current="page"' : ''}>Mục lục &amp; Tìm kiếm</a>
+          <a href="#circle" class="menu-nav-link"${st.page === 'circle' ? ' aria-current="page"' : ''}>Vòng tròn liên kết</a>
+          <a href="#contact" class="menu-nav-link"${st.page === 'contact' ? ' aria-current="page"' : ''}>Lưu bút</a>
+          ${
+            hiddenCount > 0
+              ? `<button type="button" class="menu-nav-link" data-toggle-hidden-panel>${hiddenCount} bài đang ẩn</button>`
+              : ''
+          }
+          ${
+            st.sampleMode
+              ? '<button type="button" class="menu-nav-link" data-exit-sample aria-pressed="true">Thoát trang mẫu</button>'
+              : st.hasUserAlbums
+                ? '<button type="button" class="menu-nav-link" data-enter-sample aria-pressed="false">Xem trang mẫu</button>'
+                : ''
+          }
+        </div>
+        <div class="menu-backup-box" aria-label="Sao lưu và khôi phục dữ liệu">
+          <div class="menu-backup-head">
+            <strong>Sao lưu &amp; Khôi phục</strong>
+            <small>Xuất / nhập toàn bộ album, liên kết &amp; lưu bút (.json).</small>
           </div>
-          <p class="menu-hint">Đồng bộ xuyên suốt mọi trang (Trang chủ, Mục lục, Đăng ảnh, Liên kết) và lưu lại cho lần truy cập sau.</p>`
-        return `<div class="menu-acc-group">
-          ${accordion('colorScheme', 'Giao diện hiển thị', schemeSummary, 'Chọn giao diện hiển thị', schemeBody)}
-          ${accordion('categories', 'Mục kỷ niệm', activeCatLabel, 'Các mục kỷ niệm', categoriesBody)}
-          ${accordion('timers', 'Đồng hồ mốc', activeTimerCount > 0 ? 'Đang hiện 1 mốc' : 'Chưa chọn', 'Đồng hồ mốc thời gian', timersBody)}
-          ${accordion('audio', 'Nhạc nền', audioSummary, 'Nhạc nền', audioBody)}
-          ${accordion('particles', 'Hiệu ứng hạt bay', particleSummary, 'Hiệu ứng hạt bay', particlesBody)}
-          ${accordion('background', 'Ảnh nền', bgSummary, 'Thay ảnh nền', bgBody)}
-          ${accordion('appearance', 'Màu sắc & Cỡ chữ', appearanceSummary, 'Sửa giao diện', appearanceBody)}
-        </div>`
-      })()}
+          <div class="menu-btn-row">
+            <button type="button" class="menu-btn-outline" data-export-backup>Tải sao lưu (.json)</button>
+            <label class="menu-file-label">
+              Khôi phục từ tệp
+              <input type="file" accept="application/json,.json" data-import-backup hidden />
+            </label>
+          </div>
+          <p class="menu-backup-status" role="status" data-backup-status></p>
+        </div>
+      </section>
+      <div class="menu-acc-group">
+        ${accordion('appearanceGroup', 'Tùy chỉnh giao diện', appearanceGroupSummary, 'Tùy chỉnh giao diện chung', appearanceGroupBody)}
+      </div>
     </div>`
 }
 
@@ -795,7 +771,7 @@ function renderCirclePage() {
     <div class="circle-tab-panel" role="tabpanel">
       ${activeTab === 'mine' ? minePanel : activeTab === 'shared' ? sharedPanel : friendsPanel}
     </div>
-  </section><footer><a href="#work">${grid} Về trang chủ ${escapeHtml(active.name)}</a><a href="#about">Câu chuyện chung ${jump}</a></footer>`
+  </section><footer><a href="#work">${grid} Về trang chủ ${escapeHtml(active.name)}</a></footer>`
 }
 
 

@@ -49,7 +49,7 @@ export function init(context) {
   const num = (n) => env().num(n)
   const arr = '<svg class="arr" viewBox="0 0 42 27" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M0 13.5H39M26 1l13 12.5L26 26"/></svg>'
   const grid = '<svg width="17" height="17" viewBox="0 0 17 17" fill="currentColor" aria-hidden="true"><path d="M0 0h7v7H0zM10 0h7v7h-7zM0 10h7v7H0zM10 10h7v7h-7z"/></svg>'
-  const footer = '<footer><a href="#index">' + grid + ' Mục lục</a><a href="#about">Câu chuyện</a><a href="#post">+ Tạo mới <span class="up"></span></a></footer>'
+  const footer = '<footer><a href="#work">Về trang chủ</a><a href="#post">+ Tạo mới <span class="up"></span></a></footer>'
 
   // Live getters mapped to appState service
   const stateProxy = {
@@ -480,7 +480,6 @@ function homeSpreads() {
           <button type="button" class="view-mode-btn is-active" data-set-view-mode="classic" aria-pressed="true">Tạp chí</button>
           <button type="button" class="view-mode-btn" data-open-tiktok-feed aria-pressed="false">Xem vuốt</button>
         </div>
-        <a href="#index" class="shelf-index-link" aria-label="Mở mục lục và tìm kiếm">${grid} Tìm kiếm</a>
       </div>
     </div>
     ${renderHiddenDrawer()}
@@ -835,7 +834,7 @@ function about() {
       <div class="reel">
         <p class="copy">Chúng ta thường chỉ in ảnh vào những dịp thật lớn, rồi quên mất rằng những khoảnh khắc làm nên hạnh phúc lại chính là chuyến đi thanh xuân, đôi tay tần tảo của người thân hay tiếng cười hết cỡ bên bạn bè.</p>
         <p class="copy">Cơ chế đồng thuận giúp gia đình và bạn bè thoải mái chia sẻ mà không lo xâm phạm sự riêng tư: ai đăng người ấy giữ quyền chia sẻ, ai xem người ấy giữ quyền hiển thị trên trang mình.</p>
-        <p class="copy">Khi muốn cất giữ lâu dài, bạn có thể xuất tệp sao lưu JSON gồm đầy đủ album, thành viên, liên kết và danh sách ẩn/hiện ngay trong mục Đăng ảnh.</p>
+        <p class="copy">Khi muốn cất giữ lâu dài, bạn có thể xuất tệp sao lưu JSON gồm đầy đủ album, thành viên, liên kết và danh sách ẩn/hiện ngay trong Menu Cá nhân.</p>
       </div>
       ${photo(IMAGES.p9, 'Người cha cười rạng rỡ công kênh con nhỏ trên vai.', 'Nơi mọi câu chuyện luôn bắt đầu / Gia đình')}
     </section>
@@ -921,7 +920,7 @@ function about() {
     <div class="reel">
       <p class="copy">Chúng ta thường chỉ in ảnh vào những dịp thật lớn, rồi quên mất rằng những khoảnh khắc làm nên hạnh phúc lại chính là bữa cơm nhà, ly cà phê sáng hay cái nắm tay giữa trời se lạnh.</p>
       <p class="copy">Cơ chế đồng thuận giúp gia đình và bạn bè thoải mái chia sẻ mà không lo xâm phạm sự riêng tư: ai đăng người ấy giữ quyền chia sẻ, ai xem người ấy giữ quyền hiển thị trên trang mình.</p>
-      <p class="copy">Khi muốn cất giữ lâu dài, bạn có thể xuất tệp sao lưu JSON gồm đầy đủ album, thành viên, liên kết và danh sách ẩn/hiện ngay trong mục Đăng ảnh.</p>
+      <p class="copy">Khi muốn cất giữ lâu dài, bạn có thể xuất tệp sao lưu JSON gồm đầy đủ album, thành viên, liên kết và danh sách ẩn/hiện ngay trong Menu Cá nhân.</p>
     </div>
     ${
       coverAlbum?.cover
@@ -1078,7 +1077,7 @@ function contact(notes = []) {
       </div>
       <div class="notes-grid" data-notes-grid>${renderGuestbookCards(notes)}</div>
     </section>
-  </article><footer><a href="#index">${grid} Mục lục</a><a href="#about">Câu chuyện</a><a href="#post">+ Tạo mới ${jump}</a></footer>`
+  </article><footer><a href="#work">${grid} Về trang chủ</a><a href="#post">+ Tạo mới ${jump}</a></footer>`
 }
 
 

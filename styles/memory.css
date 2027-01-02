@@ -2421,7 +2421,7 @@ body[data-page='circle'] .brand img {
 /* Account card inside top menu drawer */
 .menu-section-account {
   padding-bottom: 0.9em;
-  border-bottom: 1.5px solid rgba(255, 255, 255, 0.2);
+  border-bottom: 1px solid color-mix(in srgb, var(--color) 16%, transparent);
 }
 .menu-account-card {
   display: grid;

@@ -774,23 +774,9 @@ function renderStudioPage() {
       <div class="studio-editor-col">${formBody}</div>
       <aside class="preview-sticky studio-preview-col" data-studio-preview>${studioPreviewHtml()}</aside>
     </div>
-    <div class="backup-box">
-      <div>
-        <h3>Sao lưu &amp; Khôi phục</h3>
-        <p>Tải toàn bộ album, thành viên, liên kết hai chiều, danh sách ẩn/hiện và lời lưu bút dưới dạng tệp JSON.</p>
-      </div>
-      <div class="backup-actions">
-        <button type="button" data-export-backup>Tải bản sao lưu (.json)</button>
-        <label>
-          Khôi phục từ tệp
-          <input type="file" accept="application/json,.json" data-import-backup hidden />
-        </label>
-      </div>
-    </div>
-    <p class="studio-status" role="status" data-backup-status></p>
     <div class="studio-toast" data-studio-toast role="status" aria-live="polite" hidden></div>
     <button type="button" class="studio-floating-submit" data-studio-floating-submit aria-hidden="true" tabindex="-1">${isEdit ? 'Lưu thay đổi album' : isAppend ? 'Thêm vào album đã chọn' : st.isLoggedIn ? 'Đăng album kỷ niệm' : 'Xem trang của bạn'}</button>
-  </section><footer><a href="#index">${grid} Mục lục</a><a href="#about">Câu chuyện ${jump}</a></footer>`
+  </section><footer><a href="#work">${grid} Về trang chủ ${jump}</a></footer>`
 }
 
 let floatingObserver = null

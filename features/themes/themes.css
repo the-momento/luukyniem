@@ -3349,3 +3349,98 @@ html[data-color-scheme='light'] .sample-mode-banner button:hover {
   border-color: #2b2620;
 }
 
+/* Reorganized Menu Drawer: Account About link, Backup box & Nested Appearance accordion */
+.menu-account-about-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 10px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--color) 16%, transparent);
+  background: color-mix(in srgb, var(--color) 4%, transparent);
+  color: var(--color);
+  font: 600 13.5px / 1.2 'Be Vietnam Pro', system-ui, sans-serif;
+  text-decoration: none;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.menu-account-about-link:hover {
+  background: color-mix(in srgb, var(--color) 10%, transparent);
+  border-color: color-mix(in srgb, var(--color) 32%, transparent);
+}
+.menu-account-about-link[aria-current='page'] {
+  background: var(--color);
+  color: var(--surface);
+  border-color: var(--color);
+}
+
+.menu-backup-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--color) 16%, transparent);
+  background: color-mix(in srgb, var(--color) 4%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.menu-backup-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.menu-backup-head strong {
+  font: 600 13.5px / 1.25 'Be Vietnam Pro', system-ui, sans-serif;
+  color: var(--color);
+}
+.menu-backup-head small {
+  font: 400 12px / 1.35 'Be Vietnam Pro', system-ui, sans-serif;
+  color: color-mix(in srgb, var(--color) 70%, transparent);
+}
+.menu-backup-box .menu-btn-outline,
+.menu-backup-box .menu-file-label {
+  min-height: 44px;
+}
+.menu-backup-status {
+  margin: 0;
+  font: 500 12.5px / 1.35 'Be Vietnam Pro', system-ui, sans-serif;
+  color: color-mix(in srgb, var(--color) 85%, transparent);
+}
+.menu-backup-status:empty {
+  display: none;
+}
+
+.menu-acc-group > .menu-acc:only-child:not(.is-open) > .menu-acc-trigger {
+  border-radius: 10.5px;
+}
+.menu-acc-group > .menu-acc:only-child.is-open > .menu-acc-trigger {
+  border-radius: 10.5px 10.5px 0 0;
+}
+.menu-acc-nested-group {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid color-mix(in srgb, var(--color) 14%, transparent);
+  border-radius: 10px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color) 2%, var(--surface));
+}
+.menu-acc.menu-acc-nested > .menu-acc-trigger {
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 0;
+}
+.menu-acc.menu-acc-nested > .menu-acc-trigger .menu-acc-title {
+  font-size: 13px;
+}
+.menu-acc.menu-acc-nested.is-open > .menu-acc-panel > .menu-acc-inner {
+  padding: 4px 12px 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-account-about-link {
+    transition: none;
+  }
+}
+
+
