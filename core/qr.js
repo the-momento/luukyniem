@@ -452,16 +452,56 @@ export function qrToPngDataUrl(text, options = {}) {
   return canvas.toDataURL('image/png')
 }
 
-/**
- * Tải mã QR về máy dưới dạng ảnh PNG sắc nét.
- */
-export function downloadQrPng(text, filename = 'luukyniem-qr.png', options = {}) {
-  const dataUrl = qrToPngDataUrl(text, { size: 720, quietZone: 4, ...options })
+function isInAppWebView() {
+  if (typeof navigator === 'undefined') return false
+  const ua = String(navigator.userAgent || '')
+  return /Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\/|MicroMessenger/i.test(ua)
+}
+
+function dataUrlToBlob(dataUrl) {
+  const parts = String(dataUrl || '').split(',')
+  if (parts.length < 2) return null
+  const mimeMatch = /data:([^;]+);/.exec(parts[0])
+  const mime = mimeMatch ? mimeMatch[1] : 'image/png'
+  const bin = atob(parts[1])
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i)
+  return new Blob([bytes], { type: mime })
+}
+
+function triggerAnchorDownload(href, downloadName) {
   const a = document.createElement('a')
-  a.href = dataUrl
-  a.download = filename.endsWith('.png') ? filename : `${filename}.png`
+  a.href = href
+  a.download = downloadName
+  a.rel = 'noopener'
+  a.style.display = 'none'
   document.body.appendChild(a)
   a.click()
-  a.remove()
+  setTimeout(() => a.remove(), 200)
+}
+
+/**
+ * Tải mã QR về máy dưới dạng ảnh PNG sắc nét.
+ * Trên Zalo/Messenger/Instagram in-app browser ưu tiên bảng chia sẻ/lưu ảnh gốc nếu trình duyệt hỗ trợ.
+ */
+export function downloadQrPng(text, filename = 'luukyniem-qr.png', options = {}) {
+  const safeName = filename.endsWith('.png') ? filename : `${filename}.png`
+  const dataUrl = qrToPngDataUrl(text, { size: 720, quietZone: 4, ...options })
+  if (typeof document === 'undefined') return dataUrl
+
+  if (isInAppWebView() && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File === 'function') {
+    const blob = dataUrlToBlob(dataUrl)
+    if (blob) {
+      const file = new File([blob], safeName, { type: 'image/png' })
+      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: 'Mã QR Lưu Kỷ Niệm' }).catch(() => {
+          triggerAnchorDownload(dataUrl, safeName)
+        })
+        return dataUrl
+      }
+    }
+  }
+
+  triggerAnchorDownload(dataUrl, safeName)
   return dataUrl
 }

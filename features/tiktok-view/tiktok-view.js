@@ -4,6 +4,15 @@
 // - Chuyển Album bằng vuốt ngang (hé lộ tên album kế) hoặc Album Pill + Bottom Sheet Drawer
 
 import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
+import {
+  buildYouTubeEmbedUrl,
+  formatAlbumMediaBadge,
+  getAlbumExcerpt,
+  getAlbumMediaCounts,
+  getAlbumVisualCover,
+  getMediaPosterSrc,
+  inferMediaType,
+} from '../../core/media.js'
 import { createEffectsController } from './tiktok-effects.js'
 import {
   buildStoryData,
@@ -78,12 +87,17 @@ function buildAlbumSlides(album) {
   const slides = []
 
   const pushSlide = (item) => {
+    const type = inferMediaType(item)
     const src = cleanMediaSrc(item?.src)
-    if (!src || seen.has(src)) return
-    seen.add(src)
+    const poster = cleanMediaSrc(getMediaPosterSrc(item))
+    const key = `${type}:${src || poster}`
+    if (!src || seen.has(key)) return
+    seen.add(key)
     slides.push({
+      type,
       src,
-      alt: String(item?.alt || item?.caption || album?.title || 'Ảnh kỷ niệm').trim(),
+      poster,
+      alt: String(item?.alt || item?.caption || album?.title || 'Kỷ niệm').trim(),
       caption: String(item?.caption || '').trim(),
       credit: String(item?.credit || '').trim(),
     })
@@ -93,19 +107,25 @@ function buildAlbumSlides(album) {
     if (ph && typeof ph === 'object') pushSlide(ph)
   }
 
-  const coverSrc = cleanMediaSrc(album?.cover)
-  if (coverSrc && !seen.has(coverSrc)) {
-    slides.unshift({
-      src: coverSrc,
-      alt: String(album?.alt || album?.title || 'Ảnh bìa').trim(),
-      caption: '',
-      credit: '',
-    })
+  if (!slides.length) {
+    const coverSrc = cleanMediaSrc(album?.cover)
+    if (coverSrc) {
+      slides.push({
+        type: 'image',
+        src: coverSrc,
+        poster: '',
+        alt: String(album?.alt || album?.title || 'Ảnh bìa').trim(),
+        caption: '',
+        credit: '',
+      })
+    }
   }
 
   if (!slides.length) {
     slides.push({
+      type: 'text',
       src: '',
+      poster: '',
       alt: String(album?.title || 'Kỷ niệm'),
       caption: '',
       credit: '',
@@ -116,8 +136,8 @@ function buildAlbumSlides(album) {
 }
 
 function getAlbumMetaSubtitle(entry) {
-  const count = entry.slides.filter((s) => Boolean(s.src)).length
-  const parts = [`${count || entry.slides.length} ảnh`]
+  const counts = getAlbumMediaCounts(entry.album)
+  const parts = [formatAlbumMediaBadge(counts)]
   const cat =
     String(entry.album?.categoryLabel || '').trim() || CATEGORY_LABELS[entry.album?.category] || ''
   if (cat) parts.push(cat)
@@ -152,6 +172,16 @@ function createViewer(context) {
       session.animEndTimer = 0
     }
 
+    session.root.querySelectorAll('video').forEach((v) => {
+      try {
+        v.pause()
+        v.removeAttribute('src')
+        v.load()
+      } catch {
+        // ignore
+      }
+    })
+    session.root.querySelectorAll('iframe').forEach((f) => f.remove())
     session.storyCtrl?.destroy()
     session.effectsCtrl?.destroy()
     session.cleanupListeners()
@@ -189,7 +219,7 @@ function createViewer(context) {
 
     const preparedAlbums = albums.map((album) => {
       const slides = buildAlbumSlides(album)
-      const thumb = cleanMediaSrc(album?.cover) || slides[0]?.src || ''
+      const thumb = cleanMediaSrc(getAlbumVisualCover(album)) || (slides[0]?.type === 'image' ? slides[0].src : slides[0]?.poster || '')
       return { album, slides, thumb }
     })
 
@@ -211,14 +241,54 @@ function createViewer(context) {
 
     const columnsHtml = preparedAlbums
       .map((entry, aIdx) => {
+        const album = entry.album || {}
+        const catText = String(album.categoryLabel || CATEGORY_LABELS[album.category] || 'Kỷ niệm')
+        const pvFont = ['editorial', 'modern', 'hand'].includes(album.fontStyle) ? album.fontStyle : 'editorial'
+        const pvSize = ['sm', 'md', 'lg'].includes(album.textSize) ? album.textSize : 'md'
         const slidesHtml = entry.slides
           .map((sl, pIdx) => {
             const topPct = pIdx * 100
-            if (!sl.src) {
-              return `<div class="ttv-slide" data-album-idx="${aIdx}" data-photo-idx="${pIdx}" style="top:${topPct}%"><div class="ttv-slide-fallback">Album chưa có ảnh hiển thị</div></div>`
+            if (sl.type === 'text' || !sl.src) {
+              const storyParas = String(album.story || album.lead || '').trim()
+                .split(/\n{2,}/)
+                .filter(Boolean)
+                .map((para) => `<p>${escapeHtml(para).replace(/\n/g, '<br>')}</p>`)
+                .join('')
+              const excerpt = storyParas || (getAlbumExcerpt(album, 320) ? `<p>${escapeHtml(getAlbumExcerpt(album, 320))}</p>` : '')
+              return `<div class="ttv-slide is-text-slide" data-album-idx="${aIdx}" data-photo-idx="${pIdx}" style="top:${topPct}%; --card-surface: ${escapeHtml(album.surface || '#1f1c18')}; --card-color: ${escapeHtml(album.color || '#fffdf4')}">
+                <div class="ttv-letter-card" data-font-style="${pvFont}" data-text-size="${pvSize}">
+                  <span class="ttv-letter-kicker">Thư tay · ${escapeHtml(catText)}</span>
+                  <h2 class="ttv-letter-title">${escapeHtml(album.title || 'Kỷ niệm')}</h2>
+                  ${album.lead && album.lead !== album.title ? `<p class="ttv-letter-lead">${escapeHtml(album.lead)}</p>` : ''}
+                  ${excerpt ? `<div class="ttv-letter-body">${excerpt}</div>` : ''}
+                  ${album.quote ? `<blockquote class="ttv-letter-quote">“${escapeHtml(album.quote)}”</blockquote>` : ''}
+                </div>
+              </div>`
             }
             const safeSrc = escapeHtml(sl.src)
+            const safePoster = escapeHtml(sl.poster || '')
             const safeAlt = escapeHtml(sl.alt)
+            if (sl.type === 'embed') {
+              return `<div class="ttv-slide is-video-slide is-embed-slide" data-album-idx="${aIdx}" data-photo-idx="${pIdx}" style="top:${topPct}%">
+                ${safePoster ? `<img class="ttv-blur-bg" data-src="${safePoster}" alt="" aria-hidden="true" draggable="false" decoding="async" />` : ''}
+                <div class="ttv-main-frame ttv-embed-frame" data-ttv-embed-box="${safeSrc}" data-embed-title="${safeAlt}">
+                  ${safePoster ? `<img class="ttv-main-img ttv-embed-poster" data-src="${safePoster}" alt="${safeAlt}" draggable="false" decoding="async" />` : ''}
+                  <button type="button" class="ttv-embed-play-btn" data-ttv-play-embed="${safeSrc}" data-embed-title="${safeAlt}" aria-label="Phát video YouTube ${safeAlt}">
+                    <span class="ttv-play-circle" aria-hidden="true">▶</span>
+                    <span>Phát YouTube</span>
+                  </button>
+                </div>
+              </div>`
+            }
+            if (sl.type === 'video') {
+              return `<div class="ttv-slide is-video-slide" data-album-idx="${aIdx}" data-photo-idx="${pIdx}" style="top:${topPct}%">
+                ${safePoster ? `<img class="ttv-blur-bg" data-src="${safePoster}" alt="" aria-hidden="true" draggable="false" decoding="async" />` : ''}
+                <div class="ttv-main-frame ttv-video-frame">
+                  <video class="ttv-main-video" data-src="${safeSrc}"${safePoster ? ` poster="${safePoster}"` : ''} playsinline webkit-playsinline loop muted preload="metadata" aria-label="${safeAlt}"></video>
+                  <button type="button" class="ttv-video-sound-btn" data-ttv-video-sound aria-label="Bật hoặc tắt tiếng video" aria-pressed="false">🔇</button>
+                </div>
+              </div>`
+            }
             return `<div class="ttv-slide" data-album-idx="${aIdx}" data-photo-idx="${pIdx}" style="top:${topPct}%">
               <img class="ttv-blur-bg" data-src="${safeSrc}" alt="" aria-hidden="true" draggable="false" decoding="async" />
               <div class="ttv-main-frame">
@@ -426,6 +496,63 @@ function createViewer(context) {
       }
     }
 
+    function syncSlideVideos() {
+      const curA = session.albumIndex
+      const curP = session.photoIndex
+      let activeHasUnmutedVideo = false
+      root.querySelectorAll('.ttv-slide').forEach((slideEl) => {
+        const isCurrent =
+          Number(slideEl.dataset.albumIdx) === curA && Number(slideEl.dataset.photoIdx) === curP
+        const video = slideEl.querySelector('.ttv-main-video')
+        if (video) {
+          if (isCurrent) {
+            const targetSrc = video.dataset.src || ''
+            if (targetSrc && video.getAttribute('src') !== targetSrc) {
+              video.setAttribute('src', targetSrc)
+              video.load()
+            }
+            if (!video.muted) activeHasUnmutedVideo = true
+            video.play().catch(() => {})
+          } else {
+            try {
+              video.pause()
+            } catch {
+              // ignore
+            }
+            video.muted = true
+            const sBtn = slideEl.querySelector('[data-ttv-video-sound]')
+            if (sBtn) {
+              sBtn.setAttribute('aria-pressed', 'false')
+              sBtn.textContent = '🔇'
+            }
+          }
+        }
+        const embedBox = slideEl.querySelector('[data-ttv-embed-box]')
+        if (embedBox && !isCurrent && embedBox.classList.contains('is-playing')) {
+          const rawUrl = embedBox.dataset.ttvEmbedBox || ''
+          const title = embedBox.dataset.embedTitle || 'Video YouTube'
+          embedBox.querySelector('iframe')?.remove()
+          embedBox.classList.remove('is-playing')
+          const btn = embedBox.querySelector('[data-ttv-play-embed]')
+          if (!btn && rawUrl) {
+            const restoreBtn = document.createElement('button')
+            restoreBtn.type = 'button'
+            restoreBtn.className = 'ttv-embed-play-btn'
+            restoreBtn.dataset.ttvPlayEmbed = rawUrl
+            restoreBtn.dataset.embedTitle = title
+            restoreBtn.setAttribute('aria-label', `Phát video YouTube ${title}`)
+            restoreBtn.innerHTML = '<span class="ttv-play-circle" aria-hidden="true">▶</span><span>Phát YouTube</span>'
+            embedBox.appendChild(restoreBtn)
+          } else if (btn) {
+            btn.hidden = false
+          }
+        } else if (embedBox && isCurrent && embedBox.classList.contains('is-playing')) {
+          activeHasUnmutedVideo = true
+        }
+      })
+      session.effectsCtrl?.setPausedForZoom(activeHasUnmutedVideo || session.drawerOpen)
+    }
+
     function updateLazyWindow() {
       const curA = session.albumIndex
       const curP = session.photoIndex
@@ -452,6 +579,7 @@ function createViewer(context) {
           else releaseImg(blurImg)
         })
       }
+      syncSlideVideos()
     }
 
     function syncIndicatorsAndPill() {
@@ -861,6 +989,43 @@ function createViewer(context) {
         // Gọi trực tiếp trong click handler để Safari iOS cho phép requestPermission()
         session.effectsCtrl?.toggleGyro()
         scheduleControlsAutoHide()
+        return
+      }
+      const soundBtn = e.target.closest('[data-ttv-video-sound]')
+      if (soundBtn) {
+        e.stopPropagation()
+        const video = soundBtn.closest('.ttv-video-frame')?.querySelector('.ttv-main-video')
+        if (video) {
+          const nextMuted = !video.muted
+          video.muted = nextMuted
+          soundBtn.setAttribute('aria-pressed', nextMuted ? 'false' : 'true')
+          soundBtn.textContent = nextMuted ? '🔇' : '🔊'
+          if (!nextMuted) {
+            session.effectsCtrl?.setPausedForZoom(true)
+            video.play().catch(() => {})
+          } else {
+            session.effectsCtrl?.setPausedForZoom(session.drawerOpen)
+          }
+        }
+        return
+      }
+      const embedPlayBtn = e.target.closest('[data-ttv-play-embed]')
+      if (embedPlayBtn) {
+        e.stopPropagation()
+        const embedSrc = buildYouTubeEmbedUrl(embedPlayBtn.dataset.ttvPlayEmbed, { autoplay: true })
+        const box = embedPlayBtn.closest('[data-ttv-embed-box]')
+        if (embedSrc && box) {
+          session.effectsCtrl?.setPausedForZoom(true)
+          const iframe = document.createElement('iframe')
+          iframe.src = embedSrc
+          iframe.title = embedPlayBtn.dataset.embedTitle || 'Video YouTube'
+          iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
+          iframe.allowFullscreen = true
+          iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin')
+          box.classList.add('is-playing')
+          embedPlayBtn.remove()
+          box.appendChild(iframe)
+        }
         return
       }
       if (e.target.closest('[data-ttv-audio]')) {

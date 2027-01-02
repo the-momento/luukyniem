@@ -139,6 +139,8 @@ service cloud.firestore {
       return item is map
         && item.keys().size() <= 12
         && (!('src' in item) || isSafeMediaUrl(item.src))
+        && (!('type' in item) || item.type in ['image', 'video', 'embed'])
+        && (!('poster' in item) || isSafeMediaUrl(item.poster))
         && (!('caption' in item) || (item.caption is string && item.caption.size() <= 200))
         && (!('alt' in item) || (item.alt is string && item.alt.size() <= 200))
         && (!('media' in item) || item.media == null || isValidMediaMap(item.media));

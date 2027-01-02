@@ -654,6 +654,11 @@ body[data-guest-view='1'] .skn-cookie-banner {
   display: none !important;
 }
 
+body.is-top-menu-open .skn-cookie-banner {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .skn-cookie-inner {
   max-width: 1280px;
   margin: 0 auto;
@@ -765,7 +770,9 @@ html.has-guest-unbox body {
   z-index: 99990;
   display: grid;
   place-items: center;
-  padding: clamp(20px, 5vw, 40px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: max(20px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   background: #0c0c0f;
   color: #fffdf4;
   opacity: 1;
@@ -829,6 +836,8 @@ html.has-guest-unbox body {
   line-height: 1.24;
   letter-spacing: -0.01em;
   color: #fffdf4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .guest-unbox-audio-hint {

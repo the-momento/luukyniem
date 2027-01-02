@@ -1,5 +1,12 @@
 // Shared editorial sections for album detail pages and the about/story page.
 import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
+import {
+  formatAlbumMediaBadge,
+  getAlbumMediaCounts,
+  getMediaPosterSrc,
+  inferMediaType,
+  isVideoLikeType,
+} from '../../core/media.js'
 
 export function init(context) {
   function fmtDate(val) {
@@ -27,21 +34,121 @@ export function init(context) {
     )
   }
 
+  function formatStoryParagraphs(rawText) {
+    const clean = String(rawText || '').trim()
+    if (!clean) return ''
+    return clean
+      .split(/\n{2,}/)
+      .map((para) => `<p>${escapeHtml(para).replace(/\n/g, '<br>')}</p>`)
+      .join('')
+  }
+
   function albumStoryBody(p, isOwner = true, helpers = {}) {
-    const gallery =
-      Array.isArray(p.gallery) && p.gallery.length
-        ? p.gallery
-        : [{ src: p.cover, caption: p.title, alt: p.alt || p.title }]
+    const rawGallery = Array.isArray(p.gallery) ? p.gallery : []
+    const gallery = rawGallery.length
+      ? rawGallery.filter((item) => item && (item.src || getMediaPosterSrc(item)))
+      : p.cover
+        ? [{ type: 'image', src: p.cover, caption: p.title, alt: p.alt || p.title }]
+        : []
+    const isTextOnly = gallery.length === 0
+    const counts = getAlbumMediaCounts({ ...p, gallery })
+    const sectionLabel = formatAlbumMediaBadge(counts)
 
     const isGuestView = Boolean(context.getService?.('appState')?.guestView)
-    const frameLabHtml = isGuestView ? '' : context.callFeature('proofs', 'frameLabSection', '', p)
+    const frameLabHtml = isGuestView || isTextOnly ? '' : context.callFeature('proofs', 'frameLabSection', '', p)
+
+    const gallerySectionHtml = isTextOnly && !isOwner
+      ? ''
+      : isTextOnly && isOwner
+        ? `<section class="memory-gallery-section is-empty-letter chapter" id="album-photos">
+            <div class="memory-gallery-head">
+              <div>
+                <span class="folio">Chế độ Thư tay · Chỉ có chữ</span>
+                <p class="empty-letter-note">Bạn có thể thêm ảnh hoặc video bất cứ lúc nào nếu muốn.</p>
+              </div>
+              <label class="add-inline-btn">
+                + Thêm ảnh / video
+                <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple data-add-to-album="${escapeHtml(p.id)}" hidden />
+              </label>
+            </div>
+          </section>`
+        : `<section class="memory-gallery-section chapter" id="album-photos">
+            <div class="memory-gallery-head">
+              <div>
+                <span class="folio">Bộ sưu tập · ${escapeHtml(sectionLabel)}</span>
+                <h2>Khoảnh khắc trong album</h2>
+              </div>
+              ${
+                isOwner
+                  ? `<label class="add-inline-btn">
+                      + Thêm ảnh / video
+                      <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple data-add-to-album="${escapeHtml(p.id)}" hidden />
+                    </label>`
+                  : p.allowPhotoReuse !== false
+                    ? `<a href="#post" class="add-inline-btn">+ Dùng lại ảnh ở trang đăng bài</a>`
+                    : ''
+              }
+            </div>
+            <div class="memory-grid">
+              ${gallery
+                .map((item, idx) => {
+                  const type = inferMediaType(item)
+                  const isVid = isVideoLikeType(type)
+                  const safeSrc = escapeHtml(sanitizeUrl(item.src || ''))
+                  const safePoster = escapeHtml(sanitizeUrl(getMediaPosterSrc(item) || ''))
+                  const safeCap = escapeHtml(item.caption || (isVid ? `Video ${idx + 1}` : `Khoảnh khắc ${idx + 1}`))
+                  const safeAlt = escapeHtml(item.alt || item.caption || p.title)
+                  const removeBtn =
+                    isOwner && gallery.length >= 1
+                      ? `<button type="button" class="photo-remove-btn" data-remove-photo="${idx}" data-album-id="${escapeHtml(p.id)}">${isVid ? 'Xóa video' : 'Xóa ảnh'}</button>`
+                      : ''
+                  if (type === 'embed') {
+                    return `<figure class="memory-card is-video-card" data-enter>
+                      <div class="memory-embed-box" data-embed-box>
+                        ${safePoster ? `<img src="${safePoster}" alt="${safeAlt}" loading="lazy" />` : '<div class="memory-video-slate" aria-hidden="true"></div>'}
+                        <button type="button" class="memory-embed-play" data-play-embed="${safeSrc}" data-embed-title="${safeAlt}" aria-label="Phát video ${safeCap}">
+                          <span class="memory-play-circle" aria-hidden="true">▶</span>
+                          <span>Phát video YouTube</span>
+                        </button>
+                      </div>
+                      <div class="memory-card-foot">
+                        <figcaption>${safeCap}</figcaption>
+                        ${removeBtn}
+                      </div>
+                    </figure>`
+                  }
+                  if (type === 'video') {
+                    return `<figure class="memory-card is-video-card" data-enter>
+                      <div class="memory-video-box">
+                        <video src="${safeSrc}"${safePoster ? ` poster="${safePoster}"` : ''} controls playsinline webkit-playsinline preload="metadata" aria-label="${safeAlt}"></video>
+                      </div>
+                      <div class="memory-card-foot">
+                        <figcaption>${safeCap}</figcaption>
+                        ${removeBtn}
+                      </div>
+                    </figure>`
+                  }
+                  return `<figure class="memory-card" data-enter>
+                    <button type="button" class="zoom" aria-label="Phóng to ảnh ${escapeHtml(item.caption || p.title)}" data-photo-name="${escapeHtml(item.caption || p.title)}">
+                      <img src="${safeSrc}" alt="${safeAlt}" loading="lazy" />
+                      <span aria-hidden="true">+</span>
+                    </button>
+                    <div class="memory-card-foot">
+                      <figcaption>${safeCap}</figcaption>
+                      ${removeBtn}
+                    </div>
+                  </figure>`
+                })
+                .join('')}
+            </div>
+          </section>`
 
     return `
-      <section class="chapter album-hero-story">
+      <section class="chapter album-hero-story${isTextOnly ? ' is-text-only-story' : ''}">
         <div class="album-lead" data-enter>${escapeHtml(p.lead || p.title)}</div>
         <div class="album-story-col" data-enter>
-          <p>${escapeHtml(p.story || '')}</p>
-          ${p.detail ? `<p>${escapeHtml(p.detail)}</p>` : ''}
+          ${formatStoryParagraphs(p.story || '')}
+          ${p.detail ? formatStoryParagraphs(p.detail) : ''}
         </div>
       </section>
 
@@ -53,44 +160,7 @@ export function init(context) {
 
       ${frameLabHtml}
 
-      <section class="memory-gallery-section chapter" id="album-photos">
-        <div class="memory-gallery-head">
-          <div>
-            <span class="folio">Bộ ảnh · ${String(gallery.length).padStart(2, '0')} tấm</span>
-            <h2>Khoảnh khắc trong album</h2>
-          </div>
-          ${
-            isOwner
-              ? `<label class="add-inline-btn">
-                  + Thêm ảnh vào album
-                  <input type="file" accept="image/*" multiple data-add-to-album="${escapeHtml(p.id)}" hidden />
-                </label>`
-              : p.allowPhotoReuse !== false
-                ? `<a href="#post" class="add-inline-btn">+ Dùng lại ảnh ở trang đăng bài</a>`
-                : ''
-          }
-        </div>
-        <div class="memory-grid">
-          ${gallery
-            .map(
-              (item, idx) => `<figure class="memory-card" data-enter>
-                <button type="button" class="zoom" aria-label="Phóng to ảnh ${escapeHtml(item.caption || p.title)}" data-photo-name="${escapeHtml(item.caption || p.title)}">
-                  <img src="${escapeHtml(sanitizeUrl(item.src))}" alt="${escapeHtml(item.alt || item.caption || p.title)}" loading="lazy" />
-                  <span aria-hidden="true">+</span>
-                </button>
-                <div class="memory-card-foot">
-                  <figcaption>${escapeHtml(item.caption || `Khoảnh khắc ${idx + 1}`)}</figcaption>
-                  ${
-                    isOwner && gallery.length > 1
-                      ? `<button type="button" class="photo-remove-btn" data-remove-photo="${idx}" data-album-id="${escapeHtml(p.id)}">Xóa ảnh</button>`
-                      : ''
-                  }
-                </div>
-              </figure>`,
-            )
-            .join('')}
-        </div>
-      </section>
+      ${gallerySectionHtml}
     `
   }
 

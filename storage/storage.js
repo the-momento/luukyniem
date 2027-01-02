@@ -262,9 +262,15 @@ export function createStorageAdapter(deps = {}) {
           ? 'webp'
           : mimeType.startsWith('image/')
             ? 'jpg'
-            : mimeType.startsWith('audio/')
+            : mimeType === 'video/webm'
               ? 'webm'
-              : 'bin'
+              : mimeType === 'video/quicktime'
+                ? 'mov'
+                : mimeType.startsWith('video/')
+                  ? 'mp4'
+                  : mimeType.startsWith('audio/')
+                    ? 'webm'
+                    : 'bin'
       const localPath = generateSecureFileName(ext)
       await local.saveMediaBinary(
         localPath,
@@ -1666,19 +1672,36 @@ export function createStorageAdapter(deps = {}) {
       const permanentSrc = sanitizePersistedSrc(ph.remoteSrc) || sanitizePersistedSrc(ph.src)
       const mediaUrl =
         ph.media?.url && !String(ph.media.url).startsWith('blob:') ? String(ph.media.url).trim() : ''
+      const rawType = String(ph.type || '').trim().toLowerCase()
+      const resolvedType = ['image', 'video', 'embed'].includes(rawType)
+        ? rawType
+        : ph.media?.resourceType === 'video'
+          ? 'video'
+          : ''
+      const permanentPoster = sanitizePersistedSrc(ph.posterRemote) || sanitizePersistedSrc(ph.poster)
       const next = {
         src: permanentSrc || mediaUrl || '',
         caption: ph.caption || '',
         alt: ph.alt || ph.caption || '',
         credit: ph.credit || '',
         media: ph.media && typeof ph.media === 'object' ? ph.media : null,
+        ...(resolvedType ? { type: resolvedType } : {}),
+        ...(permanentPoster ? { poster: permanentPoster } : {}),
       }
       return next
     })
+    const firstVisualCover = (() => {
+      const first = cleanGallery[0]
+      if (!first) return ''
+      if (first.type === 'embed' || first.type === 'video') {
+        return sanitizePersistedSrc(first.poster) || (first.type === 'video' ? '' : first.src) || ''
+      }
+      return first.src || ''
+    })()
     const permanentCover =
       sanitizePersistedSrc(album.coverMedia?.url) ||
       sanitizePersistedSrc(album.cover) ||
-      cleanGallery[0]?.src ||
+      firstVisualCover ||
       ''
     const rawAudio = album.audioMedia && typeof album.audioMedia === 'object' ? album.audioMedia : null
     const rawAudioUrl = sanitizePersistedSrc(rawAudio?.url)
@@ -1856,15 +1879,27 @@ export function createStorageAdapter(deps = {}) {
     const target = all.find((a) => a.id === albumId)
     if (!target) throw new Error('Không tìm thấy album.')
     const gallery = Array.isArray(target.gallery) ? [...target.gallery] : []
-    if (gallery.length <= 1) {
-      throw new Error('Mỗi album cần giữ ít nhất 1 bức ảnh.')
+    if (photoIndex < 0 || photoIndex >= gallery.length) {
+      throw new Error('Không tìm thấy mục cần xóa trong album.')
     }
     const [removed] = gallery.splice(photoIndex, 1)
     let cover = target.cover
-    if (removed && cover === removed.src) cover = gallery[0].src
-    const saved = await saveAlbum({ ...target, gallery, cover })
+    let coverMedia = target.coverMedia
+    if (removed && (cover === removed.src || cover === removed.poster)) {
+      const nextFirst = gallery[0]
+      cover = nextFirst
+        ? (nextFirst.type === 'video' || nextFirst.type === 'embed'
+            ? nextFirst.poster || ''
+            : nextFirst.src || '')
+        : ''
+      coverMedia = nextFirst?.media || null
+    }
+    const saved = await saveAlbum({ ...target, gallery, cover, coverMedia })
     if (removed?.media || removed?.src) {
       deleteMedia(removed.media || removed.src).catch(() => {})
+    }
+    if (removed?.poster && removed.poster !== removed.src) {
+      deleteMedia(removed.poster).catch(() => {})
     }
     return saved
   }
@@ -2250,18 +2285,37 @@ export function createStorageAdapter(deps = {}) {
       const mediaUrl = typeof ph.media?.url === 'string' ? ph.media.url.trim() : ''
       const rawSrc = typeof ph.src === 'string' ? ph.src.trim() : ''
       const resolvedSrc = rawSrc || mediaUrl
+      const rawType = String(ph.type || '').trim().toLowerCase()
+      const resolvedType = ['image', 'video', 'embed'].includes(rawType)
+        ? rawType
+        : ph.media?.resourceType === 'video'
+          ? 'video'
+          : ''
+      const rawPoster = typeof ph.poster === 'string' ? ph.poster.trim() : ''
       return {
         ...ph,
         src: resolvedSrc,
+        ...(resolvedType ? { type: resolvedType } : {}),
+        ...(rawPoster ? { poster: rawPoster } : {}),
       }
     })
     const coverMediaUrl =
       typeof album.coverMedia?.url === 'string' ? album.coverMedia.url.trim() : ''
-    const firstGallerySrc = gallery.find((ph) => ph && ph.src)?.src || ''
+    const firstGalleryCover = (() => {
+      for (const ph of gallery) {
+        if (!ph) continue
+        if (ph.type === 'video' || ph.type === 'embed') {
+          if (ph.poster) return ph.poster
+          continue
+        }
+        if (ph.src) return ph.src
+      }
+      return ''
+    })()
     const cover =
       (typeof album.cover === 'string' && album.cover.trim()) ||
       coverMediaUrl ||
-      firstGallerySrc ||
+      firstGalleryCover ||
       ''
     const rawAudioUrl =
       album.audioMedia && typeof album.audioMedia.url === 'string'

@@ -1,5 +1,13 @@
 // ES Module feature: spreads (trang chủ tạp chí, bộ sưu tập, chi tiết album, giới thiệu, lưu bút).
 import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
+import {
+  getAlbumExcerpt,
+  getAlbumMediaCounts,
+  getAlbumVisualCover,
+  getMediaPosterSrc,
+  inferMediaType,
+  isVideoLikeType,
+} from '../../core/media.js'
 
 export function init(context) {
   const get = (name) => context.getFeature(name) || {}
@@ -73,29 +81,36 @@ export function init(context) {
 
   function pickSnapshotAlbum(list, filter = 'all') {
     const map = stateProxy.featuredAlbumByCategory || {}
+    const hasVisual = (p) => Boolean(getAlbumVisualCover(p))
     if (['solo', 'couple', 'family', 'friends', 'pets'].includes(filter)) {
       const pinnedId = map[filter]
-      const pinned = pinnedId ? list.find((p) => p?.id === pinnedId && p?.cover) : null
+      const pinned = pinnedId ? list.find((p) => p?.id === pinnedId && hasVisual(p)) : null
       if (pinned) return pinned
-      return list.find((p) => p?.category === filter && p?.cover) || list.find((p) => p?.cover) || null
+      return (
+        list.find((p) => p?.category === filter && hasVisual(p)) ||
+        list.find((p) => hasVisual(p)) ||
+        list.find((p) => p?.category === filter) ||
+        list[0] ||
+        null
+      )
     }
     const pinnedIds = Object.values(map).filter(Boolean)
     for (const id of pinnedIds) {
-      const matched = list.find((p) => p?.id === id && p?.cover)
+      const matched = list.find((p) => p?.id === id && hasVisual(p))
       if (matched) return matched
     }
-    return list.find((p) => p?.cover) || null
+    return list.find((p) => hasVisual(p)) || list[0] || null
   }
 
   function buildStoryAlbums(list = []) {
-    const withCover = []
+    const unique = []
     const seen = new Set()
     for (const item of list) {
-      if (!item?.id || !item?.cover || seen.has(item.id)) continue
+      if (!item?.id || seen.has(item.id)) continue
       seen.add(item.id)
-      withCover.push(item)
+      unique.push(item)
     }
-    if (!withCover.length) return []
+    if (!unique.length) return []
     const now = new Date()
     const curYear = now.getFullYear()
     const curMonth = now.getMonth() + 1
@@ -109,7 +124,7 @@ export function init(context) {
     }
     const throwbacks = []
     const recent = []
-    for (const p of withCover) {
+    for (const p of unique) {
       const info = parseMeta(p)
       const isThrowback = info.month === curMonth && info.year < curYear
       if (isThrowback) throwbacks.push({ album: p, isThrowback: true, stamp: info.stamp })
@@ -254,26 +269,27 @@ function formatCardDateTime(p) {
 function getAlbumSlides(p) {
   const slides = []
   const seen = new Set()
-  const pushSlide = (src, alt, caption) => {
-    const clean = String(src || '').trim()
-    if (!clean || seen.has(clean)) return
-    seen.add(clean)
+  const pushSlide = (item, fallbackAlt, fallbackCap) => {
+    if (!item || typeof item !== 'object') return
+    const type = inferMediaType(item)
+    const cleanSrc = String(item.src || item.previewSrc || item.media?.url || '').trim()
+    const poster = getMediaPosterSrc(item)
+    const dedupeKey = `${type}:${cleanSrc || poster}`
+    if ((!cleanSrc && !poster) || seen.has(dedupeKey)) return
+    seen.add(dedupeKey)
     slides.push({
-      src: clean,
-      alt: alt || p.alt || p.title || '',
-      caption: caption || '',
+      type,
+      src: cleanSrc,
+      poster,
+      alt: item.alt || fallbackAlt || p.alt || p.title || '',
+      caption: item.caption || fallbackCap || '',
     })
   }
-  if (p.cover) {
-    const matched = Array.isArray(p.gallery)
-      ? p.gallery.find((g) => g && g.src === p.cover)
-      : null
-    pushSlide(p.cover, matched?.alt || p.alt || p.title, matched?.caption || '')
+  if (Array.isArray(p.gallery) && p.gallery.length) {
+    for (const g of p.gallery) pushSlide(g)
   }
-  if (Array.isArray(p.gallery)) {
-    for (const g of p.gallery) {
-      if (g && g.src) pushSlide(g.src, g.alt || p.alt || p.title, g.caption || '')
-    }
+  if (!slides.length && p.cover) {
+    pushSlide({ type: 'image', src: p.cover, alt: p.alt || p.title, caption: '' })
   }
   return slides
 }
@@ -313,13 +329,34 @@ function renderPrintsGrid(filter = 'all') {
           : ` · ${p.shareMode === 'private' ? 'Riêng tư' : p.shareMode === 'selected' ? `Chọn người (${catText})` : `Liên kết ${catText}`}`
         : ''
       const caseHref = `#case/${escapeHtml(p.id)}`
-      const slidesHtml = slides
-        .map(
-          (s, si) => `<a href="${caseHref}" class="print-slide" draggable="false" aria-label="${escapeHtml(p.title)} — Ảnh ${si + 1}/${slides.length}">
-            <img src="${escapeHtml(sanitizeUrl(s.src))}" alt="${escapeHtml(s.alt)}" loading="${i < 2 && si === 0 ? 'eager' : 'lazy'}" draggable="false">
-          </a>`,
-        )
-        .join('')
+      const isTextOnly = !slides.length
+      const slidesHtml = isTextOnly
+        ? (() => {
+            const excerpt = getAlbumExcerpt(p, 150)
+            const pvFont = ['editorial', 'modern', 'hand'].includes(p.fontStyle) ? p.fontStyle : 'editorial'
+            const pvSize = ['sm', 'md', 'lg'].includes(p.textSize) ? p.textSize : 'md'
+            return `<a href="${caseHref}" class="print-slide print-text-cover" data-font-style="${pvFont}" data-text-size="${pvSize}" style="--card-surface: ${escapeHtml(p.surface || '#1f1c18')}; --card-color: ${escapeHtml(p.color || '#fffdf4')}" aria-label="${escapeHtml(p.title)} — Thư tay">
+              <span class="print-text-kicker">Thư tay · ${escapeHtml(catText)}</span>
+              <strong class="print-text-headline">${escapeHtml(p.title)}</strong>
+              ${excerpt ? `<p class="print-text-excerpt">${escapeHtml(excerpt)}</p>` : ''}
+            </a>`
+          })()
+        : slides
+            .map((s, si) => {
+              const isVid = isVideoLikeType(s.type)
+              const visualSrc = isVid ? s.poster : s.src
+              if (isVid && !visualSrc) {
+                return `<a href="${caseHref}" class="print-slide print-video-slate" draggable="false" aria-label="${escapeHtml(p.title)} — Video ${si + 1}/${slides.length}">
+                  <span class="print-play-orb" aria-hidden="true">▶</span>
+                  <span class="print-video-kind">${s.type === 'embed' ? 'YouTube' : 'Video'}</span>
+                </a>`
+              }
+              return `<a href="${caseHref}" class="print-slide" draggable="false" aria-label="${escapeHtml(p.title)} — ${isVid ? 'Video' : 'Ảnh'} ${si + 1}/${slides.length}">
+                <img src="${escapeHtml(sanitizeUrl(visualSrc))}" alt="${escapeHtml(s.alt)}" loading="${i < 2 && si === 0 ? 'eager' : 'lazy'}" draggable="false">
+                ${isVid ? `<span class="print-video-badge" aria-hidden="true">▶ ${s.type === 'embed' ? 'YouTube' : 'Video'}</span>` : ''}
+              </a>`
+            })
+            .join('')
       const dotsHtml = multi
         ? `<div class="print-dots" data-print-dots aria-hidden="true">${slides
             .map((_, di) => `<span class="${di === 0 ? 'is-active' : ''}"></span>`)
@@ -327,14 +364,14 @@ function renderPrintsGrid(filter = 'all') {
         : ''
       const controlsHtml = multi
         ? `<span class="print-count" data-print-count aria-live="polite">1 / ${slides.length}</span>
-          <button type="button" class="print-nav print-nav-prev" data-print-step="-1" aria-label="Xem ảnh trước của ${escapeHtml(p.title)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
-          <button type="button" class="print-nav print-nav-next" data-print-step="1" aria-label="Xem ảnh tiếp theo của ${escapeHtml(p.title)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+          <button type="button" class="print-nav print-nav-prev" data-print-step="-1" aria-label="Xem mục trước của ${escapeHtml(p.title)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+          <button type="button" class="print-nav print-nav-next" data-print-step="1" aria-label="Xem mục tiếp theo của ${escapeHtml(p.title)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
           ${dotsHtml}`
         : ''
 
-      return `<div data-enter class="print">
-        <div class="print-media${multi ? ' is-multi' : ''}" data-print-carousel data-total="${slides.length}">
-          <div class="print-track" data-print-track role="region" aria-label="Lướt xem bộ ảnh ${escapeHtml(p.title)}">${slidesHtml}</div>
+      return `<div data-enter class="print${isTextOnly ? ' is-text-only' : ''}">
+        <div class="print-media${multi ? ' is-multi' : ''}${isTextOnly ? ' is-text-cover' : ''}" data-print-carousel data-total="${Math.max(1, slides.length)}">
+          <div class="print-track" data-print-track role="region" aria-label="Lướt xem nội dung ${escapeHtml(p.title)}">${slidesHtml}</div>
           <span class="print-index" aria-label="Mục số ${i + 1}">${num(i + 1)}</span>
           ${controlsHtml}
         </div>
@@ -389,7 +426,7 @@ function homeSpreads() {
     if (stateProxy.sampleMode) return quickCards
     const out = []
     for (const album of stateProxy.projects) {
-      const cover = String(album?.cover || '').trim()
+      const cover = getAlbumVisualCover(album)
       if (!cover) continue
       const label = String(album?.title || '').trim() || 'Kỷ niệm'
       out.push([cover, label, String(album?.alt || '').trim() || label])
@@ -419,7 +456,8 @@ function homeSpreads() {
   const snapAria = snapAlbum?.title
     ? `Mở album ${snapAlbum.title}`
     : 'Tạo kỷ niệm mới'
-  const snapSrc = stateProxy.sampleMode ? snapAlbum?.cover || IMAGES.p4 : snapAlbum?.cover || IMAGES.p4
+  const snapCover = snapAlbum ? getAlbumVisualCover(snapAlbum) : ''
+  const snapSrc = stateProxy.sampleMode ? snapCover || IMAGES.p4 : snapCover || IMAGES.p4
   const snapAlt = stateProxy.sampleMode
     ? snapAlbum?.alt || snapAlbum?.title || 'Đôi bạn cầm ván lướt sóng sải bước trên bãi cát vàng dưới ánh hoàng hôn.'
     : snapAlbum?.title || 'Khoảnh khắc kỷ niệm của bạn.'
@@ -429,11 +467,18 @@ function homeSpreads() {
         ${storyItems
           .map(({ album, isThrowback }) => {
             const label = String(album.title || 'Kỷ niệm').trim()
+            const visualCover = getAlbumVisualCover(album)
+            const counts = getAlbumMediaCounts(album)
+            const mediaInner = visualCover
+              ? `<img src="${escapeHtml(sanitizeUrl(visualCover))}" alt="" loading="lazy" decoding="async" />`
+              : `<span class="story-card-text-cover" style="--card-surface: ${escapeHtml(album.surface || '#1f1c18')}; --card-color: ${escapeHtml(album.color || '#fffdf4')}">
+                  <span class="story-card-text-kicker">${counts.isTextOnly ? 'Thư tay' : 'Video'}</span>
+                </span>`
             return `<button type="button" class="story-card" data-open-tiktok-album="${escapeHtml(album.id)}" aria-label="Xem vuốt hồi ức ${escapeHtml(label)}">
               <span class="story-card-media">
-                <img src="${escapeHtml(sanitizeUrl(album.cover))}" alt="" loading="lazy" decoding="async" />
+                ${mediaInner}
                 <span class="story-card-scrim" aria-hidden="true"></span>
-                ${isThrowback ? '<span class="story-card-kicker">Năm trước</span>' : ''}
+                ${isThrowback ? '<span class="story-card-kicker">Năm trước</span>' : counts.hasVideo ? '<span class="story-card-play" aria-hidden="true">▶</span>' : ''}
                 <span class="story-card-title">${escapeHtml(label)}</span>
               </span>
             </button>`
@@ -611,15 +656,31 @@ function study(p) {
           : ''
     }
     <h1>${lettering(p.title)}</h1>
-    ${photo(p.cover, p.alt || p.title, `${p.location || 'Việt Nam'} · ${MemoryStore.formatVietnameseDate(p.date || `${p.year}-01-01`)}`, 'outcome', true)}
-    <div class="chapters" aria-label="Di chuyển nhanh trong album">
-      ${(isGuestView ? ['Câu chuyện', 'Ghi chú', 'Bộ ảnh'] : ['Câu chuyện', 'Ghi chú', 'Màu phim', 'Bộ ảnh']).map((n, i) => `<button type="button" data-chapter="${i}">${n}</button>`).join('')}
-      <div class="view-mode-switch is-inline" role="group" aria-label="Chuyển chế độ xem album">
-        <button type="button" class="view-mode-btn is-active" data-set-view-mode="classic" aria-pressed="true">Tạp chí</button>
-        <button type="button" class="view-mode-btn" data-open-tiktok-album="${escapeHtml(p.id)}" aria-pressed="false">Xem vuốt</button>
-      </div>
-      <button type="button" data-top aria-label="Về đầu trang">↑</button>
-    </div>
+    ${(() => {
+      const heroCover = getAlbumVisualCover(p)
+      const mediaCounts = getAlbumMediaCounts(p)
+      const metaLine = `${p.location || 'Việt Nam'} · ${MemoryStore.formatVietnameseDate(p.date || `${p.year}-01-01`)}`
+      const chapterLabels = mediaCounts.isTextOnly
+        ? ['Câu chuyện', 'Ghi chú']
+        : isGuestView
+          ? ['Câu chuyện', 'Ghi chú', 'Bộ sưu tập']
+          : ['Câu chuyện', 'Ghi chú', 'Màu phim', 'Bộ sưu tập']
+      const heroHtml = heroCover
+        ? photo(heroCover, p.alt || p.title, metaLine, 'outcome', true)
+        : `<div class="letter-hero" data-enter>
+            <span class="letter-hero-kicker">${mediaCounts.isTextOnly ? 'Thư tay · Nhật ký' : 'Video kỷ niệm'}</span>
+            <p class="letter-hero-meta">${escapeHtml(metaLine)}</p>
+          </div>`
+      return `${heroHtml}
+      <div class="chapters" aria-label="Di chuyển nhanh trong album">
+        ${chapterLabels.map((n, i) => `<button type="button" data-chapter="${i}">${n}</button>`).join('')}
+        <div class="view-mode-switch is-inline" role="group" aria-label="Chuyển chế độ xem album">
+          <button type="button" class="view-mode-btn is-active" data-set-view-mode="classic" aria-pressed="true">Tạp chí</button>
+          <button type="button" class="view-mode-btn" data-open-tiktok-album="${escapeHtml(p.id)}" aria-pressed="false">Xem vuốt</button>
+        </div>
+        <button type="button" data-top aria-label="Về đầu trang">↑</button>
+      </div>`
+    })()}
     ${albumStoryBody(p, isOwner)}
     ${!isGuestView && next.id !== p.id ? `<a class="next" href="#case/${escapeHtml(next.id)}"><span>Kỷ niệm tiếp theo ${arr}</span>${lettering(next.title)}</a>` : ''}
     ${
@@ -756,9 +817,10 @@ function buildRealSundayItems(albums) {
   for (const album of albums) {
     if (!album?.id) continue
     const candidates = []
-    if (album.cover) {
+    const visualCover = getAlbumVisualCover(album)
+    if (visualCover) {
       candidates.push({
-        src: album.cover,
+        src: visualCover,
         alt: album.alt || album.title || 'Ảnh kỷ niệm',
         title: album.title || 'Kỷ niệm',
         caption: album.date ? `${MemoryStore.formatVietnameseDate(album.date)} / ${album.title}` : album.title,
@@ -768,9 +830,11 @@ function buildRealSundayItems(albums) {
     }
     if (Array.isArray(album.gallery)) {
       for (const ph of album.gallery) {
-        if (!ph?.src) continue
+        if (!ph) continue
+        const thumb = isVideoLikeType(inferMediaType(ph)) ? getMediaPosterSrc(ph) : ph.src
+        if (!thumb) continue
         candidates.push({
-          src: ph.src,
+          src: thumb,
           alt: ph.alt || ph.caption || album.title || 'Ảnh kỷ niệm',
           title: album.title || 'Kỷ niệm',
           caption: ph.caption || album.title,
@@ -884,9 +948,9 @@ function about() {
   }
 
   // Real user data mode (!sampleMode && realAlbums.length > 0)
-  const coverAlbum = realAlbums.find((p) => p.cover) || realAlbums[0]
+  const coverAlbum = realAlbums.find((p) => Boolean(getAlbumVisualCover(p))) || realAlbums[0]
   const realTimeline = buildRealTimelineGroups(realAlbums)
-  const cornerAlbums = realAlbums.filter((p) => p.cover).slice(0, 3)
+  const cornerAlbums = realAlbums.filter((p) => Boolean(getAlbumVisualCover(p))).slice(0, 3)
   const sundayItems = buildRealSundayItems(realAlbums)
   const realVoices = stateProxy.guestbookNotes
     .filter((n) => n && String(n.message || '').trim())

@@ -284,20 +284,49 @@ function setPresetTrackVolume(vol = 0.6) {
   }
 }
 
-async function playPresetTrack(trackIdOrUrl, { volume = 0.6 } = {}) {
-  const id = getPresetTrackId(trackIdOrUrl) || (TRACK_PROGRESSIONS[trackIdOrUrl] ? trackIdOrUrl : '')
-  if (!id || typeof window === 'undefined') return false
+function ensurePresetAudioCtx() {
+  if (typeof window === 'undefined') return null
   const AudioCtx = window.AudioContext || window.webkitAudioContext
-  if (!AudioCtx) return false
-
+  if (!AudioCtx) return null
   if (!presetAudioCtx) {
     presetAudioCtx = new AudioCtx()
     presetMasterGain = presetAudioCtx.createGain()
     presetMasterGain.gain.value = 0.0001
     presetMasterGain.connect(presetAudioCtx.destination)
   }
-  if (presetAudioCtx.state === 'suspended') {
-    await presetAudioCtx.resume()
+  return presetAudioCtx
+}
+
+function unlockPresetAudio() {
+  const ctx = ensurePresetAudioCtx()
+  if (!ctx) return false
+  try {
+    if (ctx.state === 'suspended') {
+      const p = ctx.resume()
+      if (p && typeof p.catch === 'function') p.catch(() => {})
+    }
+    const buffer = ctx.createBuffer(1, 1, 22050)
+    const src = ctx.createBufferSource()
+    src.buffer = buffer
+    src.connect(ctx.destination)
+    src.start(0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function playPresetTrack(trackIdOrUrl, { volume = 0.6 } = {}) {
+  const id = getPresetTrackId(trackIdOrUrl) || (TRACK_PROGRESSIONS[trackIdOrUrl] ? trackIdOrUrl : '')
+  if (!id || typeof window === 'undefined') return false
+  const ctx = ensurePresetAudioCtx()
+  if (!ctx) return false
+
+  if (ctx.state === 'suspended') {
+    const resumePromise = ctx.resume()
+    if (resumePromise && typeof resumePromise.then === 'function') {
+      await resumePromise.catch(() => {})
+    }
   }
 
   stopPresetTrack()
@@ -687,6 +716,7 @@ export function init() {
     MOOD_PRESETS,
     getPresetTrackId,
     isPresetAudioUrl,
+    unlockPresetAudio,
     playPresetTrack,
     stopPresetTrack,
     setPresetTrackVolume,

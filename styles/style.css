@@ -32,7 +32,9 @@ body,
 body {
   display: flex;
   flex-direction: column;
+  min-height: 100vh;
   min-height: 100dvh;
+  overflow-x: clip;
   color: var(--color);
   background: var(--surface);
 }
@@ -68,6 +70,7 @@ a {
   border: 0;
   padding: 0;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 :where(body > :not(.admin-root, .auth-gate, .skn-modal-backdrop, .skn-legal-bar, .skn-cookie-banner)) button,
 :where(body > :not(.admin-root, .auth-gate, .skn-modal-backdrop, .skn-legal-bar, .skn-cookie-banner)) a:not(.slide) {

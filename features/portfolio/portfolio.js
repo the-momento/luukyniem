@@ -2,6 +2,12 @@
 import { generateSecureId } from '../../core/crypto.js'
 import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
 import { enforceActionGuard } from '../../core/guard.js'
+import {
+  buildYouTubeEmbedUrl,
+  captureVideoPoster,
+  inferMediaType,
+  isVideoLikeType,
+} from '../../core/media.js'
 
 export function init(context) {
   const MemoryStore = context.storage
@@ -82,6 +88,7 @@ export function init(context) {
     return parts.join('|').slice(0, 120)
   }
   const isPresetAudioUrl = (url) => Boolean(context.callFeature('themes', 'isPresetAudioUrl', false, url))
+  const unlockPresetAudio = () => context.callFeature('themes', 'unlockPresetAudio', false)
   const playPresetTrack = (...a) => context.callFeature('themes', 'playPresetTrack', false, ...a)
   const stopPresetTrack = () => context.callFeature('themes', 'stopPresetTrack', null)
   const setPresetTrackVolume = (v) => context.callFeature('themes', 'setPresetTrackVolume', null, v)
@@ -155,6 +162,7 @@ export function init(context) {
   const syncStudioUploadList = () => context.callFeature('studio', 'syncStudioUploadList', null)
   const syncSharedPicker = () => context.callFeature('studio', 'syncSharedPicker', null)
   const handleStudioFiles = (...a) => context.callFeature('studio', 'handleStudioFiles', null, ...a)
+  const addExternalVideoUrl = (...a) => context.callFeature('studio', 'addExternalVideoUrl', false, ...a)
   const showStudioToast = (...a) => context.callFeature('studio', 'showStudioToast', null, ...a)
   const bindFloatingSubmit = () => context.callFeature('studio', 'bindFloatingSubmit', null)
   const syncFloatingSubmit = () => context.callFeature('studio', 'syncFloatingSubmit', null)
@@ -2326,12 +2334,12 @@ main.addEventListener('submit', async (e) => {
     const status = e.target.querySelector('[data-studio-status]')
     const targetId = e.target.elements.namedItem('targetAlbumId').value
     if (!studioState.photos.length) {
-      if (status) status.textContent = 'Ảnh xem trước chỉ mang tính minh họa — vui lòng chọn ít nhất 1 bức ảnh thật để thêm.'
+      if (status) status.textContent = 'Vui lòng chọn ít nhất 1 ảnh, video hoặc dán link video để thêm vào album.'
       return
     }
     try {
       if (sampleMode) {
-        if (status) status.textContent = 'Trang mẫu chỉ đọc — hãy quay về trang của tôi để thêm ảnh.'
+        if (status) status.textContent = 'Trang mẫu chỉ đọc — hãy quay về trang của tôi để thêm nội dung.'
         return
       }
       setSyncStatus('Đang đồng bộ…')
@@ -2345,7 +2353,7 @@ main.addEventListener('submit', async (e) => {
       history.pushState({}, '', '#case/' + targetId)
       changePage()
     } catch (err) {
-      if (status) status.textContent = err.message || 'Không thể thêm ảnh.'
+      if (status) status.textContent = err.message || 'Không thể thêm ảnh/video.'
     }
     return
   }
@@ -2353,13 +2361,17 @@ main.addEventListener('submit', async (e) => {
   if (e.target.matches('[data-studio-form]')) {
     const form = e.target
     const status = form.querySelector('[data-studio-status]')
-    if (!studioState.photos.length) {
-      const msg = 'Ảnh đang hiển thị chỉ là ảnh mẫu minh họa — vui lòng tải lên hoặc chọn ít nhất 1 bức ảnh thật trước khi lưu.'
+    const snapshot = readStudioFormSnapshot(form)
+    const rawFormTitle = String(new FormData(form).get('title') || '').trim()
+    const hasTextDraft = Boolean(
+      snapshot.story || snapshot.lead || snapshot.quote || rawFormTitle,
+    )
+    if (!studioState.photos.length && !hasTextDraft) {
+      const msg = 'Hãy thêm ít nhất 1 ảnh/video, hoặc nhập Tiêu đề / Nội dung chữ để đăng bài Thư tay.'
       if (status) status.textContent = msg
       showStudioToast(msg, 'error')
       return
     }
-    const snapshot = readStudioFormSnapshot(form)
     if (!context.state?.currentUser) {
       guestDraftSnapshot = snapshot
       guestDraftReturnScroll = window.scrollY || 0
@@ -2424,7 +2436,18 @@ function buildGuestDraftAlbum(snapshot) {
     (typeof ph?.remoteSrc === 'string' ? ph.remoteSrc : '') ||
     (typeof ph?.src === 'string' ? ph.src : '') ||
     ''
-  const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0]
+  const pickDraftPoster = (ph) =>
+    ph?.posterPreview ||
+    (typeof ph?.posterRemote === 'string' ? ph.posterRemote : '') ||
+    (typeof ph?.poster === 'string' ? ph.poster : '') ||
+    ''
+  const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0] || null
+  const coverIsVideo = Boolean(coverPhoto && isVideoLikeType(inferMediaType(coverPhoto)))
+  const draftCover = coverPhoto
+    ? coverIsVideo
+      ? pickDraftPoster(coverPhoto)
+      : pickDraftSrc(coverPhoto)
+    : ''
   const draftUnlockAt = String(snapshot.unlockAt || '').trim()
   const draftUnlockHint = draftUnlockAt ? String(snapshot.unlockHint || '').trim().slice(0, 140) : ''
   const draftStyle = normalizeAlbumStyle({
@@ -2480,7 +2503,7 @@ function buildGuestDraftAlbum(snapshot) {
     people: snapshot.people || 'Bạn',
     surface: palette.surface,
     color: palette.color,
-    cover: pickDraftSrc(coverPhoto),
+    cover: draftCover,
     audioMedia,
     unlockAt: draftUnlockAt,
     unlockHint: draftUnlockHint,
@@ -2494,12 +2517,18 @@ function buildGuestDraftAlbum(snapshot) {
     lead: snapshot.lead || snapshot.title,
     story: snapshot.story || '',
     quote: snapshot.quote || '',
-    gallery: studioState.photos.map((ph) => ({
-      src: pickDraftSrc(ph),
-      caption: ph.credit ? `${ph.caption || snapshot.title} (từ ${ph.credit})` : ph.caption || snapshot.title,
-      alt: ph.caption || snapshot.title,
-      credit: ph.credit || '',
-    })),
+    gallery: studioState.photos.map((ph) => {
+      const type = inferMediaType(ph)
+      const poster = pickDraftPoster(ph)
+      return {
+        type,
+        src: pickDraftSrc(ph),
+        ...(poster ? { poster } : {}),
+        caption: ph.credit ? `${ph.caption || snapshot.title} (từ ${ph.credit})` : ph.caption || snapshot.title,
+        alt: ph.caption || snapshot.title,
+        credit: ph.credit || '',
+      }
+    }),
     __isOwnerPreview: true,
     __isGuestDraftPreview: true,
   }
@@ -2588,8 +2617,14 @@ function cleanupOwnerOrDraftPreview({ restoreAudio = false } = {}) {
 
 async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = false } = {}) {
   const status = statusEl || main.querySelector('[data-studio-status]')
-  if (!studioState.photos.length) {
-    const msg = 'Ảnh đang hiển thị chỉ là ảnh mẫu minh họa — vui lòng tải lên hoặc chọn ít nhất 1 bức ảnh thật trước khi lưu.'
+  const hasTextContent = Boolean(
+    String(snapshot?.story || '').trim() ||
+      String(snapshot?.lead || '').trim() ||
+      String(snapshot?.quote || '').trim() ||
+      String(snapshot?.title || '').trim(),
+  )
+  if (!studioState.photos.length && !hasTextContent) {
+    const msg = 'Hãy thêm ít nhất 1 ảnh/video, hoặc nhập Tiêu đề / Nội dung chữ để đăng bài Thư tay.'
     if (status) status.textContent = msg
     showStudioToast(msg, 'error')
     return false
@@ -2613,13 +2648,14 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
     const isEncryptedDraft = studioState.mediaVisibility === 'encrypted' || studioState.category === 'solo'
     for (let i = 0; i < draftPhotos.length; i++) {
       const ph = draftPhotos[i]
-      const progressMsg = `Đang tải ảnh bản nháp lên Cloud (${i + 1}/${draftPhotos.length})…`
+      const isVid = inferMediaType(ph) === 'video'
+      const progressMsg = `Đang tải ${isVid ? 'video' : 'ảnh'} bản nháp lên Cloud (${i + 1}/${draftPhotos.length})…`
       if (status) status.textContent = progressMsg
       if (fromGuestDraft) showStudioToast(progressMsg, 'info', 3000)
       try {
         const mediaRecord = await MemoryStore.uploadMedia(ph.file, {
           visibility: isEncryptedDraft ? 'encrypted' : 'public',
-          mimeType: ph.file.type || 'image/webp',
+          mimeType: ph.file.type || (isVid ? 'video/mp4' : 'image/webp'),
           skipSanitize: true,
         })
         const permanentUrl =
@@ -2633,13 +2669,38 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
           ? await MemoryStore.getMediaUrl(mediaRecord)
           : permanentUrl
         ph.media = mediaRecord
+        if (isVid && ph.posterFile) {
+          try {
+            const posterRec = await MemoryStore.uploadMedia(ph.posterFile, {
+              visibility: isEncryptedDraft ? 'encrypted' : 'public',
+              mimeType: ph.posterFile.type || 'image/webp',
+              skipSanitize: true,
+            })
+            const oldPosterBlob = ph.posterPreview
+            const permPoster =
+              posterRec.url && !String(posterRec.url).startsWith('blob:')
+                ? String(posterRec.url)
+                : ''
+            ph.poster = permPoster
+            ph.posterRemote = permPoster
+            ph.posterPreview = isEncryptedDraft || !permPoster
+              ? await MemoryStore.getMediaUrl(posterRec)
+              : permPoster
+            if (oldPosterBlob && oldPosterBlob.startsWith('blob:') && oldPosterBlob !== ph.posterPreview) {
+              try { URL.revokeObjectURL(oldPosterBlob) } catch { /* ignore */ }
+            }
+          } catch {
+            // Bỏ qua lỗi tải ảnh bìa phụ nếu video chính đã lên thành công
+          }
+          delete ph.posterFile
+        }
         delete ph.file
         ph.isLocalDraft = false
         if (oldBlob && oldBlob.startsWith('blob:') && oldBlob !== ph.previewSrc) {
           try { URL.revokeObjectURL(oldBlob) } catch { /* ignore */ }
         }
       } catch (err) {
-        const errMsg = `Không tải được ảnh bản nháp "${ph.caption || 'ảnh'}": ${err?.message || 'lỗi kết nối'}.`
+        const errMsg = `Không tải được ${isVid ? 'video' : 'ảnh'} bản nháp "${ph.caption || 'tệp'}": ${err?.message || 'lỗi kết nối'}.`
         if (status) status.textContent = errMsg
         showStudioToast(errMsg, 'error', 4600)
         return false
@@ -2662,7 +2723,17 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
     (typeof ph?.src === 'string' && !ph.src.startsWith('blob:') ? ph.src : '') ||
     (ph?.media?.url && !String(ph.media.url).startsWith('blob:') ? String(ph.media.url) : '') ||
     ''
-  const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0]
+  const pickPermanentPoster = (ph) =>
+    (typeof ph?.posterRemote === 'string' && !ph.posterRemote.startsWith('blob:') ? ph.posterRemote : '') ||
+    (typeof ph?.poster === 'string' && !ph.poster.startsWith('blob:') ? ph.poster : '') ||
+    ''
+  const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0] || null
+  const coverIsVideo = Boolean(coverPhoto && isVideoLikeType(inferMediaType(coverPhoto)))
+  const coverUrl = coverPhoto
+    ? coverIsVideo
+      ? pickPermanentPoster(coverPhoto)
+      : pickPermanentSrc(coverPhoto)
+    : ''
   const rawAudioUrl = String(snapshot?.audioUrl || '').trim()
   const rawAudioName = String(snapshot?.audioName || '').trim().slice(0, 120)
   const rawUnlockAt = String(snapshot?.unlockAt || '').trim()
@@ -2739,8 +2810,8 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
     people: String(snapshot?.people || getMemberDisplay(activeMemberId)).trim(),
     surface: palette.surface,
     color: palette.color,
-    cover: pickPermanentSrc(coverPhoto),
-    coverMedia: coverPhoto.media || null,
+    cover: coverUrl,
+    coverMedia: coverIsVideo ? null : coverPhoto?.media || null,
     audioMedia,
     unlockAt,
     unlockHint,
@@ -2753,17 +2824,23 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
       ? resolvedParticle
       : 'off',
     mediaVisibility: isSolo ? 'encrypted' : studioState.mediaVisibility || 'public',
-    alt: coverPhoto.caption || title,
+    alt: coverPhoto?.caption || title,
     lead: String(snapshot?.lead || title).trim(),
     story: String(snapshot?.story || '').trim(),
     quote: String(snapshot?.quote || '').trim(),
-    gallery: studioState.photos.map((ph) => ({
-      src: pickPermanentSrc(ph),
-      caption: ph.credit ? `${ph.caption || title} (từ ${ph.credit})` : ph.caption || title,
-      alt: ph.caption || title,
-      credit: ph.credit || '',
-      media: ph.media || null,
-    })),
+    gallery: studioState.photos.map((ph) => {
+      const type = inferMediaType(ph)
+      const poster = pickPermanentPoster(ph)
+      return {
+        type,
+        src: pickPermanentSrc(ph),
+        ...(poster ? { poster } : {}),
+        caption: ph.credit ? `${ph.caption || title} (từ ${ph.credit})` : ph.caption || title,
+        alt: ph.caption || title,
+        credit: ph.credit || '',
+        media: ph.media || null,
+      }
+    }),
   }
 
   try {
@@ -3888,11 +3965,43 @@ document.addEventListener('click', async (e) => {
     studioState.showSharedPicker = !studioState.showSharedPicker
     syncSharedPicker()
   }
+  if ('addVideoUrl' in d) {
+    const inputEl = main.querySelector('[data-video-url-input]')
+    if (inputEl) {
+      const ok = addExternalVideoUrl(inputEl.value)
+      if (ok) inputEl.value = ''
+    }
+    return
+  }
+  if (d.playEmbed) {
+    const embedSrc = buildYouTubeEmbedUrl(d.playEmbed, { autoplay: true })
+    if (!embedSrc) return
+    const holder = b.closest('[data-embed-box]')
+    if (!holder) return
+    if (isAudioPlaying || bgAudioEl && !bgAudioEl.paused) {
+      stopPresetTrack()
+      if (bgAudioEl) bgAudioEl.pause()
+      isAudioPlaying = false
+      updateAudioQuickBtn()
+    }
+    const iframe = document.createElement('iframe')
+    iframe.src = embedSrc
+    iframe.title = b.dataset.embedTitle || 'Video YouTube'
+    iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
+    iframe.allowFullscreen = true
+    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin')
+    iframe.loading = 'eager'
+    holder.innerHTML = ''
+    holder.classList.add('is-playing')
+    holder.appendChild(iframe)
+    return
+  }
   if (d.pickShared !== undefined) {
     const list = getReusableSharedPhotos()
     const picked = list[Number(d.pickShared)]
     if (picked) {
       studioState.photos.push({
+        type: 'image',
         src: picked.src,
         caption: picked.caption,
         alt: picked.caption,
@@ -3927,6 +4036,9 @@ document.addEventListener('click', async (e) => {
     if (removed?.isLocalDraft && typeof removed.previewSrc === 'string' && removed.previewSrc.startsWith('blob:')) {
       try { URL.revokeObjectURL(removed.previewSrc) } catch { /* ignore */ }
     }
+    if (removed?.isLocalDraft && typeof removed.posterPreview === 'string' && removed.posterPreview.startsWith('blob:')) {
+      try { URL.revokeObjectURL(removed.posterPreview) } catch { /* ignore */ }
+    }
     if (studioState.coverIndex >= studioState.photos.length) {
       studioState.coverIndex = Math.max(0, studioState.photos.length - 1)
     }
@@ -3943,8 +4055,12 @@ document.addEventListener('click', async (e) => {
       const a = document.createElement('a')
       a.href = url
       a.download = `so-ky-niem-backup-${new Date().toISOString().slice(0, 10)}.json`
+      a.rel = 'noopener'
+      a.style.display = 'none'
+      document.body.appendChild(a)
       a.click()
-      URL.revokeObjectURL(url)
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1500)
       if (status) status.textContent = 'Đã tải xuống tệp sao lưu JSON thành công.'
     } catch (err) {
       if (status) status.textContent = err.message || 'Không thể tạo bản sao lưu.'
@@ -4097,7 +4213,15 @@ main.addEventListener('change', async (e) => {
       e.target.value = ''
       return
     }
-    const files = [...(e.target.files || [])].filter((f) => f.type.startsWith('image/'))
+    const files = [...(e.target.files || [])].filter((f) => {
+      const mime = String(f.type || '').toLowerCase()
+      const name = String(f.name || '').toLowerCase()
+      return (
+        mime.startsWith('image/') ||
+        ['video/mp4', 'video/webm', 'video/quicktime'].includes(mime) ||
+        /\.(mp4|m4v|webm|mov)$/.test(name)
+      )
+    })
     if (!files.length) return
     const isEncrypted =
       target.category === 'solo' || target.mediaVisibility === 'encrypted'
@@ -4106,6 +4230,60 @@ main.addEventListener('change', async (e) => {
     let uploadFailed = ''
     for (const file of files) {
       try {
+        const mime = String(file.type || '').toLowerCase()
+        const name = String(file.name || '').toLowerCase()
+        const isVid = mime.startsWith('video/') || /\.(mp4|m4v|webm|mov)$/.test(name)
+        const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
+        if (isVid) {
+          if (file.size > 25 * 1024 * 1024) {
+            uploadFailed = 'Video vượt quá 25 MB.'
+            continue
+          }
+          const videoMime = mime.startsWith('video/')
+            ? mime
+            : name.endsWith('.webm')
+              ? 'video/webm'
+              : name.endsWith('.mov')
+                ? 'video/quicktime'
+                : 'video/mp4'
+          const posterFile = await captureVideoPoster(file).catch(() => null)
+          const mediaRecord = await MemoryStore.uploadMedia(file, {
+            visibility: isEncrypted ? 'encrypted' : 'public',
+            mimeType: videoMime,
+            skipSanitize: true,
+            allowedUids: isEncrypted ? allowedUids : [],
+          })
+          const permanentUrl =
+            mediaRecord && !mediaRecord.isEncrypted && mediaRecord.provider === 'r2'
+              ? mediaRecord.url || ''
+              : ''
+          let posterUrl = ''
+          if (posterFile) {
+            try {
+              const pRec = await MemoryStore.uploadMedia(posterFile, {
+                visibility: isEncrypted ? 'encrypted' : 'public',
+                mimeType: posterFile.type || 'image/webp',
+                skipSanitize: true,
+                allowedUids: isEncrypted ? allowedUids : [],
+              })
+              if (pRec && !pRec.isEncrypted && pRec.provider === 'r2') {
+                posterUrl = pRec.url || ''
+              }
+            } catch {
+              // ignore poster upload failure
+            }
+          }
+          newPhotos.push({
+            type: 'video',
+            src: permanentUrl,
+            remoteSrc: permanentUrl,
+            ...(posterUrl ? { poster: posterUrl } : {}),
+            media: mediaRecord,
+            caption: baseName || 'Video mới',
+            alt: baseName || 'Video kỷ niệm',
+          })
+          continue
+        }
         const mediaRecord = await MemoryStore.uploadMedia(file, {
           visibility: isEncrypted ? 'encrypted' : 'public',
           mimeType: file.type || 'image/webp',
@@ -4117,8 +4295,8 @@ main.addEventListener('change', async (e) => {
           mediaRecord && !mediaRecord.isEncrypted && mediaRecord.provider === 'r2'
             ? mediaRecord.url || ''
             : ''
-        const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
         newPhotos.push({
+          type: 'image',
           src: permanentUrl,
           remoteSrc: permanentUrl,
           media: mediaRecord,
@@ -4127,7 +4305,7 @@ main.addEventListener('change', async (e) => {
         })
       } catch (err) {
         console.error(err)
-        uploadFailed = err?.message || 'Không tải được ảnh lên kho lưu trữ Cloud.'
+        uploadFailed = err?.message || 'Không tải được tệp lên kho lưu trữ Cloud.'
       }
     }
     if (newPhotos.length) {
@@ -4414,7 +4592,25 @@ main.addEventListener('drop', async (e) => {
   await handleStudioFiles(e.dataTransfer?.files)
 })
 
+document.addEventListener('play', (e) => {
+  const el = e.target
+  if (!el || el.tagName !== 'VIDEO' || !main.contains(el)) return
+  if (el.muted) return
+  if (isAudioPlaying || (bgAudioEl && !bgAudioEl.paused)) {
+    stopPresetTrack()
+    if (bgAudioEl) bgAudioEl.pause()
+    isAudioPlaying = false
+    updateAudioQuickBtn()
+  }
+}, true)
+
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target?.matches?.('[data-video-url-input]')) {
+    e.preventDefault()
+    const ok = addExternalVideoUrl(e.target.value)
+    if (ok) e.target.value = ''
+    return
+  }
   if (e.altKey || e.metaKey || e.ctrlKey || e.target.matches('input,select,textarea')) return
   if (e.key === 'Escape' && isTopMenuOpen) {
     closeTopMenu()
@@ -5078,8 +5274,18 @@ async function bootstrap() {
     started = true
     context.on('auth:changed', async (evt) => {
       const nextSession = evt?.detail
+      const draftHasText = Boolean(
+        guestDraftSnapshot &&
+          (String(guestDraftSnapshot.story || '').trim() ||
+            String(guestDraftSnapshot.lead || '').trim() ||
+            String(guestDraftSnapshot.quote || '').trim() ||
+            String(guestDraftSnapshot.title || '').trim()),
+      )
       const shouldAutoPublish =
-        pendingGuestDraftPublish && Boolean(nextSession) && Boolean(guestDraftSnapshot) && studioState.photos.length > 0
+        pendingGuestDraftPublish &&
+        Boolean(nextSession) &&
+        Boolean(guestDraftSnapshot) &&
+        (studioState.photos.length > 0 || draftHasText)
       const draftSnapToPublish = shouldAutoPublish ? guestDraftSnapshot : null
       if (ownerPreviewAlbum?.__isGuestDraftPreview) {
         cleanupOwnerOrDraftPreview({ restoreAudio: true })
@@ -5202,6 +5408,12 @@ async function bootstrap() {
     const handleOpen = () => {
       if (opened || openBtn?.disabled) return
       opened = true
+      if (hasAudio) {
+        const recUrl = String(album.audioMedia?.url || '').trim()
+        if (recUrl && isPresetAudioUrl(recUrl)) {
+          unlockPresetAudio()
+        }
+      }
       clearCapsuleTimer()
       if (typeof onReveal === 'function') {
         try {

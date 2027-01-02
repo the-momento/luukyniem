@@ -442,13 +442,23 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
     .map((ph) => {
       const mediaObj =
         ph?.media && typeof ph.media === 'object' ? stripUndefinedDeep(ph.media) : null
-      const safeSrc = sanitizeRemoteSrc(ph?.src) || sanitizeRemoteSrc(mediaObj?.url)
+      const safeSrc = (sanitizeRemoteSrc(ph?.src) || sanitizeRemoteSrc(mediaObj?.url)).slice(0, 1024)
+      const rawType = String(ph?.type || '').trim().toLowerCase()
+      const resolvedType = ['image', 'video', 'embed'].includes(rawType)
+        ? rawType
+        : mediaObj?.resourceType === 'video'
+          ? 'video'
+          : ''
+      const rawPoster = sanitizeRemoteSrc(ph?.poster).slice(0, 1024)
+      const safePoster = /^(https:\/\/|\.\/)/i.test(rawPoster) ? rawPoster : ''
       return {
         src: safeSrc,
         caption: String(ph?.caption || '').slice(0, 160),
         alt: String(ph?.alt || '').slice(0, 160),
         credit: String(ph?.credit || '').slice(0, 80),
         ...(mediaObj ? { media: mediaObj } : {}),
+        ...(resolvedType ? { type: resolvedType } : {}),
+        ...(safePoster ? { poster: safePoster } : {}),
       }
     })
   const rawCoverMedia =

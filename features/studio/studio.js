@@ -2,6 +2,28 @@
 import { sanitizeImage } from '../../core/crypto.js'
 import { escapeHtml, sanitizeUrl } from '../../core/dom.js'
 import { enforceActionGuard } from '../../core/guard.js'
+import {
+  captureVideoPoster,
+  getAlbumExcerpt,
+  getMediaPosterSrc,
+  inferMediaType,
+  isVideoLikeType,
+  parseExternalVideoUrl,
+} from '../../core/media.js'
+
+const MAX_STUDIO_VIDEO_BYTES = 25 * 1024 * 1024
+const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
+
+function resolveStudioFileKind(file) {
+  const mime = String(file?.type || '').trim().toLowerCase()
+  const name = String(file?.name || '').trim().toLowerCase()
+  if (mime.startsWith('image/')) return { kind: 'image', mime: mime || 'image/jpeg' }
+  if (ALLOWED_VIDEO_MIMES.has(mime)) return { kind: 'video', mime }
+  if (/\.(mp4|m4v)$/.test(name)) return { kind: 'video', mime: 'video/mp4' }
+  if (/\.webm$/.test(name)) return { kind: 'video', mime: 'video/webm' }
+  if (/\.mov$/.test(name)) return { kind: 'video', mime: 'video/quicktime' }
+  return null
+}
 
 export function init(context) {
   const MemoryStore = context.storage
@@ -144,27 +166,37 @@ function loadAlbumIntoStudio(album) {
     0,
     PALETTES.findIndex((pl) => pl.surface.toLowerCase() === String(album.surface || '').toLowerCase()),
   )
-  const gallery =
-    Array.isArray(album.gallery) && album.gallery.length
-      ? album.gallery.map((g) => ({
-          src:
-            g.remoteSrc ||
-            (typeof g.src === 'string' && !g.src.startsWith('blob:') ? g.src : '') ||
-            g.media?.url ||
-            '',
-          remoteSrc:
-            g.remoteSrc ||
-            (typeof g.src === 'string' && !g.src.startsWith('blob:') ? g.src : '') ||
-            g.media?.url ||
-            '',
+  const rawGallery = Array.isArray(album.gallery) ? album.gallery : []
+  const gallery = rawGallery.length
+    ? rawGallery.map((g) => {
+        const type = inferMediaType(g)
+        const remote =
+          g.remoteSrc ||
+          (typeof g.src === 'string' && !g.src.startsWith('blob:') ? g.src : '') ||
+          g.media?.url ||
+          ''
+        const posterRemote =
+          g.posterRemote ||
+          (typeof g.poster === 'string' && !g.poster.startsWith('blob:') ? g.poster : '') ||
+          ''
+        return {
+          type,
+          src: remote,
+          remoteSrc: remote,
           previewSrc: g.previewSrc || g.src || g.media?.url || '',
+          poster: posterRemote,
+          posterRemote,
+          posterPreview: g.posterPreview || g.poster || getMediaPosterSrc(g) || '',
           caption: g.caption || '',
           alt: g.alt || g.caption || '',
           credit: g.credit || '',
           media: g.media || null,
-        }))
-      : [
+        }
+      })
+    : album.cover || album.coverMedia?.url
+      ? [
           {
+            type: 'image',
             src:
               (typeof album.cover === 'string' && !album.cover.startsWith('blob:')
                 ? album.cover
@@ -178,15 +210,22 @@ function loadAlbumIntoStudio(album) {
               album.coverMedia?.url ||
               '',
             previewSrc: album.cover || album.coverMedia?.url || '',
+            poster: '',
+            posterRemote: '',
+            posterPreview: '',
             caption: album.title,
             alt: album.alt || album.title,
             credit: '',
             media: album.coverMedia || null,
           },
         ]
+      : []
   const coverIdx = Math.max(
     0,
-    gallery.findIndex((g) => g.previewSrc === album.cover || g.src === album.cover),
+    gallery.findIndex(
+      (g) =>
+        (album.cover && (g.previewSrc === album.cover || g.src === album.cover || g.poster === album.cover)),
+    ),
   )
 
   studioState = {
@@ -292,13 +331,23 @@ function studioPreviewHtml() {
     surface: '#141210',
     color: '#fffdf4',
   }
-  const hasRealPhoto = Boolean(
-    studioState.photos[studioState.coverIndex]?.previewSrc || studioState.photos[studioState.coverIndex]?.src,
+  const activeItem = studioState.photos[studioState.coverIndex] || studioState.photos[0] || null
+  const activeType = activeItem ? inferMediaType(activeItem) : 'image'
+  const activeIsVideo = Boolean(activeItem && isVideoLikeType(activeType))
+  const activePoster = activeItem ? getMediaPosterSrc(activeItem) : ''
+  const hasRealMedia = Boolean(
+    activeItem && (activeItem.previewSrc || activeItem.src || activePoster),
   )
-  const coverSrc =
-    studioState.photos[studioState.coverIndex]?.previewSrc ||
-    studioState.photos[studioState.coverIndex]?.src ||
-    './pic/anh2.jpg'
+  const hasTextContent = Boolean(
+    String(studioState.title || '').trim() ||
+      String(studioState.story || '').trim() ||
+      String(studioState.lead || '').trim() ||
+      String(studioState.quote || '').trim(),
+  )
+  const isTextCoverPreview = !hasRealMedia && hasTextContent
+  const coverSrc = activeIsVideo
+    ? activePoster || ''
+    : activeItem?.previewSrc || activeItem?.src || './pic/anh2.jpg'
   const titleText = studioState.title.trim() || 'Tên kỷ niệm'
   const catLabel = CATEGORY_MAP[studioState.category] || 'Cặp đôi'
   const isSolo = studioState.category === 'solo'
@@ -323,17 +372,39 @@ function studioPreviewHtml() {
   const activeMoodDef = moodList.find((m) => m.id === studioState.mood)
   const previewLabel = activeMoodDef
     ? `Xem trước · ${activeMoodDef.name} (${palette.name || 'Mặc định'})`
-    : `Xem trước bìa album · ${palette.name || 'Mặc định'}`
+    : isTextCoverPreview
+      ? `Xem trước bìa Thư tay · ${palette.name || 'Mặc định'}`
+      : `Xem trước bìa album · ${palette.name || 'Mặc định'}`
+  const excerpt = getAlbumExcerpt(studioState, 110)
+  const mediaWrapHtml = isTextCoverPreview
+    ? `<div class="preview-img-wrap is-text-cover">
+        <div class="preview-text-cover">
+          <span class="preview-text-kicker">Thư tay · ${escapeHtml(catLabel)}</span>
+          <strong class="preview-text-headline">${escapeHtml(titleText)}</strong>
+          ${excerpt ? `<p class="preview-text-excerpt">${escapeHtml(excerpt)}</p>` : ''}
+        </div>
+        ${audioLabel ? `<span class="preview-audio-badge">♪ ${escapeHtml(audioLabel)}</span>` : ''}
+      </div>`
+    : activeIsVideo && !coverSrc
+      ? `<div class="preview-img-wrap is-video-cover">
+          <div class="preview-video-slate">
+            <span class="preview-play-icon" aria-hidden="true">▶</span>
+            <span>${activeType === 'embed' ? 'Video YouTube' : 'Video kỷ niệm'}</span>
+          </div>
+          ${audioLabel ? `<span class="preview-audio-badge">♪ ${escapeHtml(audioLabel)}</span>` : ''}
+        </div>`
+      : `<div class="preview-img-wrap">
+          <img src="${escapeHtml(sanitizeUrl(coverSrc, './pic/anh2.jpg'))}" loading="eager" decoding="async" data-preview-cover-img alt="${hasRealMedia ? 'Xem trước ảnh bìa' : 'Ảnh mẫu minh họa xem trước'}" />
+          ${activeIsVideo ? `<span class="preview-video-badge" aria-hidden="true">▶ ${activeType === 'embed' ? 'YouTube' : 'Video'}</span>` : ''}
+          ${!hasRealMedia ? '<span class="preview-sample-badge">Ảnh mẫu minh họa · Hoặc viết chữ để đăng Thư tay</span>' : ''}
+          ${audioLabel ? `<span class="preview-audio-badge">♪ ${escapeHtml(audioLabel)}</span>` : ''}
+        </div>`
   return `<div class="preview-label"><span>${escapeHtml(previewLabel)}</span><span>${escapeHtml(shareLabel)}</span></div>
     <div class="live-preview" data-preview-palette="${escapeHtml(palette.id || '')}" data-text-size="${pvSize}" data-font-style="${pvFont}" style="--pv-surface: ${escapeHtml(palette.surface)}; --pv-color: ${escapeHtml(palette.color)}; --pv-overlay: ${(pvOverlay / 100).toFixed(2)}; --pv-blur: ${pvBlur}px">
-      <div class="preview-img-wrap">
-        <img src="${escapeHtml(sanitizeUrl(coverSrc, './pic/anh2.jpg'))}" loading="eager" decoding="async" data-preview-cover-img alt="${hasRealPhoto ? 'Xem trước ảnh bìa' : 'Ảnh mẫu minh họa xem trước'}" />
-        ${!hasRealPhoto ? '<span class="preview-sample-badge">Ảnh mẫu minh họa · Chưa lưu vào album</span>' : ''}
-        ${audioLabel ? `<span class="preview-audio-badge">♪ ${escapeHtml(audioLabel)}</span>` : ''}
-      </div>
+      ${mediaWrapHtml}
       <div class="preview-title">${escapeHtml(titleText)}</div>
       <div class="preview-meta">
-        <span>${escapeHtml(unlockLabel ? `${catLabel} · Mở ${unlockLabel}` : catLabel)}</span>
+        <span>${escapeHtml(unlockLabel ? `${catLabel} · Mở ${unlockLabel}` : isTextCoverPreview ? `${catLabel} · Thư tay` : catLabel)}</span>
         <span>Xem album ↗</span>
       </div>
     </div>`
@@ -344,28 +415,42 @@ function renderUploadPhotosGrid() {
   const total = studioState.photos.length
   return `<div class="upload-grid" data-upload-grid>
     ${studioState.photos
-      .map(
-        (ph, idx) => `<div class="upload-item${idx === studioState.coverIndex ? ' is-cover' : ''}" draggable="true" data-photo-idx="${idx}">
+      .map((ph, idx) => {
+        const type = inferMediaType(ph)
+        const isVideo = isVideoLikeType(type)
+        const posterSrc = getMediaPosterSrc(ph)
+        const kindBadge = type === 'embed' ? 'YouTube' : type === 'video' ? (String(ph.src || '').startsWith('https://') && !ph.media ? 'Link video' : 'Video') : ''
+        const mediaThumb = isVideo
+          ? `<div class="upload-video-thumb">
+              ${
+                posterSrc
+                  ? `<img src="${escapeHtml(sanitizeUrl(posterSrc))}" alt="${escapeHtml(ph.caption || `Video ${idx + 1}`)}" draggable="false" />`
+                  : `<div class="upload-video-placeholder" aria-hidden="true"><span>▶</span></div>`
+              }
+              <span class="upload-video-badge" aria-hidden="true">▶ ${escapeHtml(kindBadge)}</span>
+            </div>`
+          : `<img src="${escapeHtml(sanitizeUrl(ph.previewSrc || ph.src))}" alt="${escapeHtml(ph.caption || `Ảnh ${idx + 1}`)}" draggable="false" />`
+        return `<div class="upload-item${idx === studioState.coverIndex ? ' is-cover' : ''}${isVideo ? ' is-video' : ''}" draggable="true" data-photo-idx="${idx}">
           <div class="upload-item-head">
             <span class="upload-drag-handle" title="Kéo thả để đổi thứ tự" aria-hidden="true">⋮⋮ #${idx + 1}</span>
             ${
               total > 1
                 ? `<div class="upload-reorder-bar">
-                    <button type="button" class="upload-move-btn" data-move-photo="-1" data-photo-idx="${idx}" aria-label="Đưa ảnh ${idx + 1} lên trước" ${idx === 0 ? 'disabled' : ''}>←</button>
-                    <button type="button" class="upload-move-btn" data-move-photo="1" data-photo-idx="${idx}" aria-label="Đưa ảnh ${idx + 1} ra sau" ${idx === total - 1 ? 'disabled' : ''}>→</button>
+                    <button type="button" class="upload-move-btn" data-move-photo="-1" data-photo-idx="${idx}" aria-label="Đưa mục ${idx + 1} lên trước" ${idx === 0 ? 'disabled' : ''}>←</button>
+                    <button type="button" class="upload-move-btn" data-move-photo="1" data-photo-idx="${idx}" aria-label="Đưa mục ${idx + 1} ra sau" ${idx === total - 1 ? 'disabled' : ''}>→</button>
                   </div>`
                 : ''
             }
           </div>
-          <img src="${escapeHtml(sanitizeUrl(ph.previewSrc || ph.src))}" alt="${escapeHtml(ph.caption || `Ảnh ${idx + 1}`)}" draggable="false" />
-          <input type="text" data-photo-cap="${idx}" value="${escapeHtml(ph.caption)}" placeholder="Chú thích ảnh…" maxlength="140" />
+          ${mediaThumb}
+          <input type="text" data-photo-cap="${idx}" value="${escapeHtml(ph.caption)}" placeholder="${isVideo ? 'Chú thích video…' : 'Chú thích ảnh…'}" maxlength="140" />
           ${ph.credit ? `<small class="photo-credit">Từ ${escapeHtml(ph.credit)}</small>` : ''}
           <div class="upload-item-btns">
             <button type="button" data-set-cover="${idx}">${idx === studioState.coverIndex ? 'Đang là bìa' : 'Đặt làm bìa'}</button>
-            <button type="button" data-del-upload="${idx}">Bỏ ảnh</button>
+            <button type="button" data-del-upload="${idx}">${isVideo ? 'Bỏ video' : 'Bỏ ảnh'}</button>
           </div>
-        </div>`,
-      )
+        </div>`
+      })
       .join('')}
   </div>`
 }
@@ -395,15 +480,19 @@ function renderStudioPage() {
           </label>
           <label class="dropzone" data-dropzone>
             <div class="dropzone-idle">
-              <strong>Chọn ảnh từ máy hoặc kéo thả</strong>
-              <small>Chọn được nhiều ảnh JPG, PNG, WebP.</small>
+              <strong>Chọn ảnh hoặc video ngắn từ máy</strong>
+              <small>Hỗ trợ JPG, PNG, WebP, MP4, WebM, MOV (video tối đa 25 MB, khuyến nghị ≤ 15 MB).</small>
             </div>
             <div class="dropzone-loader" data-dropzone-loader aria-live="polite" hidden>
               <span class="dropzone-spinner" aria-hidden="true"></span>
-              <span data-dropzone-loader-text>Đang xử lý &amp; tải ảnh…</span>
+              <span data-dropzone-loader-text>Đang xử lý &amp; tải tệp…</span>
             </div>
-            <input type="file" accept="image/*" multiple data-studio-files hidden />
+            <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple data-studio-files hidden />
           </label>
+          <div class="studio-video-url-bar">
+            <input type="url" data-video-url-input placeholder="Hoặc dán link YouTube / .mp4 (https://…)" aria-label="Liên kết video YouTube hoặc MP4" autocomplete="off" />
+            <button type="button" class="action-outline" data-add-video-url>+ Thêm video</button>
+          </div>
           <div>
             <button type="button" class="action-outline" data-toggle-shared-picker>+ Dùng lại ảnh từ kỷ niệm được chia sẻ</button>
           </div>
@@ -420,22 +509,26 @@ function renderStudioPage() {
           ${
             st.isLoggedIn
               ? `Chủ sở hữu album: <strong>${escapeHtml(active.name)}</strong> · <a href="#circle">Đổi người đăng</a>`
-              : `Chế độ dùng thử: thoải mái tải ảnh, chọn màu &amp; nhạc nền. <strong>Đăng ký khi bấm xuất bản</strong> để lưu Cloud &amp; lấy mã QR.`
+              : `Chế độ dùng thử: đăng <strong>Thư tay chỉ chữ</strong>, tải ảnh/video hoặc chọn màu &amp; nhạc nền. <strong>Đăng ký khi bấm xuất bản</strong> để lưu Cloud &amp; lấy mã QR.`
           }
         </div>
 
         <label class="dropzone" data-dropzone>
           <div class="dropzone-idle">
-            <strong>Chọn ảnh từ máy hoặc kéo thả</strong>
-            <small>Tự động nén ảnh trước khi lưu.</small>
+            <strong>Chọn ảnh / video từ máy (không bắt buộc nếu viết Thư tay)</strong>
+            <small>Ảnh tự động nén WebP. Video MP4/WebM/MOV tối đa 25 MB (khuyến nghị ≤ 15 MB để tiết kiệm dung lượng).</small>
           </div>
           <div class="dropzone-loader" data-dropzone-loader aria-live="polite" hidden>
             <span class="dropzone-spinner" aria-hidden="true"></span>
-            <span data-dropzone-loader-text>Đang xử lý &amp; tải ảnh…</span>
+            <span data-dropzone-loader-text>Đang xử lý &amp; tải tệp…</span>
           </div>
-          <input type="file" accept="image/*" multiple data-studio-files hidden />
+          <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple data-studio-files hidden />
         </label>
-        <div>
+        <div class="studio-media-actions">
+          <div class="studio-video-url-bar">
+            <input type="url" data-video-url-input placeholder="Dán link YouTube hoặc MP4 trực tiếp (https://…)" aria-label="Liên kết video YouTube hoặc MP4" autocomplete="off" />
+            <button type="button" class="action-outline" data-add-video-url>+ Thêm video</button>
+          </div>
           <button type="button" class="action-outline" data-toggle-shared-picker>+ Dùng ảnh được chia sẻ</button>
         </div>
         <div data-shared-picker-box>${renderSharedPicker()}</div>
@@ -494,8 +587,8 @@ function renderStudioPage() {
         </div>
 
         <label class="studio-field">
-          <span>Câu chuyện / Ghi chép</span>
-          <textarea name="story" rows="4" maxlength="1800" placeholder="Kể lại đôi điều bạn muốn nhớ mãi về ngày hôm ấy…">${escapeHtml(studioState.story)}</textarea>
+          <span>Câu chuyện / Nhật ký / Thư tay</span>
+          <textarea name="story" rows="5" maxlength="3800" placeholder="Kể lại câu chuyện, viết một bức thư tay hoặc nhật ký ngày hôm ấy (có thể đăng bài chỉ có chữ mà không cần ảnh)…">${escapeHtml(studioState.story)}</textarea>
         </label>
 
         ${(() => {
@@ -901,9 +994,46 @@ function showStudioToast(message, kind = 'info', durationMs = 3400) {
   }, Math.max(1200, durationMs))
 }
 
+function addExternalVideoUrl(rawUrl) {
+  const statusEl = st.main?.querySelector('[data-studio-status]')
+  const parsed = parseExternalVideoUrl(rawUrl)
+  if (!parsed.ok) {
+    studioState.status = parsed.error
+    if (statusEl) statusEl.textContent = parsed.error
+    showStudioToast(parsed.error, 'error', 4200)
+    return false
+  }
+  studioState.photos.push({
+    type: parsed.type,
+    src: parsed.src,
+    remoteSrc: parsed.src,
+    previewSrc: parsed.src,
+    poster: parsed.poster || '',
+    posterRemote: parsed.poster || '',
+    posterPreview: parsed.poster || '',
+    caption: parsed.label,
+    alt: parsed.label,
+    credit: '',
+    media: null,
+  })
+  studioState.status =
+    parsed.type === 'embed'
+      ? 'Đã thêm video YouTube vào album.'
+      : 'Đã thêm liên kết video vào album.'
+  if (statusEl) statusEl.textContent = studioState.status
+  showStudioToast(studioState.status, 'success')
+  syncStudioUploadList()
+  return true
+}
+
 async function handleStudioFiles(fileList) {
-  const files = [...(fileList || [])].filter((f) => f.type.startsWith('image/'))
-  if (!files.length) return
+  const candidates = [...(fileList || [])]
+    .map((file) => {
+      const info = resolveStudioFileKind(file)
+      return info ? { file, ...info } : null
+    })
+    .filter(Boolean)
+  if (!candidates.length) return
   const statusEl = st.main.querySelector('[data-studio-status]')
   const isGuestDraft = !st.isLoggedIn
   if (!isGuestDraft) {
@@ -931,16 +1061,96 @@ async function handleStudioFiles(fileList) {
     if (statusEl && text) statusEl.textContent = text
   }
 
-  setUploadingUi(true, `Đang xử lý & tải ảnh 1/${files.length}…`)
+  setUploadingUi(true, `Đang xử lý & tải tệp 1/${candidates.length}…`)
 
   const isEncrypted = studioState.mediaVisibility === 'encrypted' || studioState.category === 'solo'
   let added = 0
   const failedFiles = []
   try {
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i]
-      setUploadingUi(true, `Đang xử lý & tải ảnh ${i + 1}/${files.length}…`)
+    for (let i = 0; i < candidates.length; i++) {
+      const { file, kind, mime } = candidates[i]
+      const label = kind === 'video' ? 'video' : 'ảnh'
+      setUploadingUi(true, `Đang xử lý & tải ${label} ${i + 1}/${candidates.length}…`)
       try {
+        const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
+        if (kind === 'video') {
+          if (file.size > MAX_STUDIO_VIDEO_BYTES) {
+            throw new Error('Video vượt quá 25 MB. Hãy nén ngắn hơn hoặc dán link YouTube.')
+          }
+          const posterFile = await captureVideoPoster(file).catch(() => null)
+          if (isGuestDraft) {
+            const previewSrc = URL.createObjectURL(file)
+            const posterPreview = posterFile ? URL.createObjectURL(posterFile) : ''
+            studioState.photos.push({
+              type: 'video',
+              src: '',
+              remoteSrc: '',
+              previewSrc,
+              poster: '',
+              posterRemote: '',
+              posterPreview,
+              caption: baseName || `Video ${studioState.photos.length + 1}`,
+              alt: baseName || 'Video kỷ niệm',
+              credit: '',
+              media: null,
+              file,
+              posterFile: posterFile || null,
+              isLocalDraft: true,
+            })
+            added++
+          } else {
+            const mediaRecord = await MemoryStore.uploadMedia(file, {
+              visibility: isEncrypted ? 'encrypted' : 'public',
+              mimeType: mime,
+              skipSanitize: true,
+            })
+            const permanentUrl =
+              mediaRecord.url && !String(mediaRecord.url).startsWith('blob:')
+                ? String(mediaRecord.url)
+                : ''
+            const previewSrc =
+              isEncrypted || !permanentUrl
+                ? await MemoryStore.getMediaUrl(mediaRecord)
+                : permanentUrl
+            let posterRemote = ''
+            let posterPreview = ''
+            if (posterFile) {
+              try {
+                const posterRec = await MemoryStore.uploadMedia(posterFile, {
+                  visibility: isEncrypted ? 'encrypted' : 'public',
+                  mimeType: posterFile.type || 'image/webp',
+                  skipSanitize: true,
+                })
+                posterRemote =
+                  posterRec.url && !String(posterRec.url).startsWith('blob:')
+                    ? String(posterRec.url)
+                    : ''
+                posterPreview =
+                  isEncrypted || !posterRemote
+                    ? await MemoryStore.getMediaUrl(posterRec)
+                    : posterRemote
+              } catch {
+                // Giữ video ngay cả khi ảnh bìa tự chụp không tải lên được
+              }
+            }
+            studioState.photos.push({
+              type: 'video',
+              src: permanentUrl,
+              remoteSrc: permanentUrl,
+              previewSrc,
+              poster: posterRemote,
+              posterRemote,
+              posterPreview,
+              caption: baseName || `Video ${studioState.photos.length + 1}`,
+              alt: baseName || 'Video kỷ niệm',
+              credit: '',
+              media: mediaRecord,
+            })
+            added++
+          }
+          continue
+        }
+
         // Khử sạch 100% tọa độ GPS & EXIF qua <canvas> -> .webp trước khi dùng hoặc gửi lên Cloudflare R2
         let cleanFile = file
         try {
@@ -949,13 +1159,16 @@ async function handleStudioFiles(fileList) {
         } catch {
           cleanFile = file
         }
-        const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim()
         if (isGuestDraft) {
           const previewSrc = URL.createObjectURL(cleanFile)
           studioState.photos.push({
+            type: 'image',
             src: '',
             remoteSrc: '',
             previewSrc,
+            poster: '',
+            posterRemote: '',
+            posterPreview: '',
             caption: baseName || `Ảnh ${studioState.photos.length + 1}`,
             alt: baseName || 'Ảnh kỷ niệm',
             credit: '',
@@ -979,9 +1192,13 @@ async function handleStudioFiles(fileList) {
               ? await MemoryStore.getMediaUrl(mediaRecord)
               : permanentUrl
           studioState.photos.push({
+            type: 'image',
             src: permanentUrl,
             remoteSrc: permanentUrl,
             previewSrc,
+            poster: '',
+            posterRemote: '',
+            posterPreview: '',
             caption: baseName || `Ảnh ${studioState.photos.length + 1}`,
             alt: baseName || 'Ảnh kỷ niệm',
             credit: '',
@@ -990,7 +1207,7 @@ async function handleStudioFiles(fileList) {
           added++
         }
       } catch (err) {
-        const reason = err?.message || 'lỗi tải ảnh'
+        const reason = err?.message || `lỗi tải ${label}`
         failedFiles.push(`${file.name} (${reason})`)
       }
     }
@@ -1000,18 +1217,18 @@ async function handleStudioFiles(fileList) {
 
   if (failedFiles.length) {
     const failedSummary = failedFiles.slice(0, 3).join(', ')
-    const extraCount = failedFiles.length > 3 ? ` và ${failedFiles.length - 3} ảnh khác` : ''
+    const extraCount = failedFiles.length > 3 ? ` và ${failedFiles.length - 3} tệp khác` : ''
     studioState.status = added
-      ? `Đã tải ${added}/${files.length} ảnh. Lỗi: ${failedSummary}${extraCount}.`
-      : `Không tải được ảnh nào. Lỗi: ${failedSummary}${extraCount}.`
+      ? `Đã tải ${added}/${candidates.length} tệp. Lỗi: ${failedSummary}${extraCount}.`
+      : `Không tải được tệp nào. Lỗi: ${failedSummary}${extraCount}.`
     showStudioToast(studioState.status, 'error', 4800)
   } else if (added) {
     studioState.status = isGuestDraft
-      ? `Đã thêm ${added}/${files.length} ảnh xem thử trên máy. Đăng ký khi xuất bản để lưu lên Cloud.`
-      : `Đã tải xong ${added}/${files.length} ảnh, sẵn sàng lưu album.`
+      ? `Đã thêm ${added}/${candidates.length} tệp xem thử trên máy. Đăng ký khi xuất bản để lưu lên Cloud.`
+      : `Đã tải xong ${added}/${candidates.length} tệp, sẵn sàng lưu album.`
     showStudioToast(studioState.status, 'success')
   } else {
-    studioState.status = 'Không tải lên được ảnh nào.'
+    studioState.status = 'Không tải lên được tệp nào.'
     showStudioToast(studioState.status, 'error')
   }
   syncStudioUploadList()
@@ -1033,6 +1250,7 @@ async function handleStudioFiles(fileList) {
     syncStudioUploadList,
     syncSharedPicker,
     handleStudioFiles,
+    addExternalVideoUrl,
     showStudioToast,
     bindFloatingSubmit,
     syncFloatingSubmit,

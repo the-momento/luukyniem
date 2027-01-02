@@ -198,7 +198,7 @@ html.is-moon-waxing main {
   --glow-y: 34px;
 }
 html {
-  scroll-padding-top: var(--head);
+  scroll-padding-top: calc(var(--head) + env(safe-area-inset-top, 0px));
 }
 header {
   position: sticky;
@@ -206,14 +206,15 @@ header {
   z-index: 60;
   width: 100%;
   box-sizing: border-box;
-  height: var(--head);
+  height: calc(var(--head) + env(safe-area-inset-top, 0px));
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: clamp(12px, 2vw, 24px);
-  padding: 0 max(clamp(20px, 3vw, 40px), env(safe-area-inset-right)) 0 clamp(14px, 2.4vw, 32px);
+  padding: env(safe-area-inset-top, 0px) max(clamp(20px, 3vw, 40px), env(safe-area-inset-right)) 0 max(clamp(14px, 2.4vw, 32px), env(safe-area-inset-left));
   background: color-mix(in srgb, var(--surface) 95%, transparent);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
   transition: background 0.32s ease, border-color 0.32s ease;
 }
@@ -400,7 +401,7 @@ header nav a {
   }
   header {
     gap: 14px;
-    padding: 0 max(20px, env(safe-area-inset-right)) 0 16px;
+    padding: env(safe-area-inset-top, 0px) max(20px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   }
 }
 @media (max-width: 700px) {
@@ -415,7 +416,7 @@ header nav a {
   header {
     grid-template-columns: auto minmax(0, 1fr);
     gap: 8px;
-    padding: 0 max(16px, env(safe-area-inset-right)) 0 12px;
+    padding: env(safe-area-inset-top, 0px) max(16px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
   }
   header .brand {
     height: 44px;
@@ -585,7 +586,7 @@ header nav a {
 .top-menu-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 90;
   background: rgba(0, 0, 0, 0);
   backdrop-filter: blur(0px);
   -webkit-backdrop-filter: blur(0px);
@@ -607,9 +608,11 @@ header nav a {
   top: 0;
   right: 0;
   bottom: 0;
+  height: 100vh;
+  max-height: 100vh;
   height: 100dvh;
   max-height: 100dvh;
-  z-index: 90;
+  z-index: 95;
   width: min(414px, 94vw);
   background: var(--surface);
   background: color-mix(in srgb, var(--surface) 95%, var(--color) 5%);
@@ -643,12 +646,12 @@ html.has-custom-bg .top-menu-drawer {
 }
 .top-menu-head {
   flex: 0 0 auto;
-  height: var(--head);
+  height: calc(var(--head) + env(safe-area-inset-top, 0px));
   box-sizing: border-box;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0 max(clamp(20px, 3vw, 40px), env(safe-area-inset-right)) 0 20px;
+  padding: env(safe-area-inset-top, 0px) max(clamp(20px, 3vw, 40px), env(safe-area-inset-right)) 0 20px;
   border-bottom: 1.5px solid color-mix(in srgb, var(--color) 20%, transparent);
   background: color-mix(in srgb, var(--surface) 92%, var(--color) 8%);
 }
@@ -804,6 +807,7 @@ html.has-custom-bg .top-menu-drawer {
   border: 0;
   text-align: left;
   text-transform: none;
+  min-width: 0;
   cursor: pointer;
   transition: background 0.18s ease, color 0.18s ease;
 }
@@ -1307,6 +1311,7 @@ html.has-custom-bg .top-menu-drawer {
 html.has-custom-bg .milestone-bar {
   background: rgba(0, 0, 0, 0.48);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 html.has-milestone-bar body[data-page='work'] .gallery {
   height: calc(100svh - var(--head) - var(--milestone-h, 64px));
@@ -1778,6 +1783,7 @@ html.has-milestone-bar body[data-page='work'] .gallery {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  min-width: 0;
   transition: border-color 0.2s ease, opacity 0.2s ease;
 }
 .menu-timer-card.is-off {
@@ -1949,6 +1955,13 @@ html.has-milestone-bar body[data-page='work'] .gallery {
 .sort-select option {
   color: #141210;
   background: #fffdf7;
+}
+@media (max-width: 760px) {
+  .menu-timer-form input,
+  .menu-timer-form select,
+  .sort-select {
+    font-size: 16px;
+  }
 }
 .menu-sort-row {
   display: flex;
@@ -2475,7 +2488,7 @@ article.study .chapter {
     transform: translateX(-10px);
   }
   body[data-page='work'] .case-fab-dock {
-    bottom: max(226px, env(safe-area-inset-bottom));
+    bottom: calc(226px + env(safe-area-inset-bottom, 0px));
   }
   .case-fab-toggle {
     width: 46px;
