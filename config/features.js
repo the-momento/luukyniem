@@ -16,6 +16,7 @@ export const ENABLED_FEATURES = [
   'legal',
   'splash',
   'tiktok-view',
+  'tour',
   'portfolio',
 ]
 
@@ -83,6 +84,11 @@ export const FEATURE_MANIFEST = {
   'tiktok-view': {
     entry: './features/tiktok-view/tiktok-view.js',
     styles: ['./features/tiktok-view/tiktok-view.css'],
+    optional: true,
+  },
+  tour: {
+    entry: './features/tour/tour.js',
+    styles: ['./features/tour/tour.css'],
     optional: true,
   },
   portfolio: {

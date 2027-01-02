@@ -593,6 +593,10 @@ body[data-page='edit'] .brand img {
 }
 .studio-head {
   padding-top: 2vw;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 .studio-mode-bar {
   display: flex;

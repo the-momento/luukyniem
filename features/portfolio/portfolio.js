@@ -2115,6 +2115,15 @@ function render(initial = false, keepScroll = false) {
   updateCaseFabDock(activeAlbum)
   syncPrimaryNavCurrent()
   if (isTopMenuOpen) syncTopMenuUI()
+  if (!ownerPreviewAlbum && !context.state?.guestView?.enabled && document.body.dataset.guestView !== '1') {
+    if (page === 'work') {
+      context.callFeature('tour', 'maybeOffer', null, 'home')
+    } else if (page === 'post') {
+      context.callFeature('tour', 'maybeOffer', null, 'post')
+    } else {
+      context.callFeature('tour', 'dismissAll', null)
+    }
+  }
 }
 
 function syncPrimaryNavCurrent() {
@@ -3223,6 +3232,25 @@ document.addEventListener('click', async (e) => {
   }
   if (e.target.closest('[data-close-top-menu]') || e.target.closest('[data-menu-backdrop]')) {
     closeTopMenu()
+    return
+  }
+
+  const startTourBtn = e.target.closest('[data-start-tour]')
+  if (startTourBtn) {
+    const requested = startTourBtn.dataset.startTour || 'auto'
+    const tourId =
+      requested === 'post'
+        ? 'post'
+        : requested === 'home'
+          ? 'home'
+          : page === 'post' || page === 'edit'
+            ? 'post'
+            : 'home'
+    const wasMenuOpen = isTopMenuOpen
+    if (wasMenuOpen) closeTopMenu()
+    setTimeout(() => {
+      context.callFeature('tour', 'startTour', null, tourId)
+    }, wasMenuOpen ? 220 : 0)
     return
   }
 

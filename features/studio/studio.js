@@ -758,6 +758,7 @@ function renderStudioPage() {
   return `<section class="studio">
     <div class="studio-head">
       <h1>${lettering(heading)}</h1>
+      <button type="button" class="studio-tour-btn" data-start-tour="post" aria-label="Xem hướng dẫn tạo trang kỷ niệm" title="Hướng dẫn tạo album">?</button>
     </div>
     <div class="studio-mode-bar">
       <div class="studio-tabs" role="group" aria-label="Chế độ đăng ảnh">

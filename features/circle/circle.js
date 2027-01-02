@@ -438,6 +438,7 @@ function renderTopMenuDrawerContent() {
                 ? '<button type="button" class="menu-nav-link" data-enter-sample aria-pressed="false">Xem trang mẫu</button>'
                 : ''
           }
+          <button type="button" class="menu-nav-link" data-start-tour="auto">Hướng dẫn sử dụng</button>
         </div>
         <div class="menu-backup-box" aria-label="Sao lưu và khôi phục dữ liệu">
           <div class="menu-backup-head">
