@@ -48,10 +48,34 @@ let studioState = {
   particleType: '',
   unlockAt: '',
   unlockHint: '',
+  customizeTab: 'mood', // 'mood' | 'style' | 'media' | 'capsule'
+  mood: '',
+  textSize: 'md',
+  fontStyle: 'editorial',
+  bgOverlay: 48,
+  bgBlur: 0,
   targetAlbumId: '',
   status: '',
   advancedOpen: false,
   mobileView: 'edit',
+}
+
+function parseStudioStyleCfg(raw = '') {
+  const out = { mood: '', textSize: 'md', fontStyle: 'editorial', bgOverlay: 48, bgBlur: 0 }
+  const str = String(raw || '').trim()
+  if (!str) return out
+  for (const part of str.slice(0, 120).split('|')) {
+    const idx = part.indexOf(':')
+    if (idx <= 0) continue
+    const k = part.slice(0, idx).trim()
+    const v = part.slice(idx + 1).trim()
+    if (k === 'm' && ['romance', 'nostalgia', 'summer', 'minimal', 'midnight'].includes(v)) out.mood = v
+    else if (k === 's' && ['sm', 'md', 'lg'].includes(v)) out.textSize = v
+    else if (k === 'f' && ['editorial', 'modern', 'hand'].includes(v)) out.fontStyle = v
+    else if (k === 'o' && Number.isFinite(Number(v))) out.bgOverlay = Math.max(0, Math.min(85, Math.round(Number(v))))
+    else if (k === 'b' && Number.isFinite(Number(v))) out.bgBlur = Math.max(0, Math.min(16, Math.round(Number(v))))
+  }
+  return out
 }
 
 function isoToLocalDatetimeValue(raw) {
@@ -102,6 +126,12 @@ function resetStudioCreate(defaultCat = 'couple') {
     particleType: '',
     unlockAt: '',
     unlockHint: '',
+    customizeTab: 'mood',
+    mood: '',
+    textSize: 'md',
+    fontStyle: 'editorial',
+    bgOverlay: 48,
+    bgBlur: 0,
     targetAlbumId: myOwned[0]?.id || '',
     status: '',
     advancedOpen: false,
@@ -183,6 +213,22 @@ function loadAlbumIntoStudio(album) {
     particleType: String(album.particleType || ''),
     unlockAt: isoToLocalDatetimeValue(album.unlockAt || album.audioMedia?.unlockAt || ''),
     unlockHint: String(album.unlockHint || album.audioMedia?.unlockHint || '').slice(0, 140),
+    ...(() => {
+      const cfg = parseStudioStyleCfg(album.audioMedia?.styleCfg || '')
+      const moodRaw = String(album.mood ?? cfg.mood ?? '').trim().toLowerCase()
+      const sizeRaw = String(album.textSize ?? cfg.textSize ?? 'md').trim().toLowerCase()
+      const fontRaw = String(album.fontStyle ?? cfg.fontStyle ?? 'editorial').trim().toLowerCase()
+      const ovNum = Number(album.bgOverlay ?? cfg.bgOverlay)
+      const blNum = Number(album.bgBlur ?? cfg.bgBlur)
+      return {
+        customizeTab: 'mood',
+        mood: ['romance', 'nostalgia', 'summer', 'minimal', 'midnight'].includes(moodRaw) ? moodRaw : '',
+        textSize: ['sm', 'md', 'lg'].includes(sizeRaw) ? sizeRaw : 'md',
+        fontStyle: ['editorial', 'modern', 'hand'].includes(fontRaw) ? fontRaw : 'editorial',
+        bgOverlay: Number.isFinite(ovNum) ? Math.max(0, Math.min(85, Math.round(ovNum))) : 48,
+        bgBlur: Number.isFinite(blNum) ? Math.max(0, Math.min(16, Math.round(blNum))) : 0,
+      }
+    })(),
     targetAlbumId: album.id,
     status: '',
     advancedOpen: true,
@@ -265,8 +311,21 @@ function studioPreviewHtml() {
         : `Mọi người trong ${catLabel}`
   const audioLabel = String(studioState.audioName || '').trim() || (String(studioState.audioUrl || '').trim() ? 'Nhạc nền' : '')
   const unlockLabel = studioState.unlockAt ? formatUnlockPreview(studioState.unlockAt) : ''
-  return `<div class="preview-label"><span>Xem trước bìa album · ${escapeHtml(palette.name || 'Mặc định')}</span><span>${escapeHtml(shareLabel)}</span></div>
-    <div class="live-preview" data-preview-palette="${escapeHtml(palette.id || '')}" style="--pv-surface: ${escapeHtml(palette.surface)}; --pv-color: ${escapeHtml(palette.color)}">
+  const pvSize = ['sm', 'md', 'lg'].includes(studioState.textSize) ? studioState.textSize : 'md'
+  const pvFont = ['editorial', 'modern', 'hand'].includes(studioState.fontStyle) ? studioState.fontStyle : 'editorial'
+  const pvOverlay = Number.isFinite(Number(studioState.bgOverlay))
+    ? Math.max(0, Math.min(85, Math.round(Number(studioState.bgOverlay))))
+    : 48
+  const pvBlur = Number.isFinite(Number(studioState.bgBlur))
+    ? Math.max(0, Math.min(16, Math.round(Number(studioState.bgBlur))))
+    : 0
+  const moodList = Array.isArray(get('themes').MOOD_PRESETS) ? get('themes').MOOD_PRESETS : []
+  const activeMoodDef = moodList.find((m) => m.id === studioState.mood)
+  const previewLabel = activeMoodDef
+    ? `Xem trước · ${activeMoodDef.name} (${palette.name || 'Mặc định'})`
+    : `Xem trước bìa album · ${palette.name || 'Mặc định'}`
+  return `<div class="preview-label"><span>${escapeHtml(previewLabel)}</span><span>${escapeHtml(shareLabel)}</span></div>
+    <div class="live-preview" data-preview-palette="${escapeHtml(palette.id || '')}" data-text-size="${pvSize}" data-font-style="${pvFont}" style="--pv-surface: ${escapeHtml(palette.surface)}; --pv-color: ${escapeHtml(palette.color)}; --pv-overlay: ${(pvOverlay / 100).toFixed(2)}; --pv-blur: ${pvBlur}px">
       <div class="preview-img-wrap">
         <img src="${escapeHtml(sanitizeUrl(coverSrc, './pic/anh2.jpg'))}" loading="eager" decoding="async" data-preview-cover-img alt="${hasRealPhoto ? 'Xem trước ảnh bìa' : 'Ảnh mẫu minh họa xem trước'}" />
         ${!hasRealPhoto ? '<span class="preview-sample-badge">Ảnh mẫu minh họa · Chưa lưu vào album</span>' : ''}
@@ -443,6 +502,9 @@ function renderStudioPage() {
           const themesMod = get('themes')
           const particleTypes = Array.isArray(themesMod.PARTICLE_TYPES) ? themesMod.PARTICLE_TYPES : []
           const presetTracks = Array.isArray(themesMod.PRESET_TRACKS) ? themesMod.PRESET_TRACKS : []
+          const moodPresets = Array.isArray(themesMod.MOOD_PRESETS) ? themesMod.MOOD_PRESETS : []
+          const textSizes = Array.isArray(themesMod.ALBUM_TEXT_SIZES) ? themesMod.ALBUM_TEXT_SIZES : []
+          const fontStyles = Array.isArray(themesMod.ALBUM_FONT_STYLES) ? themesMod.ALBUM_FONT_STYLES : []
           const prefs = typeof st.getActivePrefs === 'function' ? st.getActivePrefs() : {}
           const activeParticle = studioState.particleType
             ? studioState.particleType
@@ -451,87 +513,191 @@ function renderStudioPage() {
               : 'off'
           const activeAudioUrl = String(studioState.audioUrl || '').trim()
           const palettesList = Array.isArray(get('projects').PALETTES) ? get('projects').PALETTES : []
+          const activeTab = ['mood', 'style', 'media', 'capsule'].includes(studioState.customizeTab)
+            ? studioState.customizeTab
+            : 'mood'
+          const safeTextSize = ['sm', 'md', 'lg'].includes(studioState.textSize) ? studioState.textSize : 'md'
+          const safeFontStyle = ['editorial', 'modern', 'hand'].includes(studioState.fontStyle) ? studioState.fontStyle : 'editorial'
+          const safeOverlay = Number.isFinite(Number(studioState.bgOverlay))
+            ? Math.max(0, Math.min(85, Math.round(Number(studioState.bgOverlay))))
+            : 48
+          const safeBlur = Number.isFinite(Number(studioState.bgBlur))
+            ? Math.max(0, Math.min(16, Math.round(Number(studioState.bgBlur))))
+            : 0
+          const tabDefs = [
+            ['mood', 'Mẫu nhanh'],
+            ['style', 'Màu & Chữ'],
+            ['media', 'Nhạc & Hiệu ứng'],
+            ['capsule', 'Hẹn giờ'],
+          ]
           return `<fieldset class="studio-customize-box">
-            <legend>Giao diện, Nhạc nền &amp; Hiệu ứng</legend>
+            <legend>Cài đặt giao diện &amp; Cảm xúc</legend>
 
-            <div class="studio-field">
-              <span>Bảng màu / Skin bìa album</span>
-              <div class="palette-picker" role="group" aria-label="Chọn bảng màu bìa album">
-                ${palettesList
-                  .map(
-                    (pl, idx) => `<button type="button" class="palette-swatch" data-studio-palette="${idx}" aria-pressed="${studioState.paletteIndex === idx}" title="${escapeHtml(pl.name)}" aria-label="Chọn bảng màu ${escapeHtml(pl.name)}">
-                      <span class="palette-swatch-dot" style="background: ${escapeHtml(pl.surface)}; border-color: ${escapeHtml(pl.color)}" aria-hidden="true"></span>
-                      <span class="palette-swatch-name">${escapeHtml(pl.name)}</span>
-                    </button>`,
-                  )
+            <div class="studio-customize-tabs" role="tablist" aria-label="Nhóm tùy chỉnh album">
+              ${tabDefs
+                .map(
+                  ([key, label]) => `<button type="button" role="tab" class="studio-customize-tab" data-studio-customize-tab="${key}" aria-selected="${activeTab === key}" aria-controls="studio-tab-${key}">${label}</button>`,
+                )
+                .join('')}
+            </div>
+
+            <div id="studio-tab-mood" class="studio-tab-panel" role="tabpanel" data-studio-tab-panel="mood" ${activeTab !== 'mood' ? 'hidden' : ''}>
+              <p class="circle-sub">Chạm 1 lần để tự phối màu bìa, kiểu chữ, nhạc nền, hạt bay và độ mờ nền theo tâm trạng album.</p>
+              <div class="mood-preset-grid" role="group" aria-label="Chọn mẫu cảm xúc nhanh">
+                ${moodPresets
+                  .map((mp) => {
+                    const pl = palettesList.find((p) => p.id === mp.paletteId) || palettesList[0] || { surface: '#141210', color: '#fffdf4' }
+                    const isPicked = studioState.mood === mp.id
+                    return `<button type="button" class="mood-preset-btn" data-studio-mood="${escapeHtml(mp.id)}" aria-pressed="${isPicked}">
+                      <span class="mood-preset-swatch" style="background:${escapeHtml(pl.surface)};border-color:${escapeHtml(pl.color)}" aria-hidden="true"></span>
+                      <span class="mood-preset-meta">
+                        <strong>${escapeHtml(mp.name)}</strong>
+                        <small>${escapeHtml(mp.desc)}</small>
+                      </span>
+                    </button>`
+                  })
                   .join('')}
               </div>
             </div>
 
-            <div class="studio-field">
-              <span>Nhạc nền tuyển chọn sẵn (chạm 1 lần để chọn)</span>
-              ${
-                presetTracks.length
-                  ? `<div class="preset-track-picker" role="group" aria-label="Chọn nhạc nền không lời có sẵn">
-                      <button type="button" class="preset-track-btn" data-studio-preset-track="off" aria-pressed="${!activeAudioUrl}">Không nhạc</button>
-                      ${presetTracks
-                        .map(
-                          (tr) => `<button type="button" class="preset-track-btn" data-studio-preset-track="${escapeHtml(tr.id)}" aria-pressed="${activeAudioUrl === tr.url}" title="${escapeHtml(tr.desc)}">♪ ${escapeHtml(tr.name)}</button>`,
-                        )
-                        .join('')}
-                    </div>`
-                  : ''
-              }
-              <div class="field-row" style="margin-top:0.45em">
-                <label class="studio-field">
-                  <span>Hoặc link nhạc riêng (https://…mp3/m4a)</span>
-                  <input name="audioUrl" type="text" inputmode="url" maxlength="512" value="${escapeHtml(studioState.audioUrl)}" placeholder="https://media.luukyniem.com/nhac-nen.mp3" />
-                </label>
-                <label class="studio-field">
-                  <span>Tên bản nhạc hiển thị</span>
-                  <input name="audioName" maxlength="120" value="${escapeHtml(studioState.audioName)}" placeholder="Ví dụ: Piano buổi sáng" />
-                </label>
+            <div id="studio-tab-style" class="studio-tab-panel" role="tabpanel" data-studio-tab-panel="style" ${activeTab !== 'style' ? 'hidden' : ''}>
+              <div class="studio-field">
+                <span>Bảng màu bìa album</span>
+                <div class="palette-picker" role="group" aria-label="Chọn bảng màu bìa album">
+                  ${palettesList
+                    .map(
+                      (pl, idx) => `<button type="button" class="palette-swatch" data-studio-palette="${idx}" aria-pressed="${studioState.paletteIndex === idx}" title="${escapeHtml(pl.name)}" aria-label="Chọn bảng màu ${escapeHtml(pl.name)}">
+                        <span class="palette-swatch-dot" style="background: ${escapeHtml(pl.surface)}; border-color: ${escapeHtml(pl.color)}" aria-hidden="true"></span>
+                        <span class="palette-swatch-name">${escapeHtml(pl.name)}</span>
+                      </button>`,
+                    )
+                    .join('')}
+                </div>
               </div>
-              <div class="studio-audio-preview-row">
-                <button type="button" class="action-outline studio-audio-preview-btn" data-studio-audio-preview>Nghe thử nhạc</button>
-                <small class="circle-sub">Người nhận chạm nút “Mở kỷ niệm” để phát nhạc mượt mà trên cả iOS/Safari.</small>
+
+              <div class="field-row">
+                ${
+                  textSizes.length
+                    ? `<div class="studio-field">
+                        <span>Cỡ chữ nội dung album</span>
+                        <div class="cat-picker" role="group" aria-label="Chọn cỡ chữ">
+                          ${textSizes
+                            .map(
+                              (sz) => `<button type="button" data-studio-text-size="${escapeHtml(sz.id)}" aria-pressed="${safeTextSize === sz.id}">${escapeHtml(sz.name)}</button>`,
+                            )
+                            .join('')}
+                        </div>
+                      </div>`
+                    : ''
+                }
+                ${
+                  fontStyles.length
+                    ? `<div class="studio-field">
+                        <span>Kiểu chữ tiêu đề</span>
+                        <div class="cat-picker" role="group" aria-label="Chọn kiểu chữ">
+                          ${fontStyles
+                            .map(
+                              (ft) => `<button type="button" data-studio-font-style="${escapeHtml(ft.id)}" aria-pressed="${safeFontStyle === ft.id}" title="${escapeHtml(ft.desc)}">${escapeHtml(ft.name)}</button>`,
+                            )
+                            .join('')}
+                        </div>
+                      </div>`
+                    : ''
+                }
+              </div>
+
+              <div class="field-row">
+                <label class="studio-field studio-range-row">
+                  <span class="studio-range-head">
+                    <span>Độ phủ tối ảnh nền</span>
+                    <output data-studio-range-val="bgOverlay">${safeOverlay}%</output>
+                  </span>
+                  <input type="range" name="bgOverlay" min="0" max="85" step="1" value="${safeOverlay}" aria-label="Độ phủ tối ảnh nền" />
+                </label>
+                <label class="studio-field studio-range-row">
+                  <span class="studio-range-head">
+                    <span>Độ mờ ảnh nền (blur)</span>
+                    <output data-studio-range-val="bgBlur">${safeBlur}px</output>
+                  </span>
+                  <input type="range" name="bgBlur" min="0" max="16" step="1" value="${safeBlur}" aria-label="Độ mờ ảnh nền" />
+                </label>
               </div>
             </div>
 
-            ${
-              particleTypes.length
-                ? `<div class="studio-field">
-                    <span>Hiệu ứng hạt bay (đồng bộ sang link ?id=…)</span>
-                    <div class="cat-picker" role="group" aria-label="Chọn hiệu ứng hạt bay">
-                      <button type="button" data-studio-particle="off" aria-pressed="${activeParticle === 'off'}">Tắt</button>
-                      ${particleTypes
-                        .map(
-                          (pt) => `<button type="button" data-studio-particle="${escapeHtml(pt.id)}" aria-pressed="${activeParticle === pt.id}">${escapeHtml(pt.name)}</button>`,
-                        )
-                        .join('')}
-                    </div>
-                  </div>`
-                : ''
-            }
-            <div class="studio-field studio-capsule-box">
-              <span>Hẹn giờ mở niêm phong (tùy chọn · Time-Capsule)</span>
-              <div class="field-row">
-                <label class="studio-field">
-                  <span>Ngày &amp; giờ mở khóa</span>
-                  <input name="unlockAt" type="datetime-local" value="${escapeHtml(studioState.unlockAt || '')}" />
-                </label>
-                <label class="studio-field">
-                  <span>Lời gợi ý bí mật (≤ 140 ký tự)</span>
-                  <input name="unlockHint" type="text" maxlength="140" value="${escapeHtml(studioState.unlockHint || '')}" placeholder="Ví dụ: Quà kỷ niệm 1 năm của hai đứa…" />
-                </label>
-              </div>
-              <div class="studio-capsule-foot">
-                <small class="circle-sub">Để trống nếu muốn mở ngay. Trước giờ hẹn, người nhận sẽ thấy đồng hồ đếm ngược; chủ album vẫn xem và sửa bình thường.</small>
+            <div id="studio-tab-media" class="studio-tab-panel" role="tabpanel" data-studio-tab-panel="media" ${activeTab !== 'media' ? 'hidden' : ''}>
+              <div class="studio-field">
+                <span>Nhạc nền tuyển chọn sẵn</span>
                 ${
-                  studioState.unlockAt
-                    ? `<button type="button" class="action-outline studio-capsule-clear" data-studio-clear-unlock>Gỡ hẹn giờ</button>`
+                  presetTracks.length
+                    ? `<div class="preset-track-picker" role="group" aria-label="Chọn nhạc nền không lời có sẵn">
+                        <button type="button" class="preset-track-btn" data-studio-preset-track="off" aria-pressed="${!activeAudioUrl}">Không nhạc</button>
+                        ${presetTracks
+                          .map(
+                            (tr) => `<button type="button" class="preset-track-btn" data-studio-preset-track="${escapeHtml(tr.id)}" aria-pressed="${activeAudioUrl === tr.url}" title="${escapeHtml(tr.desc)}">♪ ${escapeHtml(tr.name)}</button>`,
+                          )
+                          .join('')}
+                      </div>`
                     : ''
                 }
+                <div class="field-row" style="margin-top:0.45em">
+                  <label class="studio-field">
+                    <span>Hoặc link nhạc riêng (https://…mp3/m4a)</span>
+                    <input name="audioUrl" type="text" inputmode="url" maxlength="512" value="${escapeHtml(studioState.audioUrl)}" placeholder="https://media.luukyniem.com/nhac-nen.mp3" />
+                  </label>
+                  <label class="studio-field">
+                    <span>Tên bản nhạc hiển thị</span>
+                    <input name="audioName" maxlength="120" value="${escapeHtml(studioState.audioName)}" placeholder="Ví dụ: Piano buổi sáng" />
+                  </label>
+                </div>
+                <div class="studio-audio-preview-row">
+                  <button type="button" class="action-outline studio-audio-preview-btn" data-studio-audio-preview>Nghe thử nhạc</button>
+                  <small class="circle-sub">Người nhận chạm nút “Mở kỷ niệm” để phát nhạc mượt mà trên cả iOS/Safari.</small>
+                </div>
+              </div>
+
+              ${
+                particleTypes.length
+                  ? `<div class="studio-field">
+                      <span>Hiệu ứng hạt bay (đồng bộ sang link ?id=…)</span>
+                      <div class="cat-picker" role="group" aria-label="Chọn hiệu ứng hạt bay">
+                        <button type="button" data-studio-particle="off" aria-pressed="${activeParticle === 'off'}">Tắt</button>
+                        ${particleTypes
+                          .map(
+                            (pt) => `<button type="button" data-studio-particle="${escapeHtml(pt.id)}" aria-pressed="${activeParticle === pt.id}">${escapeHtml(pt.name)}</button>`,
+                          )
+                          .join('')}
+                      </div>
+                    </div>`
+                  : ''
+              }
+
+              <div class="studio-timer-shortcut">
+                <small class="circle-sub">Đồng hồ đếm ngày cá nhân hiển thị trên thanh đầu trang.</small>
+                <button type="button" class="action-outline studio-audio-preview-btn" data-open-timers>Chỉnh đồng hồ đếm ngày</button>
+              </div>
+            </div>
+
+            <div id="studio-tab-capsule" class="studio-tab-panel" role="tabpanel" data-studio-tab-panel="capsule" ${activeTab !== 'capsule' ? 'hidden' : ''}>
+              <div class="studio-field studio-capsule-box">
+                <span>Hẹn giờ mở niêm phong (tùy chọn · Time-Capsule)</span>
+                <div class="field-row">
+                  <label class="studio-field">
+                    <span>Ngày &amp; giờ mở khóa</span>
+                    <input name="unlockAt" type="datetime-local" value="${escapeHtml(studioState.unlockAt || '')}" />
+                  </label>
+                  <label class="studio-field">
+                    <span>Lời gợi ý bí mật (≤ 140 ký tự)</span>
+                    <input name="unlockHint" type="text" maxlength="140" value="${escapeHtml(studioState.unlockHint || '')}" placeholder="Ví dụ: Quà kỷ niệm 1 năm của hai đứa…" />
+                  </label>
+                </div>
+                <div class="studio-capsule-foot">
+                  <small class="circle-sub">Để trống nếu muốn mở ngay. Trước giờ hẹn, người nhận sẽ thấy đồng hồ đếm ngược; chủ album vẫn xem và sửa bình thường.</small>
+                  ${
+                    studioState.unlockAt
+                      ? `<button type="button" class="action-outline studio-capsule-clear" data-studio-clear-unlock>Gỡ hẹn giờ</button>`
+                      : ''
+                  }
+                </div>
               </div>
             </div>
           </fieldset>`

@@ -33,6 +33,54 @@ export function init(context) {
   const applyCustomAppearance = (...a) => context.callFeature('themes', 'applyCustomAppearance', null, ...a)
   const getPresetTracks = () => thm().PRESET_TRACKS || []
   const getParticleTypes = () => thm().PARTICLE_TYPES || []
+  const getMoodPresets = () => thm().MOOD_PRESETS || []
+  const normalizeAlbumStyle = (src = {}) => {
+    const moodRaw = String(src.mood || '').trim().toLowerCase()
+    const sizeRaw = String(src.textSize || '').trim().toLowerCase()
+    const fontRaw = String(src.fontStyle || '').trim().toLowerCase()
+    const ovNum = Number(src.bgOverlay)
+    const blNum = Number(src.bgBlur)
+    return {
+      mood: ['romance', 'nostalgia', 'summer', 'minimal', 'midnight'].includes(moodRaw) ? moodRaw : '',
+      textSize: ['sm', 'md', 'lg'].includes(sizeRaw) ? sizeRaw : 'md',
+      fontStyle: ['editorial', 'modern', 'hand'].includes(fontRaw) ? fontRaw : 'editorial',
+      bgOverlay:
+        src.bgOverlay !== '' && src.bgOverlay !== null && src.bgOverlay !== undefined && Number.isFinite(ovNum)
+          ? Math.max(0, Math.min(85, Math.round(ovNum)))
+          : 48,
+      bgBlur:
+        src.bgBlur !== '' && src.bgBlur !== null && src.bgBlur !== undefined && Number.isFinite(blNum)
+          ? Math.max(0, Math.min(16, Math.round(blNum)))
+          : 0,
+    }
+  }
+  const decodeAlbumStyleCfgLocal = (raw = '') => {
+    const str = String(raw || '').trim()
+    if (!str) return normalizeAlbumStyle({})
+    const out = {}
+    for (const part of str.slice(0, 120).split('|')) {
+      const idx = part.indexOf(':')
+      if (idx <= 0) continue
+      const k = part.slice(0, idx).trim()
+      const v = part.slice(idx + 1).trim()
+      if (k === 'm') out.mood = v
+      else if (k === 's') out.textSize = v
+      else if (k === 'f') out.fontStyle = v
+      else if (k === 'o') out.bgOverlay = v
+      else if (k === 'b') out.bgBlur = v
+    }
+    return normalizeAlbumStyle(out)
+  }
+  const encodeAlbumStyleCfgLocal = (src = {}) => {
+    const s = normalizeAlbumStyle(src)
+    const parts = []
+    if (s.mood) parts.push(`m:${s.mood}`)
+    if (s.textSize !== 'md') parts.push(`s:${s.textSize}`)
+    if (s.fontStyle !== 'editorial') parts.push(`f:${s.fontStyle}`)
+    if (s.bgOverlay !== 48) parts.push(`o:${s.bgOverlay}`)
+    if (s.bgBlur !== 0) parts.push(`b:${s.bgBlur}`)
+    return parts.join('|').slice(0, 120)
+  }
   const isPresetAudioUrl = (url) => Boolean(context.callFeature('themes', 'isPresetAudioUrl', false, url))
   const playPresetTrack = (...a) => context.callFeature('themes', 'playPresetTrack', false, ...a)
   const stopPresetTrack = () => context.callFeature('themes', 'stopPresetTrack', null)
@@ -1865,9 +1913,29 @@ function setPageColors(album) {
   const effectiveBgUrl = activeBgDataUrl || (useDefaultCover ? DEFAULT_HERO_BG : null)
   const hasBg = Boolean(effectiveBgUrl)
 
-  const appearancePrefs = useDefaultCover
+  const baseAppearancePrefs = useDefaultCover
     ? { ...prefs, bgOverlay: prefs.bgOverlay ?? 0.44, bgBlur: prefs.bgBlur ?? 0 }
     : prefs
+  const isGuestBgOverride = Boolean(album && (document.body.dataset.guestView === '1' || page === 'case'))
+  const albumStyleDecoded = album ? decodeAlbumStyleCfgLocal(album.audioMedia?.styleCfg || '') : null
+  const albumStyle = album
+    ? normalizeAlbumStyle({
+        mood: album.mood ?? albumStyleDecoded.mood,
+        textSize: album.textSize ?? albumStyleDecoded.textSize,
+        fontStyle: album.fontStyle ?? albumStyleDecoded.fontStyle,
+        bgOverlay: album.bgOverlay ?? albumStyleDecoded.bgOverlay,
+        bgBlur: album.bgBlur ?? albumStyleDecoded.bgBlur,
+      })
+    : null
+  const hasAlbumBgOverride =
+    isGuestBgOverride && albumStyle && (albumStyle.bgOverlay !== 48 || albumStyle.bgBlur !== 0)
+  const appearancePrefs = hasAlbumBgOverride
+    ? {
+        ...baseAppearancePrefs,
+        bgOverlay: albumStyle.bgOverlay / 100,
+        bgBlur: albumStyle.bgBlur,
+      }
+    : baseAppearancePrefs
   applyCustomAppearance(appearancePrefs, effectiveBgUrl, true, resolvedScheme)
 
   const hasCustomSurface = /^#[0-9a-fA-F]{6}$/.test(String(prefs.customSurface || '').trim())
@@ -2310,6 +2378,13 @@ function readStudioFormSnapshot(form) {
   const unlockHint = unlockAt
     ? String(data.get('unlockHint') ?? studioState.unlockHint ?? '').trim().slice(0, 140)
     : ''
+  const styleObj = normalizeAlbumStyle({
+    mood: studioState.mood,
+    textSize: studioState.textSize,
+    fontStyle: studioState.fontStyle,
+    bgOverlay: data.get('bgOverlay') ?? studioState.bgOverlay,
+    bgBlur: data.get('bgBlur') ?? studioState.bgBlur,
+  })
   return {
     dateVal,
     title,
@@ -2322,6 +2397,11 @@ function readStudioFormSnapshot(form) {
     audioName: rawAudioName,
     unlockAt,
     unlockHint,
+    mood: styleObj.mood,
+    textSize: styleObj.textSize,
+    fontStyle: styleObj.fontStyle,
+    bgOverlay: styleObj.bgOverlay,
+    bgBlur: styleObj.bgBlur,
   }
 }
 
@@ -2336,6 +2416,14 @@ function buildGuestDraftAlbum(snapshot) {
   const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0]
   const draftUnlockAt = String(snapshot.unlockAt || '').trim()
   const draftUnlockHint = draftUnlockAt ? String(snapshot.unlockHint || '').trim().slice(0, 140) : ''
+  const draftStyle = normalizeAlbumStyle({
+    mood: snapshot.mood ?? studioState.mood,
+    textSize: snapshot.textSize ?? studioState.textSize,
+    fontStyle: snapshot.fontStyle ?? studioState.fontStyle,
+    bgOverlay: snapshot.bgOverlay ?? studioState.bgOverlay,
+    bgBlur: snapshot.bgBlur ?? studioState.bgBlur,
+  })
+  const draftStyleCfg = encodeAlbumStyleCfgLocal(draftStyle)
   const audioMedia =
     snapshot.audioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(snapshot.audioUrl)
       ? {
@@ -2344,13 +2432,15 @@ function buildGuestDraftAlbum(snapshot) {
           ...(isPresetAudioUrl(snapshot.audioUrl) ? { mimeType: 'audio/preset' } : {}),
           ...(draftUnlockAt ? { unlockAt: draftUnlockAt } : {}),
           ...(draftUnlockHint ? { unlockHint: draftUnlockHint } : {}),
+          ...(draftStyleCfg ? { styleCfg: draftStyleCfg } : {}),
         }
-      : draftUnlockAt
+      : draftUnlockAt || draftStyleCfg
         ? {
             url: '',
             name: '',
-            unlockAt: draftUnlockAt,
+            ...(draftUnlockAt ? { unlockAt: draftUnlockAt } : {}),
             ...(draftUnlockHint ? { unlockHint: draftUnlockHint } : {}),
+            ...(draftStyleCfg ? { styleCfg: draftStyleCfg } : {}),
           }
         : null
   const activePrefsForDraft = getActivePrefs()
@@ -2383,6 +2473,11 @@ function buildGuestDraftAlbum(snapshot) {
     audioMedia,
     unlockAt: draftUnlockAt,
     unlockHint: draftUnlockHint,
+    mood: draftStyle.mood,
+    textSize: draftStyle.textSize,
+    fontStyle: draftStyle.fontStyle,
+    bgOverlay: draftStyle.bgOverlay,
+    bgBlur: draftStyle.bgBlur,
     particleType: cleanParticle,
     alt: coverPhoto?.caption || snapshot.title,
     lead: snapshot.lead || snapshot.title,
@@ -2565,6 +2660,14 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
     ? new Date(parsedUnlockMs).toISOString()
     : ''
   const unlockHint = unlockAt ? String(snapshot?.unlockHint || '').trim().slice(0, 140) : ''
+  const saveStyle = normalizeAlbumStyle({
+    mood: snapshot?.mood ?? studioState.mood,
+    textSize: snapshot?.textSize ?? studioState.textSize,
+    fontStyle: snapshot?.fontStyle ?? studioState.fontStyle,
+    bgOverlay: snapshot?.bgOverlay ?? studioState.bgOverlay,
+    bgBlur: snapshot?.bgBlur ?? studioState.bgBlur,
+  })
+  const saveStyleCfg = encodeAlbumStyleCfgLocal(saveStyle)
   const audioMedia =
     rawAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl)
       ? {
@@ -2577,13 +2680,15 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
               : {}),
           ...(unlockAt ? { unlockAt } : {}),
           ...(unlockHint ? { unlockHint } : {}),
+          ...(saveStyleCfg ? { styleCfg: saveStyleCfg } : {}),
         }
-      : unlockAt
+      : unlockAt || saveStyleCfg
         ? {
             url: '',
             name: '',
-            unlockAt,
+            ...(unlockAt ? { unlockAt } : {}),
             ...(unlockHint ? { unlockHint } : {}),
+            ...(saveStyleCfg ? { styleCfg: saveStyleCfg } : {}),
           }
         : null
   const activePrefsForSave = getActivePrefs()
@@ -2628,6 +2733,11 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
     audioMedia,
     unlockAt,
     unlockHint,
+    mood: saveStyle.mood,
+    textSize: saveStyle.textSize,
+    fontStyle: saveStyle.fontStyle,
+    bgOverlay: saveStyle.bgOverlay,
+    bgBlur: saveStyle.bgBlur,
     particleType: ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(resolvedParticle)
       ? resolvedParticle
       : 'off',
@@ -2838,6 +2948,153 @@ document.addEventListener('click', async (e) => {
       el.setAttribute('aria-pressed', active ? 'true' : 'false')
     })
     if (nextView === 'preview') syncStudioPreview()
+    return
+  }
+
+  const studioCustomizeTabBtn = e.target.closest('[data-studio-customize-tab]')
+  if (studioCustomizeTabBtn) {
+    const nextTab = studioCustomizeTabBtn.dataset.studioCustomizeTab || 'mood'
+    if (['mood', 'style', 'media', 'capsule'].includes(nextTab)) {
+      studioState.customizeTab = nextTab
+      main.querySelectorAll('[data-studio-customize-tab]').forEach((el) => {
+        el.setAttribute('aria-selected', el.dataset.studioCustomizeTab === nextTab ? 'true' : 'false')
+      })
+      main.querySelectorAll('[data-studio-tab-panel]').forEach((panel) => {
+        panel.hidden = panel.dataset.studioTabPanel !== nextTab
+      })
+    }
+    return
+  }
+
+  const studioMoodBtn = e.target.closest('[data-studio-mood]')
+  if (studioMoodBtn) {
+    const moodId = studioMoodBtn.dataset.studioMood || ''
+    const preset = getMoodPresets().find((m) => m.id === moodId)
+    if (preset) {
+      studioState.mood = preset.id
+      const paletteIdx = PALETTES.findIndex((p) => p.id === preset.paletteId)
+      if (paletteIdx >= 0) {
+        studioState.paletteIndex = paletteIdx
+        main.querySelectorAll('[data-studio-palette]').forEach((el) => {
+          el.setAttribute('aria-pressed', Number(el.dataset.studioPalette) === paletteIdx ? 'true' : 'false')
+        })
+      }
+      studioState.textSize = preset.textSize || 'md'
+      main.querySelectorAll('[data-studio-text-size]').forEach((el) => {
+        el.setAttribute('aria-pressed', el.dataset.studioTextSize === studioState.textSize ? 'true' : 'false')
+      })
+      studioState.fontStyle = preset.fontStyle || 'editorial'
+      main.querySelectorAll('[data-studio-font-style]').forEach((el) => {
+        el.setAttribute('aria-pressed', el.dataset.studioFontStyle === studioState.fontStyle ? 'true' : 'false')
+      })
+      studioState.bgOverlay = Math.max(0, Math.min(85, Math.round(Number(preset.bgOverlay ?? 48))))
+      studioState.bgBlur = Math.max(0, Math.min(16, Math.round(Number(preset.bgBlur ?? 0))))
+      const ovInput = main.querySelector('[data-studio-form] input[name="bgOverlay"]')
+      const blInput = main.querySelector('[data-studio-form] input[name="bgBlur"]')
+      const ovOut = main.querySelector('[data-studio-range-val="bgOverlay"]')
+      const blOut = main.querySelector('[data-studio-range-val="bgBlur"]')
+      if (ovInput) ovInput.value = String(studioState.bgOverlay)
+      if (blInput) blInput.value = String(studioState.bgBlur)
+      if (ovOut) ovOut.textContent = `${studioState.bgOverlay}%`
+      if (blOut) blOut.textContent = `${studioState.bgBlur}px`
+
+      studioState.audioUrl = String(preset.audioUrl || '')
+      studioState.audioName = String(preset.audioName || '')
+      const urlInput = main.querySelector('[data-studio-form] input[name="audioUrl"]')
+      const nameInput = main.querySelector('[data-studio-form] input[name="audioName"]')
+      if (urlInput) urlInput.value = studioState.audioUrl
+      if (nameInput) nameInput.value = studioState.audioName
+      const matchedTrack = getPresetTracks().find((t) => t.url === studioState.audioUrl)
+      main.querySelectorAll('[data-studio-preset-track]').forEach((el) => {
+        const key = el.dataset.studioPresetTrack
+        el.setAttribute('aria-pressed', matchedTrack ? key === matchedTrack.id : key === 'off' ? 'true' : 'false')
+      })
+      stopPresetTrack()
+      if (bgAudioEl) bgAudioEl.pause()
+      isAudioPlaying = false
+      const previewBtn = main.querySelector('[data-studio-audio-preview]')
+      if (previewBtn) previewBtn.textContent = 'Nghe thử nhạc'
+
+      studioState.particleType = String(preset.particleType || 'off')
+      main.querySelectorAll('[data-studio-particle]').forEach((el) => {
+        el.setAttribute('aria-pressed', el.dataset.studioParticle === studioState.particleType ? 'true' : 'false')
+      })
+      main.querySelectorAll('[data-studio-mood]').forEach((el) => {
+        el.setAttribute('aria-pressed', el.dataset.studioMood === preset.id ? 'true' : 'false')
+      })
+      syncAmbientParticles()
+      syncStudioPreview()
+      showStudioToast(`Đã áp dụng mẫu: ${preset.name}`, 'success', 2400)
+    }
+    return
+  }
+
+  const studioTextSizeBtn = e.target.closest('[data-studio-text-size]')
+  if (studioTextSizeBtn) {
+    const val = studioTextSizeBtn.dataset.studioTextSize || 'md'
+    if (['sm', 'md', 'lg'].includes(val)) {
+      studioState.textSize = val
+      main.querySelectorAll('[data-studio-text-size]').forEach((el) => {
+        el.setAttribute('aria-pressed', el.dataset.studioTextSize === val ? 'true' : 'false')
+      })
+      syncStudioPreview()
+    }
+    return
+  }
+
+  const studioFontStyleBtn = e.target.closest('[data-studio-font-style]')
+  if (studioFontStyleBtn) {
+    const val = studioFontStyleBtn.dataset.studioFontStyle || 'editorial'
+    if (['editorial', 'modern', 'hand'].includes(val)) {
+      studioState.fontStyle = val
+      main.querySelectorAll('[data-studio-font-style]').forEach((el) => {
+        el.setAttribute('aria-pressed', el.dataset.studioFontStyle === val ? 'true' : 'false')
+      })
+      syncStudioPreview()
+    }
+    return
+  }
+
+  const guestWishCopyBtn = e.target.closest('[data-guest-wish-copy]')
+  if (guestWishCopyBtn) {
+    const card = guestWishCopyBtn.closest('.guest-wish-card')
+    const input = card?.querySelector('[data-guest-wish-input]')
+    const statusEl = card?.querySelector('[data-guest-wish-status]')
+    const wishText = String(input?.value || '').trim()
+    if (!wishText) {
+      if (statusEl) statusEl.textContent = 'Hãy viết vài dòng lời chúc trước khi sao chép nhé.'
+      input?.focus()
+      return
+    }
+    const copyViaFallback = (text) => {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.setAttribute('readonly', '')
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      let ok = false
+      try { ok = document.execCommand('copy') } catch { ok = false }
+      ta.remove()
+      return ok
+    }
+    let copied = false
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(wishText)
+        copied = true
+      } else {
+        copied = copyViaFallback(wishText)
+      }
+    } catch {
+      copied = copyViaFallback(wishText)
+    }
+    if (statusEl) {
+      statusEl.textContent = copied
+        ? 'Đã sao chép lời chúc! Bạn có thể dán gửi qua Zalo hoặc Messenger.'
+        : 'Không tự sao chép được — bạn hãy giữ chọn văn bản để copy nhé.'
+    }
     return
   }
 
@@ -3684,6 +3941,15 @@ main.addEventListener('input', (e) => {
 
   if (e.target.matches('[data-studio-form] input, [data-studio-form] textarea')) {
     const name = e.target.name
+    if (name === 'bgOverlay' || name === 'bgBlur') {
+      const maxVal = name === 'bgOverlay' ? 85 : 16
+      const num = Math.max(0, Math.min(maxVal, Math.round(Number(e.target.value) || 0)))
+      studioState[name] = num
+      const outEl = main.querySelector(`[data-studio-range-val="${name}"]`)
+      if (outEl) outEl.textContent = name === 'bgOverlay' ? `${num}%` : `${num}px`
+      syncStudioPreview()
+      return
+    }
     if (name && name in studioState) {
       studioState[name] = e.target.value
       syncStudioPreview()
@@ -5001,6 +5267,15 @@ async function bootstrap() {
     const cleanParticle = ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(rawParticle)
       ? rawParticle
       : 'off'
+    const decodedGuestStyle = decodeAlbumStyleCfgLocal(publicAlbum.audioMedia?.styleCfg || '')
+    const guestStyle = normalizeAlbumStyle({
+      mood: publicAlbum.mood ?? decodedGuestStyle.mood,
+      textSize: publicAlbum.textSize ?? decodedGuestStyle.textSize,
+      fontStyle: publicAlbum.fontStyle ?? decodedGuestStyle.fontStyle,
+      bgOverlay: publicAlbum.bgOverlay ?? decodedGuestStyle.bgOverlay,
+      bgBlur: publicAlbum.bgBlur ?? decodedGuestStyle.bgBlur,
+    })
+    const guestStyleCfg = encodeAlbumStyleCfgLocal(guestStyle)
     const normalized = {
       ...publicAlbum,
       ownerDisplay: String(publicAlbum.ownerDisplay || '').trim(),
@@ -5018,17 +5293,24 @@ async function bootstrap() {
               : {}),
             ...(unlockAt ? { unlockAt } : {}),
             ...(unlockHint ? { unlockHint } : {}),
+            ...(guestStyleCfg ? { styleCfg: guestStyleCfg } : {}),
           }
-        : unlockAt
+        : unlockAt || guestStyleCfg
           ? {
               url: '',
               name: '',
-              unlockAt,
+              ...(unlockAt ? { unlockAt } : {}),
               ...(unlockHint ? { unlockHint } : {}),
+              ...(guestStyleCfg ? { styleCfg: guestStyleCfg } : {}),
             }
           : null,
       unlockAt,
       unlockHint,
+      mood: guestStyle.mood,
+      textSize: guestStyle.textSize,
+      fontStyle: guestStyle.fontStyle,
+      bgOverlay: guestStyle.bgOverlay,
+      bgBlur: guestStyle.bgBlur,
       particleType: cleanParticle,
       allowPhotoReuse: false,
     }

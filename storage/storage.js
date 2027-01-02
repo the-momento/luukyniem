@@ -41,7 +41,13 @@ import {
   recordFailedAttempt,
 } from '../core/guard.js'
 import { createMediaRecord, isMediaRecord } from './mediaRecord.js'
-import { createFirebaseProvider, getDailyFirestoreUsage } from './providers/firebaseProvider.js'
+import {
+  createFirebaseProvider,
+  getDailyFirestoreUsage,
+  normalizeAlbumStyleObj as normalizeLocalStyleObj,
+  decodeAlbumStyleCfg as decodeLocalStyleCfg,
+  encodeAlbumStyleCfg as encodeLocalStyleCfg,
+} from './providers/firebaseProvider.js'
 import {
   getGlobalMeta,
   getMeta as rawGetMeta,
@@ -1690,6 +1696,15 @@ export function createStorageAdapter(deps = {}) {
     const cleanUnlockHint = cleanUnlockAt
       ? String(album.unlockHint ?? rawAudio?.unlockHint ?? '').trim().slice(0, 140)
       : ''
+    const decodedStyle = decodeLocalStyleCfg(rawAudio?.styleCfg || '')
+    const cleanStyle = normalizeLocalStyleObj({
+      mood: album.mood ?? decodedStyle.mood,
+      textSize: album.textSize ?? decodedStyle.textSize,
+      fontStyle: album.fontStyle ?? decodedStyle.fontStyle,
+      bgOverlay: album.bgOverlay ?? decodedStyle.bgOverlay,
+      bgBlur: album.bgBlur ?? decodedStyle.bgBlur,
+    })
+    const styleCfg = encodeLocalStyleCfg(cleanStyle)
     const cleanAudioMedia = isSafeAudioUrl
       ? {
           url: rawAudioUrl,
@@ -1700,13 +1715,15 @@ export function createStorageAdapter(deps = {}) {
             : {}),
           ...(cleanUnlockAt ? { unlockAt: cleanUnlockAt } : {}),
           ...(cleanUnlockHint ? { unlockHint: cleanUnlockHint } : {}),
+          ...(styleCfg ? { styleCfg } : {}),
         }
-      : cleanUnlockAt
+      : cleanUnlockAt || styleCfg
         ? {
             url: '',
             name: '',
-            unlockAt: cleanUnlockAt,
+            ...(cleanUnlockAt ? { unlockAt: cleanUnlockAt } : {}),
             ...(cleanUnlockHint ? { unlockHint: cleanUnlockHint } : {}),
+            ...(styleCfg ? { styleCfg } : {}),
           }
         : null
     const rawParticleType = String(album.particleType || '').trim().toLowerCase()
@@ -1719,6 +1736,11 @@ export function createStorageAdapter(deps = {}) {
       audioMedia: cleanAudioMedia,
       unlockAt: cleanUnlockAt,
       unlockHint: cleanUnlockHint,
+      mood: cleanStyle.mood,
+      textSize: cleanStyle.textSize,
+      fontStyle: cleanStyle.fontStyle,
+      bgOverlay: cleanStyle.bgOverlay,
+      bgBlur: cleanStyle.bgBlur,
       particleType: cleanParticleType,
       gallery: cleanGallery,
       ownerId: album.ownerId || (useCloudAuth && activeUid ? activeUid : defaultOwner),
@@ -2258,6 +2280,15 @@ export function createStorageAdapter(deps = {}) {
     const unlockHint = unlockAt
       ? String(album.unlockHint ?? album.audioMedia?.unlockHint ?? '').trim().slice(0, 140)
       : ''
+    const decodedStyle = decodeLocalStyleCfg(album.audioMedia?.styleCfg || '')
+    const styleObj = normalizeLocalStyleObj({
+      mood: album.mood ?? decodedStyle.mood,
+      textSize: album.textSize ?? decodedStyle.textSize,
+      fontStyle: album.fontStyle ?? decodedStyle.fontStyle,
+      bgOverlay: album.bgOverlay ?? decodedStyle.bgOverlay,
+      bgBlur: album.bgBlur ?? decodedStyle.bgBlur,
+    })
+    const styleCfg = encodeLocalStyleCfg(styleObj)
     const audioMedia =
       rawAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl)
         ? {
@@ -2268,13 +2299,15 @@ export function createStorageAdapter(deps = {}) {
               : {}),
             ...(unlockAt ? { unlockAt } : {}),
             ...(unlockHint ? { unlockHint } : {}),
+            ...(styleCfg ? { styleCfg } : {}),
           }
-        : unlockAt
+        : unlockAt || styleCfg
           ? {
               url: '',
               name: '',
-              unlockAt,
+              ...(unlockAt ? { unlockAt } : {}),
               ...(unlockHint ? { unlockHint } : {}),
+              ...(styleCfg ? { styleCfg } : {}),
             }
           : null
     const rawParticle = String(album.particleType || '').trim().toLowerCase()
@@ -2285,7 +2318,21 @@ export function createStorageAdapter(deps = {}) {
       album.coverMedia?.isEncrypted === true ||
         gallery.some((ph) => ph?.media?.isEncrypted === true),
     )
-    return { ...album, cover, audioMedia, unlockAt, unlockHint, particleType, gallery, hasEncryptedMedia }
+    return {
+      ...album,
+      cover,
+      audioMedia,
+      unlockAt,
+      unlockHint,
+      mood: styleObj.mood,
+      textSize: styleObj.textSize,
+      fontStyle: styleObj.fontStyle,
+      bgOverlay: styleObj.bgOverlay,
+      bgBlur: styleObj.bgBlur,
+      particleType,
+      gallery,
+      hasEncryptedMedia,
+    }
   }
 
   async function getPublicAlbum(albumId) {

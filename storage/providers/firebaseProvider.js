@@ -346,6 +346,60 @@ export function normalizeGuestbookPayload(uid, note = {}, { now = null } = {}) {
   }
 }
 
+const ALLOWED_STYLE_MOODS = ['', 'romance', 'nostalgia', 'summer', 'minimal', 'midnight']
+const ALLOWED_STYLE_TEXT_SIZES = ['sm', 'md', 'lg']
+const ALLOWED_STYLE_FONTS = ['editorial', 'modern', 'hand']
+
+export function normalizeAlbumStyleObj(input = {}) {
+  const src = input && typeof input === 'object' ? input : {}
+  const moodRaw = String(src.mood || '').trim().toLowerCase()
+  const mood = ALLOWED_STYLE_MOODS.includes(moodRaw) ? moodRaw : ''
+  const sizeRaw = String(src.textSize || '').trim().toLowerCase()
+  const textSize = ALLOWED_STYLE_TEXT_SIZES.includes(sizeRaw) ? sizeRaw : 'md'
+  const fontRaw = String(src.fontStyle || '').trim().toLowerCase()
+  const fontStyle = ALLOWED_STYLE_FONTS.includes(fontRaw) ? fontRaw : 'editorial'
+  const overlayNum = Number(src.bgOverlay)
+  const bgOverlay =
+    src.bgOverlay !== '' && src.bgOverlay !== null && src.bgOverlay !== undefined && Number.isFinite(overlayNum)
+      ? Math.max(0, Math.min(85, Math.round(overlayNum)))
+      : 48
+  const blurNum = Number(src.bgBlur)
+  const bgBlur =
+    src.bgBlur !== '' && src.bgBlur !== null && src.bgBlur !== undefined && Number.isFinite(blurNum)
+      ? Math.max(0, Math.min(16, Math.round(blurNum)))
+      : 0
+  return { mood, textSize, fontStyle, bgOverlay, bgBlur }
+}
+
+export function decodeAlbumStyleCfg(raw = '') {
+  const str = String(raw || '').trim()
+  if (!str) return normalizeAlbumStyleObj({})
+  const out = {}
+  for (const part of str.slice(0, 120).split('|')) {
+    const idx = part.indexOf(':')
+    if (idx <= 0) continue
+    const k = part.slice(0, idx).trim()
+    const v = part.slice(idx + 1).trim()
+    if (k === 'm') out.mood = v
+    else if (k === 's') out.textSize = v
+    else if (k === 'f') out.fontStyle = v
+    else if (k === 'o') out.bgOverlay = v
+    else if (k === 'b') out.bgBlur = v
+  }
+  return normalizeAlbumStyleObj(out)
+}
+
+export function encodeAlbumStyleCfg(input = {}) {
+  const s = normalizeAlbumStyleObj(input)
+  const parts = []
+  if (s.mood) parts.push(`m:${s.mood}`)
+  if (s.textSize !== 'md') parts.push(`s:${s.textSize}`)
+  if (s.fontStyle !== 'editorial') parts.push(`f:${s.fontStyle}`)
+  if (s.bgOverlay !== 48) parts.push(`o:${s.bgOverlay}`)
+  if (s.bgBlur !== 0) parts.push(`b:${s.bgBlur}`)
+  return parts.join('|').slice(0, 120)
+}
+
 export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
   const stripUndefinedDeep = (val) => {
     if (Array.isArray(val)) return val.filter((v) => v !== undefined).map(stripUndefinedDeep)
@@ -421,6 +475,14 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
   const unlockHint = unlockAt
     ? String(album?.unlockHint ?? rawAudioMedia?.unlockHint ?? '').trim().slice(0, 140)
     : ''
+  const decodedStyle = decodeAlbumStyleCfg(rawAudioMedia?.styleCfg || '')
+  const styleCfg = encodeAlbumStyleCfg({
+    mood: album?.mood ?? decodedStyle.mood,
+    textSize: album?.textSize ?? decodedStyle.textSize,
+    fontStyle: album?.fontStyle ?? decodedStyle.fontStyle,
+    bgOverlay: album?.bgOverlay ?? decodedStyle.bgOverlay,
+    bgBlur: album?.bgBlur ?? decodedStyle.bgBlur,
+  })
   const audioMedia = safeAudioUrl
     ? {
         url: safeAudioUrl,
@@ -433,13 +495,15 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
           : {}),
         ...(unlockAt ? { unlockAt } : {}),
         ...(unlockHint ? { unlockHint } : {}),
+        ...(styleCfg ? { styleCfg } : {}),
       }
-    : unlockAt
+    : unlockAt || styleCfg
       ? {
           url: '',
           name: '',
-          unlockAt,
+          ...(unlockAt ? { unlockAt } : {}),
           ...(unlockHint ? { unlockHint } : {}),
+          ...(styleCfg ? { styleCfg } : {}),
         }
       : null
   const allowedParticles = ['', 'off', 'petals', 'snow', 'leaves', 'dust', 'fireflies']

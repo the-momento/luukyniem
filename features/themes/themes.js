@@ -89,6 +89,86 @@ export const PRESET_TRACKS = [
   { id: 'ambient-warm', name: 'Hòa âm ấm áp', url: 'preset://ambient-warm', desc: 'Mênh mang, lắng đọng' },
 ]
 
+export const ALBUM_TEXT_SIZES = [
+  { id: 'sm', name: 'Nhỏ', desc: 'Gọn gàng' },
+  { id: 'md', name: 'Vừa', desc: 'Mặc định' },
+  { id: 'lg', name: 'Lớn', desc: 'Dễ đọc' },
+]
+
+export const ALBUM_FONT_STYLES = [
+  { id: 'editorial', name: 'Tạp chí', desc: 'Anton & Be Vietnam Pro' },
+  { id: 'modern', name: 'Hiện đại', desc: 'Archivo gọn nét' },
+  { id: 'hand', name: 'Viết tay', desc: 'Mynerve ấm áp' },
+]
+
+export const MOOD_PRESETS = [
+  {
+    id: 'romance',
+    name: 'Lãng mạn',
+    desc: 'Hồng phấn · Cánh hoa · Hộp nhạc',
+    paletteId: 'blush',
+    textSize: 'md',
+    fontStyle: 'hand',
+    audioUrl: 'preset://musicbox-dream',
+    audioName: 'Hộp nhạc giấc mơ',
+    particleType: 'petals',
+    bgOverlay: 42,
+    bgBlur: 2,
+  },
+  {
+    id: 'nostalgia',
+    name: 'Hoài niệm',
+    desc: 'Giấy ấm · Bụi sáng · Piano',
+    paletteId: 'paper',
+    textSize: 'md',
+    fontStyle: 'editorial',
+    audioUrl: 'preset://piano-morning',
+    audioName: 'Piano buổi sáng',
+    particleType: 'dust',
+    bgOverlay: 52,
+    bgBlur: 3,
+  },
+  {
+    id: 'summer',
+    name: 'Hè rực rỡ',
+    desc: 'Vàng nắng · Lá rơi · Acoustic',
+    paletteId: 'saffron',
+    textSize: 'lg',
+    fontStyle: 'modern',
+    audioUrl: 'preset://acoustic-breeze',
+    audioName: 'Acoustic dịu nhẹ',
+    particleType: 'leaves',
+    bgOverlay: 36,
+    bgBlur: 0,
+  },
+  {
+    id: 'minimal',
+    name: 'Tối giản',
+    desc: 'Xanh rừng · Không hạt · Yên tĩnh',
+    paletteId: 'forest',
+    textSize: 'sm',
+    fontStyle: 'modern',
+    audioUrl: '',
+    audioName: '',
+    particleType: 'off',
+    bgOverlay: 56,
+    bgBlur: 4,
+  },
+  {
+    id: 'midnight',
+    name: 'Đêm sao',
+    desc: 'Xanh đêm · Đom đóm · Lofi mưa',
+    paletteId: 'slate',
+    textSize: 'md',
+    fontStyle: 'editorial',
+    audioUrl: 'preset://lofi-rain',
+    audioName: 'Lofi chiều mưa',
+    particleType: 'fireflies',
+    bgOverlay: 62,
+    bgBlur: 5,
+  },
+]
+
 export function getPresetTrackId(url) {
   const m = /^preset:\/\/([a-z0-9-]+)$/i.exec(String(url || '').trim())
   if (!m) return ''
@@ -602,6 +682,9 @@ export function init() {
     PARTICLE_TYPES,
     getParticleTypeDef,
     PRESET_TRACKS,
+    ALBUM_TEXT_SIZES,
+    ALBUM_FONT_STYLES,
+    MOOD_PRESETS,
     getPresetTrackId,
     isPresetAudioUrl,
     playPresetTrack,

@@ -534,7 +534,14 @@ function study(p) {
         : { label: 'Đang mở QR công khai', cls: 'is-public' }
   const shareBadgeHtml = `<span class="case-share-badge ${shareStatusMeta.cls}">${escapeHtml(shareStatusMeta.label)}</span>`
 
-  return `<article class="study ${escapeHtml(p.id)}">
+  const studyTextSize = ['sm', 'md', 'lg'].includes(p.textSize) ? p.textSize : 'md'
+  const studyFontStyle = ['editorial', 'modern', 'hand'].includes(p.fontStyle) ? p.fontStyle : 'editorial'
+  const studyOverlayRaw = Number(p.bgOverlay)
+  const studyOverlay = Number.isFinite(studyOverlayRaw) ? Math.max(0, Math.min(85, Math.round(studyOverlayRaw))) : 48
+  const studyBlurRaw = Number(p.bgBlur)
+  const studyBlur = Number.isFinite(studyBlurRaw) ? Math.max(0, Math.min(16, Math.round(studyBlurRaw))) : 0
+
+  return `<article class="study ${escapeHtml(p.id)}" data-text-size="${studyTextSize}" data-font-style="${studyFontStyle}" style="--album-bg-overlay:${(studyOverlay / 100).toFixed(2)};--album-bg-blur:${studyBlur}px">
     ${
       isOwner && !isGuestView && formatUnlockSchedule(p)
         ? `<div class="shared-notice">
@@ -642,7 +649,18 @@ function study(p) {
     }
   </article>${
     isGuestView
-      ? `<footer class="guest-credit-line" aria-label="Thông tin trang kỷ niệm">
+      ? `<section class="guest-wish-card" aria-label="Gửi lời chúc tới người tạo">
+          <div class="guest-wish-head">
+            <h3>Gửi lời chúc cho ${escapeHtml(String(p.ownerDisplay || '').trim() || 'người gửi')}</h3>
+            <p>Viết một dòng ngắn rồi sao chép để gửi qua tin nhắn, Zalo hoặc Messenger nhé.</p>
+          </div>
+          <div class="guest-wish-row">
+            <input type="text" maxlength="240" data-guest-wish-input placeholder="Chúc hai bạn luôn hạnh phúc và có thêm thật nhiều chuyến đi đẹp…" aria-label="Lời chúc của bạn" />
+            <button type="button" class="action-solid guest-wish-copy-btn" data-guest-wish-copy>Sao chép lời chúc</button>
+          </div>
+          <p class="guest-wish-status" role="status" data-guest-wish-status></p>
+        </section>
+        <footer class="guest-credit-line" aria-label="Thông tin trang kỷ niệm">
           <span>Trang kỷ niệm được gửi từ <strong>LuuKyNiem.com</strong></span>
           <span aria-hidden="true">·</span>
           <a href="./">Tạo trang của riêng bạn →</a>

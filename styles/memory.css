@@ -974,6 +974,9 @@ body[data-page='edit'] .brand img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  filter: blur(var(--pv-blur, 0px));
+  transform: scale(calc(1 + (var(--pv-blur, 0px) / 100)));
+  transition: filter 0.18s ease, transform 0.18s ease;
 }
 .live-preview .preview-img-wrap:after {
   content: '';
@@ -981,9 +984,9 @@ body[data-page='edit'] .brand img {
   inset: 0;
   background: linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 0.16) 0%,
-    rgba(0, 0, 0, 0.42) 50%,
-    rgba(0, 0, 0, 0.62) 100%
+    rgba(0, 0, 0, calc(var(--pv-overlay, 0.48) * 0.45)) 0%,
+    rgba(0, 0, 0, var(--pv-overlay, 0.48)) 55%,
+    rgba(0, 0, 0, min(0.92, calc(var(--pv-overlay, 0.48) * 1.28))) 100%
   );
 }
 .live-preview .preview-title {
@@ -3699,7 +3702,282 @@ html[data-color-scheme='light'] .capsule-card {
   .capsule-overlay .guest-unbox-bg {
     transition: none;
   }
+  .live-preview .preview-img-wrap img,
+  .mood-preset-btn,
+  .studio-customize-tab {
+    transition: none;
+  }
 }
+
+/* Studio 4-tab customization panel & Mood presets */
+.studio-customize-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(20, 18, 16, 0.14);
+  -webkit-overflow-scrolling: touch;
+}
+.studio-customize-tabs::-webkit-scrollbar {
+  display: none;
+}
+.studio-customize-tab {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(20, 18, 16, 0.72);
+  font: 600 13.5px / 1.2 'Be Vietnam Pro', system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.studio-customize-tab:hover:not([aria-selected='true']) {
+  background: rgba(20, 18, 16, 0.06);
+  color: #141210;
+}
+.studio-customize-tab[aria-selected='true'] {
+  background: #141210;
+  color: #fff2a9;
+  border-color: #141210;
+}
+.studio-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+}
+.studio-tab-panel[hidden] {
+  display: none;
+}
+.mood-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.6em;
+}
+.mood-preset-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  min-height: 54px;
+  padding: 0.65em 0.85em;
+  border-radius: 12px;
+  border: 1.5px solid rgba(20, 18, 16, 0.16);
+  background: rgba(255, 253, 244, 0.86);
+  color: #141210;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease;
+}
+.mood-preset-btn:hover {
+  border-color: rgba(20, 18, 16, 0.48);
+}
+.mood-preset-btn[aria-pressed='true'] {
+  border-color: #141210;
+  background: #141210;
+  color: #fffdf4;
+}
+.mood-preset-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.mood-preset-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mood-preset-meta strong {
+  font: 700 13.5px / 1.2 'Be Vietnam Pro', system-ui, sans-serif;
+}
+.mood-preset-meta small {
+  font: 500 12px / 1.25 'Be Vietnam Pro', system-ui, sans-serif;
+  opacity: 0.78;
+}
+.studio-range-row input[type='range'] {
+  width: 100%;
+  min-height: 36px;
+  accent-color: #141210;
+  cursor: pointer;
+}
+.studio-range-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
+}
+.studio-range-head output {
+  font: 700 13px / 1 'Be Vietnam Pro', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.studio-timer-shortcut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65em 1em;
+  padding-top: 0.8em;
+  border-top: 1px dashed rgba(20, 18, 16, 0.18);
+}
+
+/* Dark theme harmony for Studio 4-tab panel */
+html[data-color-scheme='dark'] .studio-customize-tabs {
+  border-bottom-color: rgba(255, 253, 244, 0.16);
+}
+html[data-color-scheme='dark'] .studio-customize-tab {
+  color: rgba(255, 253, 244, 0.74);
+}
+html[data-color-scheme='dark'] .studio-customize-tab:hover:not([aria-selected='true']) {
+  background: rgba(255, 253, 244, 0.08);
+  color: #fffdf4;
+}
+html[data-color-scheme='dark'] .studio-customize-tab[aria-selected='true'] {
+  background: #fffdf4;
+  color: #141210;
+  border-color: #fffdf4;
+}
+html[data-color-scheme='dark'] .mood-preset-btn {
+  border-color: rgba(255, 253, 244, 0.2);
+  background: rgba(255, 253, 244, 0.06);
+  color: #fffdf4;
+}
+html[data-color-scheme='dark'] .mood-preset-btn:hover {
+  border-color: rgba(255, 253, 244, 0.5);
+}
+html[data-color-scheme='dark'] .mood-preset-btn[aria-pressed='true'] {
+  border-color: #f7d046;
+  background: #fffdf4;
+  color: #141210;
+}
+html[data-color-scheme='dark'] .studio-range-row input[type='range'] {
+  accent-color: #f7d046;
+}
+html[data-color-scheme='dark'] .studio-timer-shortcut {
+  border-top-color: rgba(255, 253, 244, 0.2);
+}
+
+/* Live preview & Album per-album typography */
+.live-preview[data-font-style='modern'] .preview-title {
+  font-family: 'Archivo', 'Be Vietnam Pro', system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  text-transform: none;
+}
+.live-preview[data-font-style='hand'] .preview-title {
+  font-family: 'Mynerve', 'Be Vietnam Pro', system-ui, sans-serif;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+.live-preview[data-text-size='sm'] .preview-title {
+  font-size: clamp(26px, 3.4vw, 52px);
+}
+.live-preview[data-text-size='lg'] .preview-title {
+  font-size: clamp(36px, 5vw, 76px);
+}
+
+article.study[data-font-style='modern'] h1,
+article.study[data-font-style='modern'] h2 {
+  font-family: 'Archivo', 'Be Vietnam Pro', system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+article.study[data-font-style='hand'] h1,
+article.study[data-font-style='hand'] h2,
+article.study[data-font-style='hand'] blockquote {
+  font-family: 'Mynerve', 'Be Vietnam Pro', system-ui, sans-serif;
+}
+article.study[data-text-size='sm'] .story-body,
+article.study[data-text-size='sm'] .lead,
+article.study[data-text-size='sm'] .chapter p {
+  font-size: 0.94em;
+  line-height: 1.62;
+}
+article.study[data-text-size='lg'] .story-body,
+article.study[data-text-size='lg'] .lead,
+article.study[data-text-size='lg'] .chapter p {
+  font-size: 1.12em;
+  line-height: 1.78;
+}
+
+/* Guest quick-wish copy card (zero Firestore rule change) */
+.guest-wish-card {
+  width: min(760px, 100% - 2rem);
+  margin: 2.5rem auto 1.25rem;
+  padding: 1.25rem 1.35rem;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 253, 244, 0.2);
+  background: rgba(20, 18, 16, 0.56);
+  color: #fffdf4;
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+.guest-wish-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.guest-wish-head strong {
+  font: 700 15.5px / 1.3 'Be Vietnam Pro', system-ui, sans-serif;
+}
+.guest-wish-head span {
+  font: 400 13.5px / 1.45 'Be Vietnam Pro', system-ui, sans-serif;
+  opacity: 0.82;
+}
+.guest-wish-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.guest-wish-row input {
+  flex: 1 1 240px;
+  min-height: 46px;
+  padding: 0 0.95rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 253, 244, 0.28);
+  background: rgba(255, 253, 244, 0.1);
+  color: #fffdf4;
+  font: 500 14.5px / 1.3 'Be Vietnam Pro', system-ui, sans-serif;
+}
+.guest-wish-row input::placeholder {
+  color: rgba(255, 253, 244, 0.6);
+}
+.guest-wish-copy-btn {
+  min-height: 46px;
+  padding: 0 1.2rem;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.guest-wish-status {
+  margin: 0;
+  min-height: 1.2em;
+  font: 500 13px / 1.4 'Be Vietnam Pro', system-ui, sans-serif;
+  color: #f7e8a6;
+}
+html[data-color-scheme='light'] .guest-wish-card {
+  border-color: rgba(20, 18, 16, 0.16);
+  background: rgba(255, 253, 244, 0.86);
+  color: #141210;
+}
+html[data-color-scheme='light'] .guest-wish-row input {
+  border-color: rgba(20, 18, 16, 0.22);
+  background: #ffffff;
+  color: #141210;
+}
+html[data-color-scheme='light'] .guest-wish-row input::placeholder {
+  color: rgba(20, 18, 16, 0.5);
+}
+html[data-color-scheme='light'] .guest-wish-status {
+  color: #114b3c;
+}
+
 
 
 
