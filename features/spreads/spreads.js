@@ -49,7 +49,7 @@ export function init(context) {
   const num = (n) => env().num(n)
   const arr = '<svg class="arr" viewBox="0 0 42 27" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M0 13.5H39M26 1l13 12.5L26 26"/></svg>'
   const grid = '<svg width="17" height="17" viewBox="0 0 17 17" fill="currentColor" aria-hidden="true"><path d="M0 0h7v7H0zM10 0h7v7h-7zM0 10h7v7H0zM10 10h7v7h-7z"/></svg>'
-  const footer = '<footer><a href="#index">' + grid + ' Toàn bộ mục lục</a><a href="#post">+ Đăng kỷ niệm mới <span class="up"></span></a></footer>'
+  const footer = '<footer><a href="#index">' + grid + ' Mục lục</a><a href="#about">Câu chuyện</a><a href="#post">+ Tạo mới <span class="up"></span></a></footer>'
 
   // Live getters mapped to appState service
   const stateProxy = {
@@ -85,6 +85,39 @@ export function init(context) {
       if (matched) return matched
     }
     return list.find((p) => p?.cover) || null
+  }
+
+  function buildStoryAlbums(list = []) {
+    const withCover = []
+    const seen = new Set()
+    for (const item of list) {
+      if (!item?.id || !item?.cover || seen.has(item.id)) continue
+      seen.add(item.id)
+      withCover.push(item)
+    }
+    if (!withCover.length) return []
+    const now = new Date()
+    const curYear = now.getFullYear()
+    const curMonth = now.getMonth() + 1
+    const parseMeta = (p) => {
+      const raw = String(p.date || '').trim()
+      const m = /^(\d{4})-(\d{2})/.exec(raw)
+      if (m) {
+        return { year: Number(m[1]), month: Number(m[2]), stamp: raw }
+      }
+      return { year: Number(p.year) || curYear, month: 0, stamp: String(p.year || '') }
+    }
+    const throwbacks = []
+    const recent = []
+    for (const p of withCover) {
+      const info = parseMeta(p)
+      const isThrowback = info.month === curMonth && info.year < curYear
+      if (isThrowback) throwbacks.push({ album: p, isThrowback: true, stamp: info.stamp })
+      else recent.push({ album: p, isThrowback: false, stamp: info.stamp })
+    }
+    throwbacks.sort((a, b) => b.stamp.localeCompare(a.stamp))
+    recent.sort((a, b) => b.stamp.localeCompare(a.stamp))
+    return [...throwbacks, ...recent].slice(0, 6)
   }
 // Page spreads for the Vietnamese memory book preserving the editorial portfolio layout.
 const markSvg = (fill) =>
@@ -157,10 +190,9 @@ const img = (src, alt, top = false) =>
 
 const invitation = (bio = false) => `<section class="invite">
   <div class="edge"><span>Có một kỷ niệm mới muốn cất giữ?</span><span>Riêng tư · Liên kết · Dùng chung</span></div>
-  <a class="hello" href="#post" aria-label="Mở trang đăng ảnh kỷ niệm">${bio ? 'Đăng ảnh ngay!' : lettering('Đăng ảnh ngay!')}</a>
+  <a class="hello" href="#post" aria-label="Mở trang tạo kỷ niệm mới">${bio ? '+ Tạo mới' : lettering('Tạo mới ngay!')}</a>
   <div class="edge">
-    <a class="action" href="#post">Tạo album mới ${jump}</a>
-    <a class="action" href="#circle">Quản lý liên kết ${jump}</a>
+    <a class="action" href="#post">+ Tạo mới ${jump}</a>
     <button type="button" data-top>Về đầu trang ↑</button>
   </div>
 </section>`
@@ -246,13 +278,22 @@ function getAlbumSlides(p) {
   return slides
 }
 
+function formatUnlockSchedule(album) {
+  const raw = album?.unlockAt || album?.audioMedia?.unlockAt || ''
+  const ms = raw ? Date.parse(String(raw).trim()) : NaN
+  if (!Number.isFinite(ms) || ms <= Date.now()) return ''
+  const d = new Date(ms)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 function renderPrintsGrid(filter = 'all') {
   const visible = stateProxy.projects
   const list = filterAlbumsList(visible, filter)
   if (!list.length) {
     return `<div class="empty-filter">
       <p>Chưa có câu chuyện nào hiển thị trong mục này.</p>
-      <a href="#post" class="action-btn">+ Đăng kỷ niệm</a>
+      <a href="#post" class="action-btn">+ Tạo mới</a>
     </div>`
   }
   return list
@@ -305,6 +346,12 @@ function renderPrintsGrid(filter = 'all') {
           <div class="print-meta-row">
             <span class="print-cat">${escapeHtml(catText)}</span>
             <span class="print-date">${escapeHtml(dateTimeText)}</span>
+            ${
+              (() => {
+                const unlockText = formatUnlockSchedule(p)
+                return unlockText ? `<span class="print-unlock-note">· Mở niêm phong: ${escapeHtml(unlockText)}</span>` : ''
+              })()
+            }
           </div>
         </a>
         <div class="print-owner-bar">
@@ -363,9 +410,36 @@ function homeSpreads() {
         <button type="button" data-turn aria-label="Xem ảnh tiếp theo" ${folderCards.length <= 1 ? 'disabled' : ''}>${arr}</button>
         <span role="status">01 / ${escapeHtml(folderCards[0][1])}</span>
       </div>
-      <a class="action" href="#about" data-jump="signs">Xem thêm góc nhỏ ${jump}</a>
     </div>
   </section>`
+    : ''
+
+  const snapAlbum = pickSnapshotAlbum(stateProxy.projects, activeFilter)
+  const snapHref = snapAlbum?.id ? `#case/${escapeHtml(snapAlbum.id)}` : '#post'
+  const snapAria = snapAlbum?.title
+    ? `Mở album ${snapAlbum.title}`
+    : 'Tạo kỷ niệm mới'
+  const snapSrc = stateProxy.sampleMode ? snapAlbum?.cover || IMAGES.p4 : snapAlbum?.cover || IMAGES.p4
+  const snapAlt = stateProxy.sampleMode
+    ? snapAlbum?.alt || snapAlbum?.title || 'Đôi bạn cầm ván lướt sóng sải bước trên bãi cát vàng dưới ánh hoàng hôn.'
+    : snapAlbum?.title || 'Khoảnh khắc kỷ niệm của bạn.'
+  const storyItems = buildStoryAlbums(stateProxy.projects)
+  const storiesStripHtml = storyItems.length
+    ? `<div class="stories-strip" role="region" aria-label="Hồi ức nổi bật">
+        ${storyItems
+          .map(({ album, isThrowback }) => {
+            const label = String(album.title || 'Kỷ niệm').trim()
+            return `<button type="button" class="story-card" data-open-tiktok-album="${escapeHtml(album.id)}" aria-label="Xem vuốt hồi ức ${escapeHtml(label)}">
+              <span class="story-card-media">
+                <img src="${escapeHtml(sanitizeUrl(album.cover))}" alt="" loading="lazy" decoding="async" />
+                <span class="story-card-scrim" aria-hidden="true"></span>
+                ${isThrowback ? '<span class="story-card-kicker">Năm trước</span>' : ''}
+                <span class="story-card-title">${escapeHtml(label)}</span>
+              </span>
+            </button>`
+          })
+          .join('')}
+      </div>`
     : ''
 
   return `<section class="start spread">
@@ -374,32 +448,23 @@ function homeSpreads() {
       <h2 class="big">Lưu lại kỷ niệm riêng và kết nối đúng ngăn với đúng người.</h2>
       <p class="copy">Mỗi ngăn hoạt động độc lập: <strong>Bản thân</strong> luôn chỉ mình bạn thấy. Liên kết ở <strong>Cặp đôi</strong> chỉ chia sẻ bài Cặp đôi; <strong>Gia đình</strong> và <strong>Bạn thân</strong> tách biệt hoàn toàn cho tới khi bạn chủ động liên kết riêng.</p>
       <div class="start-actions">
-        ${aboutLink}
-        <a href="#circle" class="action">Quản lý liên kết từng ngăn ${jump}</a>
+        <button type="button" class="action-solid hero-primary-cta" data-open-tiktok-feed>Xem vuốt</button>
+        <a href="#post" class="action">+ Tạo mới ${jump}</a>
       </div>
     </div>
-    <a href="#circle" class="snapshot" aria-label="Quản lý liên kết thành viên">
-      ${(() => {
-        const snapAlbum = stateProxy.sampleMode ? null : pickSnapshotAlbum(stateProxy.projects, activeFilter)
-        return img(
-          stateProxy.sampleMode
-            ? IMAGES.p4
-            : snapAlbum?.cover || IMAGES.p4,
-          stateProxy.sampleMode
-            ? 'Đôi bạn cầm ván lướt sóng sải bước trên bãi cát vàng dưới ánh hoàng hôn.'
-            : snapAlbum?.title || 'Khoảnh khắc kỷ niệm của bạn.',
-        )
-      })()}
+    <a href="${snapHref}" class="snapshot" data-hero-snapshot aria-label="${escapeHtml(snapAria)}">
+      ${img(snapSrc, snapAlt)}
       ${smile}
     </a>
   </section>
   <section class="shelf spread" id="collection">
     <h2 class="wide" data-enter>${lettering('Bộ sưu tập')}</h2>
+    ${storiesStripHtml}
     <div class="shelf-bar">
       <div class="filter-tabs" role="group" aria-label="Lọc album theo chủ đề hoặc nguồn">
         <button type="button" data-filter="all" aria-pressed="${activeFilter === 'all'}">Tất cả (${stateProxy.projects.length})</button>
         <button type="button" data-filter="mine" aria-pressed="${activeFilter === 'mine'}">Của ${escapeHtml(active.code)} (${mineCount})</button>
-        <button type="button" data-filter="shared" aria-pressed="${activeFilter === 'shared'}">Được chia sẻ (${sharedCount})</button>
+        <button type="button" data-filter="shared" aria-pressed="${activeFilter === 'shared'}">Chia sẻ (${sharedCount})</button>
         <button type="button" data-filter="solo" aria-pressed="${activeFilter === 'solo'}">Bản thân</button>
         <button type="button" data-filter="couple" aria-pressed="${activeFilter === 'couple'}">Cặp đôi</button>
         <button type="button" data-filter="family" aria-pressed="${activeFilter === 'family'}">Gia đình</button>
@@ -411,9 +476,11 @@ function homeSpreads() {
           <option value="newest" ${getActiveSortOrder() === 'newest' ? 'selected' : ''}>Mới → Cũ</option>
           <option value="oldest" ${getActiveSortOrder() === 'oldest' ? 'selected' : ''}>Cũ → Mới</option>
         </select>
-        <button type="button" class="ttv-switch-btn" data-open-tiktok-feed aria-label="Mở chế độ xem vuốt 2 chiều">Xem vuốt</button>
-        <a href="#index">${grid} Mục lục</a>
-        <a href="#post" class="action-btn">+ Đăng kỷ niệm</a>
+        <div class="view-mode-switch" role="group" aria-label="Chế độ xem bộ sưu tập">
+          <button type="button" class="view-mode-btn is-active" data-set-view-mode="classic" aria-pressed="true">Tạp chí</button>
+          <button type="button" class="view-mode-btn" data-open-tiktok-feed aria-pressed="false">Xem vuốt</button>
+        </div>
+        <a href="#index" class="shelf-index-link" aria-label="Mở mục lục và tìm kiếm">${grid} Tìm kiếm</a>
       </div>
     </div>
     ${renderHiddenDrawer()}
@@ -468,6 +535,13 @@ function study(p) {
   const shareBadgeHtml = `<span class="case-share-badge ${shareStatusMeta.cls}">${escapeHtml(shareStatusMeta.label)}</span>`
 
   return `<article class="study ${escapeHtml(p.id)}">
+    ${
+      isOwner && !isGuestView && formatUnlockSchedule(p)
+        ? `<div class="shared-notice">
+            <span><strong>Đang hẹn giờ mở niêm phong:</strong> Người nhận link/QR sẽ thấy đồng hồ đếm ngược đến <strong>${escapeHtml(formatUnlockSchedule(p))}</strong>. Riêng bạn (chủ sở hữu) luôn xem và chỉnh sửa bình thường.</span>
+          </div>`
+        : ''
+    }
     ${
       isGuestView
         ? p.__isGuestDraftPreview
@@ -534,6 +608,10 @@ function study(p) {
     ${photo(p.cover, p.alt || p.title, `${p.location || 'Việt Nam'} · ${MemoryStore.formatVietnameseDate(p.date || `${p.year}-01-01`)}`, 'outcome', true)}
     <div class="chapters" aria-label="Di chuyển nhanh trong album">
       ${(isGuestView ? ['Câu chuyện', 'Ghi chú', 'Bộ ảnh'] : ['Câu chuyện', 'Ghi chú', 'Màu phim', 'Bộ ảnh']).map((n, i) => `<button type="button" data-chapter="${i}">${n}</button>`).join('')}
+      <div class="view-mode-switch is-inline" role="group" aria-label="Chuyển chế độ xem album">
+        <button type="button" class="view-mode-btn is-active" data-set-view-mode="classic" aria-pressed="true">Tạp chí</button>
+        <button type="button" class="view-mode-btn" data-open-tiktok-album="${escapeHtml(p.id)}" aria-pressed="false">Xem vuốt</button>
+      </div>
       <button type="button" data-top aria-label="Về đầu trang">↑</button>
     </div>
     ${albumStoryBody(p, isOwner)}
@@ -982,7 +1060,7 @@ function contact(notes = []) {
       </div>
       <div class="notes-grid" data-notes-grid>${renderGuestbookCards(notes)}</div>
     </section>
-  </article><footer><a href="#index">${grid} Toàn bộ mục lục</a><a href="#post">Đăng kỷ niệm mới ${jump}</a></footer>`
+  </article><footer><a href="#index">${grid} Mục lục</a><a href="#about">Câu chuyện</a><a href="#post">+ Tạo mới ${jump}</a></footer>`
 }
 
 

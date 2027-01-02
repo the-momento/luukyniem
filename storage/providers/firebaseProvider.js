@@ -408,6 +408,19 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
       ? stripUndefinedDeep(album.audioMedia)
       : null
   const safeAudioUrl = sanitizeAudioSrc(rawAudioMedia?.url)
+  const rawUnlockAt = album?.unlockAt ?? rawAudioMedia?.unlockAt ?? ''
+  const parsedUnlockMs =
+    typeof rawUnlockAt === 'number'
+      ? rawUnlockAt
+      : rawUnlockAt
+        ? Date.parse(String(rawUnlockAt).trim())
+        : NaN
+  const unlockAt = Number.isFinite(parsedUnlockMs) && parsedUnlockMs > 0
+    ? new Date(parsedUnlockMs).toISOString()
+    : ''
+  const unlockHint = unlockAt
+    ? String(album?.unlockHint ?? rawAudioMedia?.unlockHint ?? '').trim().slice(0, 140)
+    : ''
   const audioMedia = safeAudioUrl
     ? {
         url: safeAudioUrl,
@@ -418,8 +431,17 @@ export function normalizeAlbumBaseFields(album = {}, { now = null } = {}) {
         ...(Number.isFinite(Number(rawAudioMedia?.sizeBytes)) && Number(rawAudioMedia.sizeBytes) >= 0
           ? { sizeBytes: Math.round(Number(rawAudioMedia.sizeBytes)) }
           : {}),
+        ...(unlockAt ? { unlockAt } : {}),
+        ...(unlockHint ? { unlockHint } : {}),
       }
-    : null
+    : unlockAt
+      ? {
+          url: '',
+          name: '',
+          unlockAt,
+          ...(unlockHint ? { unlockHint } : {}),
+        }
+      : null
   const allowedParticles = ['', 'off', 'petals', 'snow', 'leaves', 'dust', 'fireflies']
   const rawParticle = String(album?.particleType || '').trim().toLowerCase()
   const particleType = allowedParticles.includes(rawParticle) ? rawParticle : ''

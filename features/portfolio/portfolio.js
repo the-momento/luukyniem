@@ -375,7 +375,7 @@ const arr =
   '<svg class="arr" viewBox="0 0 42 27" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M0 13.5H39M26 1l13 12.5L26 26"/></svg>'
 const grid =
   '<svg width="17" height="17" viewBox="0 0 17 17" fill="currentColor" aria-hidden="true"><path d="M0 0h7v7H0zM10 0h7v7h-7zM0 10h7v7H0zM10 10h7v7h-7z"/></svg>'
-const footer = `<footer><a href="#index">${grid} Toàn bộ mục lục</a><a href="#post">+ Đăng kỷ niệm mới <span class="up"></span></a></footer>`
+const footer = `<footer><a href="#index">${grid} Mục lục</a><a href="#about">Câu chuyện</a><a href="#post">+ Tạo mới <span class="up"></span></a></footer>`
 
 let current = 0
 let homeFilter = 'all'
@@ -1208,7 +1208,7 @@ function resolveTikTokIndices(pool, clickedPhotoIndex = 0) {
   return { albumIdx, photoIdx }
 }
 
-function openTikTokViewer(clickedPhotoIndex = 0, { force = false } = {}) {
+function openTikTokViewer(clickedPhotoIndex = 0, { force = false, albumId = '' } = {}) {
   const tiktokView = getTikTokView()
   if (!tiktokView || typeof tiktokView.open !== 'function') return false
   if (!force && tiktokView.getPreferredMode?.() !== 'tiktok') return false
@@ -1216,7 +1216,19 @@ function openTikTokViewer(clickedPhotoIndex = 0, { force = false } = {}) {
   const pool = resolveTikTokAlbumPool()
   if (!pool.length) return false
 
-  const { albumIdx, photoIdx } = resolveTikTokIndices(pool, clickedPhotoIndex)
+  const resolved = resolveTikTokIndices(pool, clickedPhotoIndex)
+  let albumIdx = resolved.albumIdx
+  let photoIdx = resolved.photoIdx
+  if (albumId) {
+    const matchedIdx = pool.findIndex((a) => a?.id === albumId)
+    if (matchedIdx >= 0) {
+      albumIdx = matchedIdx
+      photoIdx = 0
+    }
+  }
+  const targetAlbum = pool[albumIdx]
+  const isGuestLockedView = Boolean(context.state?.guestView?.enabled || ownerPreviewAlbum)
+  if (isGuestLockedView && isAlbumSealed(targetAlbum)) return false
   if (viewer.open) viewer.close()
 
   return tiktokView.open({
@@ -1299,6 +1311,34 @@ let sampleAlbumAudioActive = false
 let savedAudioRecBeforeSample = null
 let savedAudioPlayingBeforeSample = false
 let activeSampleAlbumId = ''
+let capsuleTimerId = 0
+
+function getAlbumUnlockMs(album) {
+  const raw = album?.unlockAt ?? album?.audioMedia?.unlockAt ?? ''
+  if (!raw) return 0
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0
+  const ms = Date.parse(String(raw).trim())
+  return Number.isFinite(ms) ? ms : 0
+}
+
+function isAlbumSealed(album, nowMs = Date.now()) {
+  const unlockMs = getAlbumUnlockMs(album)
+  return unlockMs > 0 && unlockMs > nowMs
+}
+
+function formatUnlockDateTime(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return ''
+  const d = new Date(ms)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function clearCapsuleTimer() {
+  if (capsuleTimerId) {
+    clearInterval(capsuleTimerId)
+    capsuleTimerId = 0
+  }
+}
 
 function syncSampleAlbumAtmosphere(activeAlbum) {
   if (document.body?.dataset?.guestView === '1' || ownerPreviewAlbum?.__isGuestDraftPreview) return
@@ -1701,11 +1741,11 @@ function openTopMenu(scrollTargetSelector) {
     topMenuDrawer.hidden = false
   }
   if (topMenuBackdrop) topMenuBackdrop.hidden = false
-  const btn = document.querySelector('[data-toggle-top-menu]')
-  if (btn) {
+  document.querySelectorAll('[data-toggle-top-menu], [data-open-profile-menu]').forEach((btn) => {
     btn.setAttribute('aria-expanded', 'true')
-    btn.setAttribute('aria-label', 'Đóng menu')
-  }
+    btn.setAttribute('aria-label', btn.hasAttribute('data-open-profile-menu') ? 'Đóng menu cá nhân' : 'Đóng menu')
+  })
+  syncPrimaryNavCurrent()
   requestAnimationFrame(() => {
     if (!isTopMenuOpen) return
     topMenuDrawer?.classList.add('is-open')
@@ -1725,11 +1765,11 @@ function closeTopMenu() {
   timerNotice = ''
   topMenuDrawer?.classList.remove('is-open')
   topMenuBackdrop?.classList.remove('is-open')
-  const btn = document.querySelector('[data-toggle-top-menu]')
-  if (btn) {
+  document.querySelectorAll('[data-toggle-top-menu], [data-open-profile-menu]').forEach((btn) => {
     btn.setAttribute('aria-expanded', 'false')
-    btn.setAttribute('aria-label', 'Mở menu')
-  }
+    btn.setAttribute('aria-label', btn.hasAttribute('data-open-profile-menu') ? 'Mở menu cá nhân và cài đặt' : 'Mở menu')
+  })
+  syncPrimaryNavCurrent()
   if (topMenuCloseTimer) clearTimeout(topMenuCloseTimer)
   topMenuCloseTimer = setTimeout(() => {
     topMenuCloseTimer = 0
@@ -2008,14 +2048,13 @@ function render(initial = false, keepScroll = false) {
 }
 
 function syncPrimaryNavCurrent() {
-  const navKey =
-    page === 'index'
-      ? 'index'
-      : page === 'post' || page === 'edit'
-        ? 'post'
-        : page === 'circle'
-          ? 'circle'
-          : 'work'
+  const navKey = isTopMenuOpen
+    ? 'profile'
+    : page === 'post' || page === 'edit'
+      ? 'post'
+      : page === 'circle' || page === 'about' || page === 'contact'
+        ? 'profile'
+        : 'work'
   document.querySelectorAll('[data-primary-nav] [data-nav-key], [data-mobile-nav] [data-nav-key]').forEach((el) => {
     if (el.dataset.navKey === navKey) el.setAttribute('aria-current', 'page')
     else el.removeAttribute('aria-current')
@@ -2263,6 +2302,14 @@ function readStudioFormSnapshot(form) {
   const title = rawTitle || `${CATEGORY_MAP[studioState.category] || 'Kỷ niệm'} · ${formattedDate}`
   const rawAudioUrl = String(data.get('audioUrl') ?? studioState.audioUrl ?? '').trim()
   const rawAudioName = String(data.get('audioName') ?? studioState.audioName ?? '').trim().slice(0, 120)
+  const rawUnlockAt = String(data.get('unlockAt') ?? studioState.unlockAt ?? '').trim()
+  const parsedUnlockMs = rawUnlockAt ? Date.parse(rawUnlockAt) : NaN
+  const unlockAt = Number.isFinite(parsedUnlockMs) && parsedUnlockMs > 0
+    ? new Date(parsedUnlockMs).toISOString()
+    : ''
+  const unlockHint = unlockAt
+    ? String(data.get('unlockHint') ?? studioState.unlockHint ?? '').trim().slice(0, 140)
+    : ''
   return {
     dateVal,
     title,
@@ -2273,6 +2320,8 @@ function readStudioFormSnapshot(form) {
     quote: String(data.get('quote') ?? studioState.quote ?? '').trim(),
     audioUrl: rawAudioUrl,
     audioName: rawAudioName,
+    unlockAt,
+    unlockHint,
   }
 }
 
@@ -2285,14 +2334,25 @@ function buildGuestDraftAlbum(snapshot) {
     (typeof ph?.src === 'string' ? ph.src : '') ||
     ''
   const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0]
+  const draftUnlockAt = String(snapshot.unlockAt || '').trim()
+  const draftUnlockHint = draftUnlockAt ? String(snapshot.unlockHint || '').trim().slice(0, 140) : ''
   const audioMedia =
     snapshot.audioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(snapshot.audioUrl)
       ? {
           url: snapshot.audioUrl,
           name: snapshot.audioName || 'Nhạc nền',
           ...(isPresetAudioUrl(snapshot.audioUrl) ? { mimeType: 'audio/preset' } : {}),
+          ...(draftUnlockAt ? { unlockAt: draftUnlockAt } : {}),
+          ...(draftUnlockHint ? { unlockHint: draftUnlockHint } : {}),
         }
-      : null
+      : draftUnlockAt
+        ? {
+            url: '',
+            name: '',
+            unlockAt: draftUnlockAt,
+            ...(draftUnlockHint ? { unlockHint: draftUnlockHint } : {}),
+          }
+        : null
   const activePrefsForDraft = getActivePrefs()
   const resolvedParticle = studioState.particleType
     ? studioState.particleType
@@ -2321,6 +2381,8 @@ function buildGuestDraftAlbum(snapshot) {
     color: palette.color,
     cover: pickDraftSrc(coverPhoto),
     audioMedia,
+    unlockAt: draftUnlockAt,
+    unlockHint: draftUnlockHint,
     particleType: cleanParticle,
     alt: coverPhoto?.caption || snapshot.title,
     lead: snapshot.lead || snapshot.title,
@@ -2385,12 +2447,13 @@ function enterGuestDraftPreview(snapshot) {
 
 function cleanupOwnerOrDraftPreview({ restoreAudio = false } = {}) {
   const wasDraft = Boolean(ownerPreviewAlbum?.__isGuestDraftPreview)
+  clearCapsuleTimer()
   ownerPreviewAlbum = null
   delete document.body.dataset.guestView
   delete document.body.dataset.guestDraft
+  document.getElementById('guest-unbox-overlay')?.remove()
+  document.documentElement.classList.remove('has-guest-unbox')
   if (wasDraft) {
-    document.getElementById('guest-unbox-overlay')?.remove()
-    document.documentElement.classList.remove('has-guest-unbox')
     document.documentElement.classList.remove('is-public-guest-view')
     guestParticleOverride = null
     if (restoreAudio) {
@@ -2496,6 +2559,12 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
   const coverPhoto = studioState.photos[studioState.coverIndex] || studioState.photos[0]
   const rawAudioUrl = String(snapshot?.audioUrl || '').trim()
   const rawAudioName = String(snapshot?.audioName || '').trim().slice(0, 120)
+  const rawUnlockAt = String(snapshot?.unlockAt || '').trim()
+  const parsedUnlockMs = rawUnlockAt ? Date.parse(rawUnlockAt) : NaN
+  const unlockAt = Number.isFinite(parsedUnlockMs) && parsedUnlockMs > 0
+    ? new Date(parsedUnlockMs).toISOString()
+    : ''
+  const unlockHint = unlockAt ? String(snapshot?.unlockHint || '').trim().slice(0, 140) : ''
   const audioMedia =
     rawAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl)
       ? {
@@ -2506,8 +2575,17 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
             : existing?.audioMedia?.mimeType
               ? { mimeType: existing.audioMedia.mimeType }
               : {}),
+          ...(unlockAt ? { unlockAt } : {}),
+          ...(unlockHint ? { unlockHint } : {}),
         }
-      : null
+      : unlockAt
+        ? {
+            url: '',
+            name: '',
+            unlockAt,
+            ...(unlockHint ? { unlockHint } : {}),
+          }
+        : null
   const activePrefsForSave = getActivePrefs()
   const resolvedParticle = studioState.particleType
     ? studioState.particleType
@@ -2548,6 +2626,8 @@ async function publishStudioDraft(snapshot, { statusEl = null, fromGuestDraft = 
     cover: pickPermanentSrc(coverPhoto),
     coverMedia: coverPhoto.media || null,
     audioMedia,
+    unlockAt,
+    unlockHint,
     particleType: ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(resolvedParticle)
       ? resolvedParticle
       : 'off',
@@ -2761,6 +2841,19 @@ document.addEventListener('click', async (e) => {
     return
   }
 
+  if (e.target.closest('[data-studio-clear-unlock]')) {
+    studioState.unlockAt = ''
+    studioState.unlockHint = ''
+    const unlockInput = main.querySelector('[data-studio-form] input[name="unlockAt"]')
+    const hintInput = main.querySelector('[data-studio-form] input[name="unlockHint"]')
+    if (unlockInput) unlockInput.value = ''
+    if (hintInput) hintInput.value = ''
+    e.target.closest('[data-studio-clear-unlock]')?.remove()
+    syncStudioPreview()
+    showStudioToast('Đã gỡ hẹn giờ mở niêm phong.', 'info', 2000)
+    return
+  }
+
   const studioAudioPreviewBtn = e.target.closest('[data-studio-audio-preview]')
   if (studioAudioPreviewBtn) {
     const url = String(studioState.audioUrl || '').trim()
@@ -2859,8 +2952,8 @@ document.addEventListener('click', async (e) => {
     return
   }
 
-  // Top-corner Menu Drawer open/close
-  if (e.target.closest('[data-toggle-top-menu]')) {
+  // Top-corner Menu Drawer & Mobile Profile button open/close
+  if (e.target.closest('[data-toggle-top-menu], [data-open-profile-menu]')) {
     if (isTopMenuOpen) closeTopMenu()
     else openTopMenu()
     return
@@ -3295,6 +3388,17 @@ document.addEventListener('click', async (e) => {
     openTikTokViewer(0, { force: true })
     return
   }
+  if (d.openTiktokAlbum) {
+    openTikTokViewer(0, { force: true, albumId: d.openTiktokAlbum })
+    return
+  }
+  if (d.setViewMode === 'classic') {
+    const tiktokView = getTikTokView()
+    tiktokView?.setPreferredMode?.('classic')
+    if (page === 'work') moveTo(main.querySelector('[data-prints]'))
+    else if (page === 'case') moveTo(chapters[0] || main.querySelector('.study'))
+    return
+  }
   if (d.photo) showPhoto(position + Number(d.photo))
   if ('close' in d) viewer.close()
   if ('top' in d) {
@@ -3348,13 +3452,19 @@ document.addEventListener('click', async (e) => {
       prints.innerHTML = renderPrintsGrid(homeFilter)
       prints.querySelectorAll('[data-enter]').forEach((el) => entrances.observe(el))
     }
-    if (!sampleMode) {
-      const snapImg = main.querySelector('.snapshot img')
-      const snapAlbum = getFeaturedAlbumForFilter(projects, homeFilter)
-      if (snapImg && snapAlbum?.cover) {
-        snapImg.src = snapAlbum.cover
-        snapImg.alt = snapAlbum.title || 'Khoảnh khắc kỷ niệm của bạn.'
-      }
+    const snapLink = main.querySelector('[data-hero-snapshot]')
+    const snapImg = snapLink?.querySelector('img') || main.querySelector('.snapshot img')
+    const snapAlbum = getFeaturedAlbumForFilter(projects, homeFilter)
+    if (snapLink) {
+      snapLink.setAttribute('href', snapAlbum?.id ? `#case/${snapAlbum.id}` : '#post')
+      snapLink.setAttribute(
+        'aria-label',
+        snapAlbum?.title ? `Mở album ${snapAlbum.title}` : 'Tạo kỷ niệm mới',
+      )
+    }
+    if (snapImg && snapAlbum?.cover) {
+      snapImg.src = snapAlbum.cover
+      snapImg.alt = snapAlbum.title || 'Khoảnh khắc kỷ niệm của bạn.'
     }
   }
 
@@ -4564,6 +4674,27 @@ async function bootstrap() {
       if (audioBtn) audioBtn.hidden = true
       if (caseFabEl) caseFabEl.hidden = true
       setPageColors(ownerPreviewAlbum)
+      const previewAudioUrl = String(ownerPreviewAlbum.audioMedia?.url || '').trim()
+      const previewHasAudio = Boolean(previewAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(previewAudioUrl))
+      if (isAlbumSealed(ownerPreviewAlbum)) {
+        main.innerHTML = '<section class="capsule-main-placeholder" aria-hidden="true"></section>'
+        photos = []
+        chapters = []
+        window.scrollTo({ top: 0, behavior: 'instant' })
+        mountGuestUnboxCard(ownerPreviewAlbum, previewHasAudio, {
+          allowExitPreview: true,
+          onReveal: () => {
+            if (!ownerPreviewAlbum) return
+            main.innerHTML = study(ownerPreviewAlbum)
+            photos = [...main.querySelectorAll('.zoom')]
+            chapters = [...main.querySelectorAll('.chapter')]
+            main.querySelectorAll('[data-enter]').forEach((el) => entrances.observe(el))
+            updateChapters()
+            syncAmbientParticles()
+          },
+        })
+        return
+      }
       main.innerHTML = study(ownerPreviewAlbum)
       photos = [...main.querySelectorAll('.zoom')]
       chapters = [...main.querySelectorAll('.chapter')]
@@ -4685,43 +4816,101 @@ async function bootstrap() {
     await bootstrap()
   }
 
-  function mountGuestUnboxCard(album, hasAudio) {
+  function mountGuestUnboxCard(album, hasAudio, { allowExitPreview = false, onReveal = null } = {}) {
+    clearCapsuleTimer()
     document.getElementById('guest-unbox-overlay')?.remove()
     const sender = String(album.ownerDisplay || '').trim() || 'Người gửi kỷ niệm'
     const title = String(album.title || 'Trang kỷ niệm').trim()
     const audioName = String(album.audioMedia?.name || '').trim()
+    const unlockMs = getAlbumUnlockMs(album)
+    const sealed = unlockMs > Date.now()
+    const unlockHint = String(album.unlockHint || album.audioMedia?.unlockHint || '').trim()
     const overlay = document.createElement('div')
     overlay.id = 'guest-unbox-overlay'
-    overlay.className = 'guest-unbox-overlay'
+    overlay.className = sealed ? 'guest-unbox-overlay capsule-overlay' : 'guest-unbox-overlay'
     overlay.setAttribute('role', 'dialog')
     overlay.setAttribute('aria-modal', 'true')
-    overlay.setAttribute('aria-label', `Mở trang kỷ niệm ${title}`)
+    overlay.setAttribute('aria-label', sealed ? `Hộp thời gian đang niêm phong: ${title}` : `Mở trang kỷ niệm ${title}`)
     const safeCover = sanitizeUrl(album.cover)
     const coverHtml = safeCover
       ? `<img class="guest-unbox-bg" src="${escapeHtml(safeCover)}" alt="" decoding="async" />`
       : ''
-    overlay.innerHTML = `${coverHtml}
-      <div class="guest-unbox-scrim" aria-hidden="true"></div>
-      <div class="guest-unbox-card">
-        <p class="guest-unbox-eyebrow">Thiệp kỷ niệm từ ${escapeHtml(sender)}</p>
-        <h2 class="guest-unbox-title">${escapeHtml(title)}</h2>
-        ${
-          hasAudio
-            ? `<p class="guest-unbox-audio-hint">♪ Có nhạc nền kèm theo${audioName ? ` · ${escapeHtml(audioName)}` : ''}</p>`
-            : ''
-        }
-        <button type="button" class="guest-unbox-btn" data-guest-unbox-open>
-          ${hasAudio ? 'Mở kỷ niệm &amp; nghe nhạc' : 'Mở kỷ niệm'}
-        </button>
-      </div>`
+
+    const pad2 = (n) => String(Math.max(0, Math.floor(n))).padStart(2, '0')
+    const renderCountdownHtml = (diffMs) => {
+      const totalSec = Math.max(0, Math.ceil(diffMs / 1000))
+      const days = Math.floor(totalSec / 86400)
+      const hours = Math.floor((totalSec % 86400) / 3600)
+      const mins = Math.floor((totalSec % 3600) / 60)
+      const secs = totalSec % 60
+      return `<div class="capsule-unit"><span class="capsule-num">${pad2(days)}</span><span class="capsule-lbl">Ngày</span></div>
+        <div class="capsule-unit"><span class="capsule-num">${pad2(hours)}</span><span class="capsule-lbl">Giờ</span></div>
+        <div class="capsule-unit"><span class="capsule-num">${pad2(mins)}</span><span class="capsule-lbl">Phút</span></div>
+        <div class="capsule-unit"><span class="capsule-num">${pad2(secs)}</span><span class="capsule-lbl">Giây</span></div>`
+    }
+
+    if (sealed) {
+      const diffInit = Math.max(0, unlockMs - Date.now())
+      overlay.innerHTML = `${coverHtml}
+        <div class="guest-unbox-scrim capsule-scrim" aria-hidden="true"></div>
+        <div class="guest-unbox-card capsule-card">
+          <p class="guest-unbox-eyebrow">Hộp thời gian từ ${escapeHtml(sender)}</p>
+          <h2 class="guest-unbox-title">${escapeHtml(title)}</h2>
+          <p class="capsule-status-line" data-capsule-status>Sẽ mở niêm phong vào ${escapeHtml(formatUnlockDateTime(unlockMs))}</p>
+          <div class="capsule-countdown" data-capsule-countdown role="timer" aria-live="off">${renderCountdownHtml(diffInit)}</div>
+          ${unlockHint ? `<p class="capsule-hint">${escapeHtml(unlockHint)}</p>` : ''}
+          ${
+            hasAudio
+              ? `<p class="guest-unbox-audio-hint">♪ Có nhạc nền${audioName ? ` · ${escapeHtml(audioName)}` : ''} khi mở khóa</p>`
+              : ''
+          }
+          <button type="button" class="guest-unbox-btn capsule-open-btn" data-guest-unbox-open disabled>
+            Đang niêm phong
+          </button>
+          ${
+            allowExitPreview
+              ? '<button type="button" class="capsule-exit-preview" data-capsule-exit-preview>← Thoát xem thử</button>'
+              : ''
+          }
+        </div>`
+    } else {
+      overlay.innerHTML = `${coverHtml}
+        <div class="guest-unbox-scrim" aria-hidden="true"></div>
+        <div class="guest-unbox-card">
+          <p class="guest-unbox-eyebrow">Thiệp kỷ niệm từ ${escapeHtml(sender)}</p>
+          <h2 class="guest-unbox-title">${escapeHtml(title)}</h2>
+          ${
+            hasAudio
+              ? `<p class="guest-unbox-audio-hint">♪ Có nhạc nền kèm theo${audioName ? ` · ${escapeHtml(audioName)}` : ''}</p>`
+              : ''
+          }
+          <button type="button" class="guest-unbox-btn" data-guest-unbox-open>
+            ${hasAudio ? 'Mở kỷ niệm &amp; nghe nhạc' : 'Mở kỷ niệm'}
+          </button>
+        </div>`
+    }
+
     document.documentElement.classList.add('has-guest-unbox')
     document.body.appendChild(overlay)
 
     const openBtn = overlay.querySelector('[data-guest-unbox-open]')
+    const exitPreviewBtn = overlay.querySelector('[data-capsule-exit-preview]')
+    if (exitPreviewBtn) {
+      exitPreviewBtn.addEventListener('click', () => exitOwnerGuestPreview())
+    }
+
     let opened = false
     const handleOpen = () => {
-      if (opened) return
+      if (opened || openBtn?.disabled) return
       opened = true
+      clearCapsuleTimer()
+      if (typeof onReveal === 'function') {
+        try {
+          onReveal()
+        } catch (err) {
+          console.error('Lỗi mở nội dung niêm phong:', err)
+        }
+      }
       if (hasAudio) {
         const recUrl = String(album.audioMedia?.url || '').trim()
         if (recUrl && isPresetAudioUrl(recUrl)) {
@@ -4758,6 +4947,31 @@ async function bootstrap() {
       setTimeout(() => overlay.remove(), 460)
     }
     openBtn?.addEventListener('click', handleOpen)
+
+    if (sealed) {
+      const countdownEl = overlay.querySelector('[data-capsule-countdown]')
+      const statusEl = overlay.querySelector('[data-capsule-status]')
+      const tick = () => {
+        if (!overlay.isConnected) {
+          clearCapsuleTimer()
+          return
+        }
+        const remaining = unlockMs - Date.now()
+        if (remaining <= 0) {
+          clearCapsuleTimer()
+          if (countdownEl) countdownEl.hidden = true
+          if (statusEl) statusEl.textContent = 'Đã đến giờ hẹn — bạn có thể mở hộp thời gian ngay bây giờ.'
+          if (openBtn) {
+            openBtn.disabled = false
+            openBtn.textContent = hasAudio ? 'Mở niêm phong & nghe nhạc' : 'Mở niêm phong'
+            openBtn.focus({ preventScroll: true })
+          }
+          return
+        }
+        if (countdownEl) countdownEl.innerHTML = renderCountdownHtml(remaining)
+      }
+      capsuleTimerId = setInterval(tick, 1000)
+    }
   }
 
   async function startGuestView(publicAlbum) {
@@ -4775,6 +4989,14 @@ async function bootstrap() {
         ? publicAlbum.audioMedia.url.trim()
         : ''
     const hasPublicAudio = Boolean(rawAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl))
+    const rawUnlockAt = publicAlbum.unlockAt ?? publicAlbum.audioMedia?.unlockAt ?? ''
+    const parsedUnlockMs = rawUnlockAt ? Date.parse(String(rawUnlockAt).trim()) : NaN
+    const unlockAt = Number.isFinite(parsedUnlockMs) && parsedUnlockMs > 0
+      ? new Date(parsedUnlockMs).toISOString()
+      : ''
+    const unlockHint = unlockAt
+      ? String(publicAlbum.unlockHint ?? publicAlbum.audioMedia?.unlockHint ?? '').trim().slice(0, 140)
+      : ''
     const rawParticle = String(publicAlbum.particleType || '').trim().toLowerCase()
     const cleanParticle = ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(rawParticle)
       ? rawParticle
@@ -4794,8 +5016,19 @@ async function bootstrap() {
             ...(publicAlbum.audioMedia?.mimeType
               ? { mimeType: String(publicAlbum.audioMedia.mimeType).trim().slice(0, 80) }
               : {}),
+            ...(unlockAt ? { unlockAt } : {}),
+            ...(unlockHint ? { unlockHint } : {}),
           }
-        : null,
+        : unlockAt
+          ? {
+              url: '',
+              name: '',
+              unlockAt,
+              ...(unlockHint ? { unlockHint } : {}),
+            }
+          : null,
+      unlockAt,
+      unlockHint,
       particleType: cleanParticle,
       allowPhotoReuse: false,
     }
@@ -4814,14 +5047,30 @@ async function bootstrap() {
     allAlbums = [normalized]
     projects = [normalized]
     setPageColors(normalized)
-    syncAmbientParticles()
-    main.innerHTML = study(normalized)
     document.title = `${normalized.title || 'Kỷ niệm'} — LuuKyNiem.com`
-    photos = [...main.querySelectorAll('.zoom')]
-    chapters = [...main.querySelectorAll('.chapter')]
-    main.querySelectorAll('[data-enter]').forEach((el) => entrances.observe(el))
-    updateChapters()
     if (caseFabEl) caseFabEl.hidden = true
+
+    const revealGuestContent = () => {
+      syncAmbientParticles()
+      main.innerHTML = study(normalized)
+      photos = [...main.querySelectorAll('.zoom')]
+      chapters = [...main.querySelectorAll('.chapter')]
+      main.querySelectorAll('[data-enter]').forEach((el) => entrances.observe(el))
+      updateChapters()
+    }
+
+    if (isAlbumSealed(normalized)) {
+      guestParticleOverride = 'off'
+      syncAmbientParticles()
+      guestParticleOverride = cleanParticle
+      main.innerHTML = '<section class="capsule-main-placeholder" aria-hidden="true"></section>'
+      photos = []
+      chapters = []
+      mountGuestUnboxCard(normalized, hasPublicAudio, { onReveal: revealGuestContent })
+      return
+    }
+
+    revealGuestContent()
     mountGuestUnboxCard(normalized, hasPublicAudio)
   }
 

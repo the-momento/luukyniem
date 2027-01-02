@@ -171,7 +171,7 @@ function renderTopMenuDrawerContent() {
           </div>`
         : ''
     }
-    <a href="#circle" class="menu-link-btn">Quản lý liên kết &amp; quyền chia sẻ →</a>`
+    <a href="#circle" class="menu-link-btn">Vòng tròn liên kết &amp; quyền chia sẻ →</a>`
 
   const timerStyle = prefs.timerStyle || 'flip'
   const editingTimer = st.editingTimerId
@@ -380,6 +380,9 @@ function renderTopMenuDrawerContent() {
           <span>${escapeHtml(active.name)}</span>
         </div>
         <div class="menu-nav-grid" role="navigation" aria-label="Lối tắt khác">
+          <a href="#circle" class="menu-nav-link"${st.page === 'circle' ? ' aria-current="page"' : ''}>Vòng tròn liên kết</a>
+          <a href="#index" class="menu-nav-link"${st.page === 'index' ? ' aria-current="page"' : ''}>Mục lục &amp; Tìm kiếm</a>
+          <a href="#about" class="menu-nav-link"${st.page === 'about' ? ' aria-current="page"' : ''}>Câu chuyện Lưu Kỷ Niệm</a>
           <a href="#contact" class="menu-nav-link"${st.page === 'contact' ? ' aria-current="page"' : ''}>Lưu bút</a>
           ${
             st.sampleMode

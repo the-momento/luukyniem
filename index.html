@@ -133,9 +133,8 @@
       <nav aria-label="Điều hướng chính">
         <div class="header-primary-nav" data-primary-nav role="group" aria-label="Lối tắt chính">
           <a href="#work" class="header-nav-link" data-nav-key="work">Kỷ niệm</a>
-          <a href="#index" class="header-nav-link" data-nav-key="index">Mục lục</a>
-          <a href="#post" class="header-nav-link is-cta" data-nav-key="post">+ Đăng ảnh</a>
-          <a href="#circle" class="header-nav-link" data-nav-key="circle">Liên kết</a>
+          <button type="button" class="header-nav-link" data-nav-key="tiktok" data-open-tiktok-feed aria-label="Mở chế độ xem vuốt toàn màn hình">Xem vuốt</button>
+          <a href="#post" class="header-nav-link is-cta" data-nav-key="post">+ Tạo mới</a>
         </div>
         <div class="header-auth-actions" data-guest-auth-bar hidden>
           <button type="button" class="header-auth-btn is-outline" data-open-auth="register">Đăng ký</button>
@@ -194,24 +193,24 @@
         </svg>
         <span>Kỷ niệm</span>
       </a>
-      <a href="#index" class="mobile-nav-item" data-nav-key="index">
+      <button type="button" class="mobile-nav-item" data-nav-key="tiktok" data-open-tiktok-feed aria-label="Mở chế độ xem vuốt toàn màn hình">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" />
+          <rect x="6" y="3" width="12" height="18" rx="2.5" /><path d="m10.5 9.5 4.5 2.5-4.5 2.5z" />
         </svg>
-        <span>Mục lục</span>
-      </a>
+        <span>Xem vuốt</span>
+      </button>
       <a href="#post" class="mobile-nav-item is-cta" data-nav-key="post">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 5v14M5 12h14" />
         </svg>
-        <span>Đăng ảnh</span>
+        <span>+ Tạo mới</span>
       </a>
-      <a href="#circle" class="mobile-nav-item" data-nav-key="circle">
+      <button type="button" class="mobile-nav-item" data-nav-key="profile" data-open-profile-menu aria-expanded="false" aria-controls="top-menu-drawer" aria-label="Mở menu cá nhân và cài đặt">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="9" cy="8" r="3.5" /><circle cx="17" cy="9" r="2.7" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" /><path d="M15.5 14.5c2.5.4 4.5 2.6 4.5 5.5" />
+          <circle cx="12" cy="8.5" r="3.5" /><path d="M4.5 20c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6" />
         </svg>
-        <span>Liên kết</span>
-      </a>
+        <span>Cá nhân</span>
+      </button>
     </nav>
     <div class="case-fab-dock" role="navigation" data-case-fab aria-label="Điều hướng kỷ niệm" hidden></div>
     <dialog aria-label="Xem ảnh kỷ niệm lớn">

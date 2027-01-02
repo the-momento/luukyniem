@@ -46,10 +46,31 @@ let studioState = {
   audioUrl: '',
   audioName: '',
   particleType: '',
+  unlockAt: '',
+  unlockHint: '',
   targetAlbumId: '',
   status: '',
   advancedOpen: false,
   mobileView: 'edit',
+}
+
+function isoToLocalDatetimeValue(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) return s
+  const ms = Date.parse(s)
+  if (!Number.isFinite(ms)) return ''
+  const d = new Date(ms)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function formatUnlockPreview(raw) {
+  const ms = Date.parse(String(raw || '').trim())
+  if (!Number.isFinite(ms)) return ''
+  const d = new Date(ms)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 function resetStudioCreate(defaultCat = 'couple') {
@@ -79,6 +100,8 @@ function resetStudioCreate(defaultCat = 'couple') {
     audioUrl: '',
     audioName: '',
     particleType: '',
+    unlockAt: '',
+    unlockHint: '',
     targetAlbumId: myOwned[0]?.id || '',
     status: '',
     advancedOpen: false,
@@ -158,6 +181,8 @@ function loadAlbumIntoStudio(album) {
     audioUrl: String(album.audioMedia?.url || ''),
     audioName: String(album.audioMedia?.name || ''),
     particleType: String(album.particleType || ''),
+    unlockAt: isoToLocalDatetimeValue(album.unlockAt || album.audioMedia?.unlockAt || ''),
+    unlockHint: String(album.unlockHint || album.audioMedia?.unlockHint || '').slice(0, 140),
     targetAlbumId: album.id,
     status: '',
     advancedOpen: true,
@@ -239,6 +264,7 @@ function studioPreviewHtml() {
         ? `Chọn vài người (${catLabel})`
         : `Mọi người trong ${catLabel}`
   const audioLabel = String(studioState.audioName || '').trim() || (String(studioState.audioUrl || '').trim() ? 'Nhạc nền' : '')
+  const unlockLabel = studioState.unlockAt ? formatUnlockPreview(studioState.unlockAt) : ''
   return `<div class="preview-label"><span>Xem trước bìa album · ${escapeHtml(palette.name || 'Mặc định')}</span><span>${escapeHtml(shareLabel)}</span></div>
     <div class="live-preview" data-preview-palette="${escapeHtml(palette.id || '')}" style="--pv-surface: ${escapeHtml(palette.surface)}; --pv-color: ${escapeHtml(palette.color)}">
       <div class="preview-img-wrap">
@@ -248,7 +274,7 @@ function studioPreviewHtml() {
       </div>
       <div class="preview-title">${escapeHtml(titleText)}</div>
       <div class="preview-meta">
-        <span>${escapeHtml(catLabel)}</span>
+        <span>${escapeHtml(unlockLabel ? `${catLabel} · Mở ${unlockLabel}` : catLabel)}</span>
         <span>Xem album ↗</span>
       </div>
     </div>`
@@ -487,6 +513,27 @@ function renderStudioPage() {
                   </div>`
                 : ''
             }
+            <div class="studio-field studio-capsule-box">
+              <span>Hẹn giờ mở niêm phong (tùy chọn · Time-Capsule)</span>
+              <div class="field-row">
+                <label class="studio-field">
+                  <span>Ngày &amp; giờ mở khóa</span>
+                  <input name="unlockAt" type="datetime-local" value="${escapeHtml(studioState.unlockAt || '')}" />
+                </label>
+                <label class="studio-field">
+                  <span>Lời gợi ý bí mật (≤ 140 ký tự)</span>
+                  <input name="unlockHint" type="text" maxlength="140" value="${escapeHtml(studioState.unlockHint || '')}" placeholder="Ví dụ: Quà kỷ niệm 1 năm của hai đứa…" />
+                </label>
+              </div>
+              <div class="studio-capsule-foot">
+                <small class="circle-sub">Để trống nếu muốn mở ngay. Trước giờ hẹn, người nhận sẽ thấy đồng hồ đếm ngược; chủ album vẫn xem và sửa bình thường.</small>
+                ${
+                  studioState.unlockAt
+                    ? `<button type="button" class="action-outline studio-capsule-clear" data-studio-clear-unlock>Gỡ hẹn giờ</button>`
+                    : ''
+                }
+              </div>
+            </div>
           </fieldset>`
         })()}
 
@@ -577,7 +624,7 @@ function renderStudioPage() {
     <p class="studio-status" role="status" data-backup-status></p>
     <div class="studio-toast" data-studio-toast role="status" aria-live="polite" hidden></div>
     <button type="button" class="studio-floating-submit" data-studio-floating-submit aria-hidden="true" tabindex="-1">${isEdit ? 'Lưu thay đổi album' : isAppend ? 'Thêm vào album đã chọn' : st.isLoggedIn ? 'Đăng album kỷ niệm' : 'Xem trang của bạn'}</button>
-  </section><footer><a href="#index">${grid} Toàn bộ mục lục</a><a href="#circle">Quản lý liên kết ${jump}</a></footer>`
+  </section><footer><a href="#index">${grid} Mục lục</a><a href="#about">Câu chuyện ${jump}</a></footer>`
 }
 
 let floatingObserver = null

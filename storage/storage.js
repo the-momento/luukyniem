@@ -1677,6 +1677,19 @@ export function createStorageAdapter(deps = {}) {
     const rawAudio = album.audioMedia && typeof album.audioMedia === 'object' ? album.audioMedia : null
     const rawAudioUrl = sanitizePersistedSrc(rawAudio?.url)
     const isSafeAudioUrl = /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl)
+    const rawUnlockAt = album.unlockAt ?? rawAudio?.unlockAt ?? ''
+    const parsedUnlockMs =
+      typeof rawUnlockAt === 'number'
+        ? rawUnlockAt
+        : rawUnlockAt
+          ? Date.parse(String(rawUnlockAt).trim())
+          : NaN
+    const cleanUnlockAt = Number.isFinite(parsedUnlockMs) && parsedUnlockMs > 0
+      ? new Date(parsedUnlockMs).toISOString()
+      : ''
+    const cleanUnlockHint = cleanUnlockAt
+      ? String(album.unlockHint ?? rawAudio?.unlockHint ?? '').trim().slice(0, 140)
+      : ''
     const cleanAudioMedia = isSafeAudioUrl
       ? {
           url: rawAudioUrl,
@@ -1685,8 +1698,17 @@ export function createStorageAdapter(deps = {}) {
           ...(Number.isFinite(Number(rawAudio?.sizeBytes)) && Number(rawAudio.sizeBytes) >= 0
             ? { sizeBytes: Math.round(Number(rawAudio.sizeBytes)) }
             : {}),
+          ...(cleanUnlockAt ? { unlockAt: cleanUnlockAt } : {}),
+          ...(cleanUnlockHint ? { unlockHint: cleanUnlockHint } : {}),
         }
-      : null
+      : cleanUnlockAt
+        ? {
+            url: '',
+            name: '',
+            unlockAt: cleanUnlockAt,
+            ...(cleanUnlockHint ? { unlockHint: cleanUnlockHint } : {}),
+          }
+        : null
     const rawParticleType = String(album.particleType || '').trim().toLowerCase()
     const cleanParticleType = ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(rawParticleType)
       ? rawParticleType
@@ -1695,6 +1717,8 @@ export function createStorageAdapter(deps = {}) {
       ...album,
       cover: permanentCover,
       audioMedia: cleanAudioMedia,
+      unlockAt: cleanUnlockAt,
+      unlockHint: cleanUnlockHint,
       particleType: cleanParticleType,
       gallery: cleanGallery,
       ownerId: album.ownerId || (useCloudAuth && activeUid ? activeUid : defaultOwner),
@@ -2221,6 +2245,19 @@ export function createStorageAdapter(deps = {}) {
       album.audioMedia && typeof album.audioMedia.url === 'string'
         ? album.audioMedia.url.trim()
         : ''
+    const rawUnlockAt = album.unlockAt ?? album.audioMedia?.unlockAt ?? ''
+    const parsedUnlockMs =
+      typeof rawUnlockAt === 'number'
+        ? rawUnlockAt
+        : rawUnlockAt
+          ? Date.parse(String(rawUnlockAt).trim())
+          : NaN
+    const unlockAt = Number.isFinite(parsedUnlockMs) && parsedUnlockMs > 0
+      ? new Date(parsedUnlockMs).toISOString()
+      : ''
+    const unlockHint = unlockAt
+      ? String(album.unlockHint ?? album.audioMedia?.unlockHint ?? '').trim().slice(0, 140)
+      : ''
     const audioMedia =
       rawAudioUrl && /^(https:\/\/|\.\/|preset:\/\/[a-z0-9-]+$)/i.test(rawAudioUrl)
         ? {
@@ -2229,8 +2266,17 @@ export function createStorageAdapter(deps = {}) {
             ...(album.audioMedia?.mimeType
               ? { mimeType: String(album.audioMedia.mimeType).trim().slice(0, 80) }
               : {}),
+            ...(unlockAt ? { unlockAt } : {}),
+            ...(unlockHint ? { unlockHint } : {}),
           }
-        : null
+        : unlockAt
+          ? {
+              url: '',
+              name: '',
+              unlockAt,
+              ...(unlockHint ? { unlockHint } : {}),
+            }
+          : null
     const rawParticle = String(album.particleType || '').trim().toLowerCase()
     const particleType = ['off', 'petals', 'snow', 'leaves', 'dust', 'fireflies'].includes(rawParticle)
       ? rawParticle
@@ -2239,7 +2285,7 @@ export function createStorageAdapter(deps = {}) {
       album.coverMedia?.isEncrypted === true ||
         gallery.some((ph) => ph?.media?.isEncrypted === true),
     )
-    return { ...album, cover, audioMedia, particleType, gallery, hasEncryptedMedia }
+    return { ...album, cover, audioMedia, unlockAt, unlockHint, particleType, gallery, hasEncryptedMedia }
   }
 
   async function getPublicAlbum(albumId) {
